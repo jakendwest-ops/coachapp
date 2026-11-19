@@ -175,6 +175,25 @@ describe('_goalStaleWeeks - a hand-updated goal that has gone quiet (2026-11-18)
   })
 })
 
+describe('_goalLastUpdate - an Edit or "Stop tracking" counts as an update, not only a check-in (review, 2026-11-19)', () => {
+  const last = g => get('_goalLastUpdate')(g)
+  test('the later of the newest check-in and the goal row being changed', () => {
+    assert.equal(last({ goal_check_ins: [{ date: '2026-09-01' }], created_at: '2026-08-01T10:00:00Z', updated_at: '2026-11-19T12:00:00Z' }), '2026-11-19')
+    assert.equal(last({ goal_check_ins: [{ date: '2026-11-10' }], created_at: '2026-08-01T10:00:00Z', updated_at: '2026-09-01T12:00:00Z' }), '2026-11-10')
+  })
+  test('a row stamped when it was created is not an update; no check-ins and no later change is no update', () => {
+    assert.equal(last({ goal_check_ins: [], created_at: '2026-08-01T10:00:00Z', updated_at: '2026-08-01T10:00:00.4Z' }), undefined)
+    assert.equal(last({}), undefined)
+  })
+  test('the card: a goal edited today with only old check-ins does not say "Not updated for"', () => {
+    const today = new Date(), iso = today.toISOString()
+    const g = { id: 'g9', title: 'Bodyweight 80', status: 'active', metric_unit: 'kg', start_value: 90, current_value: 85, target_value: 80,
+      created_at: '2026-01-01T10:00:00Z', goal_check_ins: [{ date: '2026-01-05' }] }
+    assert.match(get('goalCard')(g, 'c1'), /Not updated for/, 'control: with only the old check-in it is stale')
+    assert.doesNotMatch(get('goalCard')({ ...g, updated_at: iso }, 'c1'), /Not updated for/)
+  })
+})
+
 describe('goalCard - the list card', () => {
   const card = (g, cid = 'c1') => get('goalCard')(g, cid)
   const text = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')

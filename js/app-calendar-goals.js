@@ -800,6 +800,15 @@ function _goalTimeLeft(due, today) {
   return { text: days < 14 ? `${days} day${s(days)} left` : `${Math.round(days / 7)} weeks left`, late: false }
 }
 const _goalFinished = g => g?.status === 'completed' || g?.status === 'abandoned'
+// The day a goal was last updated: its newest check-in, or the day the goal row itself was changed, whichever is later. Edit's number box
+// and "Stop tracking" change current_value without a check-in, so counting check-ins alone read "Not updated for N weeks" straight after an
+// update (review, 2026-11-19). updated_at counts only when it is later than the goal's creation (a row stamped at insert is not an update).
+function _goalLastUpdate(g) {
+  const days = (g?.goal_check_ins || []).map(c => String(c.date || '')).filter(Boolean)
+  const upd = Date.parse(g?.updated_at || ''), made = Date.parse(g?.created_at || '')
+  if (Number.isFinite(upd) && (!Number.isFinite(made) || upd - made > 60000)) days.push(_ymdLocal(new Date(upd)))
+  return days.sort().pop()
+}
 // Whole weeks since a YYYY-MM-DD day, when that is 2 weeks or more; 0 otherwise (or with no day). Whole days from the dates' own parts.
 function _goalStaleWeeks(since, today) {
   const ms = ymd => { const [y, m, d] = String(ymd || '').slice(0, 10).split('-').map(Number); return y && m && d ? Date.UTC(y, m - 1, d) : null }
@@ -951,7 +960,7 @@ function goalCard(g, clientId) {
   const n = _goalNums(g), steps = _goalSteps(g), done = steps.filter(m => _goalStepDone(g, m)).length, next = _goalFinished(g) ? null : _goalNextStep(g)
   const unit = g.metric_unit ? ' ' + escapeHtml(g.metric_unit) : ''
   const pct = n ? Math.round(_goalFrac(n) * 100) : steps.length ? Math.round(done / steps.length * 100) : 0
-  const last = (g.goal_check_ins || []).map(c => String(c.date || '')).sort().pop()
+  const last = _goalLastUpdate(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
   // Gone quiet (2026-11-18, audit backlog #14): an active, hand-updated goal with numbers and no update for 2 weeks or more (counted from the goal's start when it has none).
   const stale = n && !g.linked_metric && g.status === 'active' ? _goalStaleWeeks(last || (g.created_at ? _ymdLocal(new Date(g.created_at)) : null), _ymdLocal(new Date())) : 0
