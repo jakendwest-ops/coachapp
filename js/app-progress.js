@@ -2046,7 +2046,9 @@ async function renderProgressPerSession(clientId, el) {
   _sessionVolumeBack = 0
   const weeks = whole ? _weeklyVolume(all, _ymdLocal(new Date())) : null
   // `all` only from the whole history: the bars' steps must never page through a partial one. `list` is what the cards page through (the latest few on a failed read).
-  /** @type {any} */ (window)._perfSessionData = { history, weeks, whole, all: whole ? all : null, list: all, sessions: [], lastTime: [] }
+  // The leading ; matters: without it this line is read as a call on the line above (`... : null(window)...`), so the data was only ever
+  // set when the history read FAILED and the cards never drew (release gate, 2026-11-19).
+  ;/** @type {any} */ (window)._perfSessionData = { history, weeks, whole, all: whole ? all : null, list: all, sessions: [], lastTime: [] }
   _perfSessionsShown = _PERF_SESSIONS_SHOWN
 
   const top = whole
