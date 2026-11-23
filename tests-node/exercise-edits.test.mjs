@@ -12,7 +12,8 @@ import fs from 'node:fs'
 
 const same = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg)
 
-const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {} }
+// _hasNumVal is app-core.js's (not loaded here): the same one line, for _rangeInOrder on a copy's sets.
+const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {}, _hasNumVal: (w) => w != null && w !== '' }
 context.window = context
 vm.createContext(context)
 vm.runInContext(fs.readFileSync(new URL('../js/app-workouts.js', import.meta.url), 'utf8'), context)
@@ -168,4 +169,11 @@ test('text that looks like a number is still compared as written outside the set
   assert.notEqual(_exerciseEdits(row({ notes: '8' }), row({ notes: '08' })), null, 'notes 8 -> 08 is an edit')
   const t = (tempo) => row({ sets_json: [{ repsMin: 8, tempo }] })
   assert.notEqual(_exerciseEdits(t('310'), t('0310')), null, 'tempo 310 -> 0310 is an edit')
+})
+
+test('the real sheet: "8-10" -> Fixed writes 8-8, and a copy at 10-12 becomes a fixed 10, never 10-8 (review, 2026-11-23)', () => {
+  const base = row({ sets_json: [{ repsMin: '8', repsMax: '10' }, { repsMin: '8', repsMax: '10' }] })
+  const e = _exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 8 }, { repsMin: 8, repsMax: 8 }] }))
+  same(_applyExerciseEdits({ sets_json: [{ repsMin: 10, repsMax: 12 }, { repsMin: 10, repsMax: 12 }] }, e).sets_json, [{ repsMin: 10, repsMax: 10 }, { repsMin: 10, repsMax: 10 }])
+  same(_applyExerciseEdits({ sets_json: [{ repsMin: 6, repsMax: 8 }] }, e).sets_json, [{ repsMin: 6, repsMax: 8 }], 'a copy whose range still holds keeps it as edited')
 })

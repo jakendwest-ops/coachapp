@@ -3833,6 +3833,9 @@ function _applyExerciseEdits(target, edits) {
     for (const { i, key, value } of edits.keyed || []) if (T[i]) T[i][key] = value
     if (edits.removed) T = T.slice(0, T.length - Math.min(edits.removed, Math.max(0, T.length - (edits.keep || 0))))
     if (edits.added) T.push(...JSON.parse(JSON.stringify(edits.added)))
+    // The range rule on the COPY too: "8-10" -> Fixed writes 8-8, and laying a high end of 8 onto a copy at 10-12 would leave 10-8.
+    // _rangeInOrder makes it a fixed 10, the copy's own low end (review, 2026-11-23).
+    T = T.map(_rangeInOrder)
   }
   patch.sets_json = T.length ? T : null
   patch.sets = T.length || null
