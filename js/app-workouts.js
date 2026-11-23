@@ -3746,11 +3746,15 @@ function _restSecs(v) {
 function _canonKeyVal(k, v) {
   if (_isAbsentVal(k, v)) return 'null'
   if (_REST_KEYS.has(k)) { const r = _restSecs(v); if (r != null) return r === 0 ? 'null' : JSON.stringify(r) }
+  // A set number stored as TEXT ("12", older rows) and the same number (12, what the sets sheet writes) are one value: compared as JSON they
+  // differed, so opening and saving a sheet counted every such value as an edit and "Only my changes" copied Week 1's weight onto every
+  // later week (2026-11-23). Set values only, and never tempo: top-level text (notes, the exercise's name) is compared as written (review).
+  if (typeof v === 'string' && k !== 'tempo' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return JSON.stringify(Number(v))
   return _canonJson(v)
 }
 // A fixed value is stored two ways: the low end alone (older rows) or both ends equal (the sets sheet always writes both). Same value, so
-// for COMPARING a missing high end takes the low end (2026-11-23). The row being saved is never rewritten by it; a changed value sent to
-// the copies carries both ends (_exerciseEdits), so a copy never ends up with a stale high end.
+// for COMPARING a missing high end takes the low end (2026-11-23). Never what is saved or sent: the copies get the real edited values
+// (_exerciseEdits uses `raw`), so "8-10" -> fixed 8 sends an empty high end and a copy at 10-12 becomes a fixed 10, never 10-8.
 // _RANGE_PAIRS (top of this file): the same four low/high pairs the range rule uses.
 function _withRangeHighs(s) {
   if (!s || typeof s !== 'object' || Array.isArray(s) || !_RANGE_PAIRS.some(([a]) => a in s)) return s
@@ -3765,10 +3769,6 @@ function _canonJson(v) {
     return '{' + Object.keys(v).sort().filter(k => _canonKeyVal(k, v[k]) !== 'null')
       .map(k => JSON.stringify(k) + ':' + _canonKeyVal(k, v[k])).join(',') + '}'
   }
-  // A number stored as TEXT ("12", older rows) and the same number (12, what the sets sheet writes) are one value: compared as JSON they
-  // differed, so opening and saving a sheet counted every such field as an edit and "Only my changes" copied Week 1's weight onto every
-  // later week (2026-11-23). Only plain decimals: a time ("1:00") or anything else stays text.
-  if (typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return JSON.stringify(Number(v))
   return v === undefined ? 'null' : JSON.stringify(v)
 }
 
@@ -3806,8 +3806,8 @@ function _exerciseEdits(base, next) {
     const uniform = {}, keyed = []
     for (const [k, at] of changedAt) {
       const vals = at.map(i => _canonKeyVal(k, N[i]?.[k]))
-      if (at.length === n && vals.every(v => v === vals[0])) uniform[k] = N[0]?.[k] ?? null   // N, not raw: a high end filled for comparing must reach the copy too ("8" -> "8-10" sets both ends)
-      else for (const i of at) keyed.push({ i, key: k, value: N[i]?.[k] ?? null })
+      if (at.length === n && vals.every(v => v === vals[0])) uniform[k] = raw[0]?.[k] ?? null   // the REAL edit, never a high end filled only for comparing (review, 2026-11-23)
+      else for (const i of at) keyed.push({ i, key: k, value: raw[i]?.[k] ?? null })
     }
     if (Object.keys(uniform).length) edits.uniform = uniform
     if (keyed.length) edits.keyed = keyed

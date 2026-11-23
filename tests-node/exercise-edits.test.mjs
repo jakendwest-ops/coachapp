@@ -156,3 +156,16 @@ test('a fixed value saved as the low end alone and as both ends is the same; a r
   same(e.uniform, { repsMax: 10 }, '8 -> 8-10: only the high end is new')
   same(_applyExerciseEdits({ sets_json: [{ repsMin: 6, restMin: 60 }] }, e).sets_json, [{ repsMin: 6, restMin: 60, repsMax: 10 }], 'the copy keeps its own low end and rest')
 })
+
+test('range back to fixed: a copy with its own range becomes a fixed value at its own low end, never upside down (review, 2026-11-23)', () => {
+  const base = row({ sets_json: [{ repsMin: '8', repsMax: '10' }, { repsMin: '8', repsMax: '10' }] })
+  const e = _exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: null }, { repsMin: 8, repsMax: null }] }))
+  same(e.uniform, { repsMax: null }, 'the real edit: the high end is cleared')
+  same(_applyExerciseEdits({ sets_json: [{ repsMin: 10, repsMax: 12 }] }, e).sets_json, [{ repsMin: 10, repsMax: null }], 'Week 3 at 10-12 becomes a fixed 10')
+})
+
+test('text that looks like a number is still compared as written outside the set numbers: notes and tempo edits are not swallowed', () => {
+  assert.notEqual(_exerciseEdits(row({ notes: '8' }), row({ notes: '08' })), null, 'notes 8 -> 08 is an edit')
+  const t = (tempo) => row({ sets_json: [{ repsMin: 8, tempo }] })
+  assert.notEqual(_exerciseEdits(t('310'), t('0310')), null, 'tempo 310 -> 0310 is an edit')
+})
