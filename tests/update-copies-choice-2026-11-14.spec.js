@@ -269,6 +269,6 @@ test.describe('"Only my changes" through the real sets sheet (2026-11-23)', () =
       expect(w('Curl').map(s => Number(s.weight)), 'week 2 keeps its own curl weight').toEqual([12, 12, 12])
       expect(w('Bench').map(s => Number(s.weight)), 'the bench was only opened: week 2 keeps its own weight').toEqual([110, 110, 110])
       expect(w('Bench').map(s => Number(s.repsMax)), 'and its own reps').toEqual([10, 10, 10])
-    } finally { await page.evaluate(() => closeModal('propagate-modal')).catch(() => {}); await cleanup(page, S) }
+    } finally { await page.evaluate(() => closeModal('propagate-modal')); await cleanup(page, S) }
   })
 })
