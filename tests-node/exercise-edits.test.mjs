@@ -129,3 +129,30 @@ test('the label names what changed, in words', () => {
   const next = row({ exercise_id: 'ex2', exercise_name: 'Incline Press', sets_json: base.sets_json.map(s => ({ ...s, restMin: 120 })) })
   assert.equal(_exerciseEditsLabel('Bench Press', _exerciseEdits(base, next)), 'Bench Press → Incline Press, rest')
 })
+
+// docs/bugs/2026-11-23-update-all-copies-still-overwrites-exercises-that-were-not-touched.md: older rows store numbers as TEXT ("12"),
+// the sets sheet writes NUMBERS (12). Compared as JSON they differed, so opening and saving a sheet counted every such value as an edit
+// and "Only my changes" copied Week 1's weight onto every later week.
+test('a number saved as text and the same number are not an edit; a real change still is', () => {
+  const base = row({ sets_json: [{ repsMin: '8', repsMax: '10', weight: '12', restMin: '1:00' }, { repsMin: '8', repsMax: '10', weight: '12', restMin: '1:00' }] })
+  const next = row({ sets_json: [{ repsMin: 8, repsMax: 8, weight: 12, restMin: '1:00' }, { repsMin: 8, repsMax: 8, weight: 12, restMin: '1:00' }] })
+  const e = _exerciseEdits(base, next)
+  same(e && e.uniform, { repsMax: 8 }, 'only the reps changed: the weight and the low end are the same numbers')
+  assert.equal(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 10, weight: 12.0, restMin: '1:00' }, { repsMin: 8, repsMax: 10, weight: 12, restMin: '1:00' }] })), null, 'opened and saved unchanged: nothing to copy')
+  assert.notEqual(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 10, weight: 12.5, restMin: '1:00' }, { repsMin: 8, repsMax: 10, weight: 12.5, restMin: '1:00' }] })), null, '12 -> 12.5 is a real change')
+  assert.notEqual(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 10, weight: 12, restMin: '1:30' }, { repsMin: 8, repsMax: 10, weight: 12, restMin: '1:30' }] })), null, 'a time stays text: 1:00 -> 1:30 is a change')
+})
+
+test('rest saved as seconds (90) and as "1:30" is the same rest; 0 and no rest are the same; a real rest change still counts', () => {
+  const base = row({ sets_json: [{ repsMin: 8, restMin: 90 }, { repsMin: 8, restMin: 90 }] })
+  assert.equal(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, restMin: '1:30', restMax: '0:00' }, { repsMin: 8, restMin: '1:30', restMax: 0 }] })), null, 'same rest, other format')
+  same(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, restMin: '2:00' }, { repsMin: 8, restMin: '2:00' }] })).uniform, { restMin: '2:00' }, '90 s -> 2:00 is a change')
+})
+
+test('a fixed value saved as the low end alone and as both ends is the same; a range change still reaches both ends', () => {
+  const base = row({ sets_json: [{ repsMin: 8, restMin: 90 }, { repsMin: 8, restMin: 90 }] })
+  assert.equal(_exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 8, restMin: '1:30', restMax: '1:30' }, { repsMin: 8, repsMax: 8, restMin: '1:30', restMax: '1:30' }] })), null, 'opened and saved: nothing changed')
+  const e = _exerciseEdits(base, row({ sets_json: [{ repsMin: 8, repsMax: 10, restMin: '1:30', restMax: '1:30' }, { repsMin: 8, repsMax: 10, restMin: '1:30', restMax: '1:30' }] }))
+  same(e.uniform, { repsMax: 10 }, '8 -> 8-10: only the high end is new')
+  same(_applyExerciseEdits({ sets_json: [{ repsMin: 6, restMin: 60 }] }, e).sets_json, [{ repsMin: 6, restMin: 60, repsMax: 10 }], 'the copy keeps its own low end and rest')
+})

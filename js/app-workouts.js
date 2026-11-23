@@ -3735,13 +3735,40 @@ function _templateDraftIsDirty() {
 const _SET_KEY_DEFAULTS = { effortType: 'rpe', intensityBasis: 'stored' }
 function _isAbsentVal(k, v) { return v === null || v === undefined || v === false || (k in _SET_KEY_DEFAULTS && _SET_KEY_DEFAULTS[k] === v) }
 // One key's value, under the same "absent" rule _canonJson uses inside an object.
-function _canonKeyVal(k, v) { return _isAbsentVal(k, v) ? 'null' : _canonJson(v) }
+// Rest is stored two ways: seconds (90, older rows) and "m:ss" ("1:30", what the sets sheet writes). Same rest, so compared as seconds;
+// 0 is no rest, like an absent one (2026-11-23: an exercise opened and saved unchanged counted as a rest edit and was copied on).
+const _REST_KEYS = new Set(['restMin', 'restMax'])
+function _restSecs(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  const s = String(v ?? '').trim(), m = s.match(/^(\d+):(\d{1,2})$/)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : /^\d+(\.\d+)?$/.test(s) ? Number(s) : null
+}
+function _canonKeyVal(k, v) {
+  if (_isAbsentVal(k, v)) return 'null'
+  if (_REST_KEYS.has(k)) { const r = _restSecs(v); if (r != null) return r === 0 ? 'null' : JSON.stringify(r) }
+  return _canonJson(v)
+}
+// A fixed value is stored two ways: the low end alone (older rows) or both ends equal (the sets sheet always writes both). Same value, so
+// for COMPARING a missing high end takes the low end (2026-11-23). The row being saved is never rewritten by it; a changed value sent to
+// the copies carries both ends (_exerciseEdits), so a copy never ends up with a stale high end.
+// _RANGE_PAIRS (top of this file): the same four low/high pairs the range rule uses.
+function _withRangeHighs(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s) || !_RANGE_PAIRS.some(([a]) => a in s)) return s
+  const o = { ...s }
+  for (const [a, b] of _RANGE_PAIRS) if (_canonKeyVal(a, o[a]) !== 'null' && _canonKeyVal(b, o[b]) === 'null') o[b] = o[a]
+  return o
+}
 function _canonJson(v) {
   if (Array.isArray(v)) return '[' + v.map(_canonJson).join(',') + ']'
   if (v && typeof v === 'object') {
-    return '{' + Object.keys(v).sort().filter(k => !_isAbsentVal(k, v[k]))
-      .map(k => JSON.stringify(k) + ':' + _canonJson(v[k])).join(',') + '}'
+    v = _withRangeHighs(v)
+    return '{' + Object.keys(v).sort().filter(k => _canonKeyVal(k, v[k]) !== 'null')
+      .map(k => JSON.stringify(k) + ':' + _canonKeyVal(k, v[k])).join(',') + '}'
   }
+  // A number stored as TEXT ("12", older rows) and the same number (12, what the sets sheet writes) are one value: compared as JSON they
+  // differed, so opening and saving a sheet counted every such field as an edit and "Only my changes" copied Week 1's weight onto every
+  // later week (2026-11-23). Only plain decimals: a time ("1:00") or anything else stays text.
+  if (typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return JSON.stringify(Number(v))
   return v === undefined ? 'null' : JSON.stringify(v)
 }
 
@@ -3761,27 +3788,30 @@ const _EDIT_FIELDS = ['exercise_id', 'exercise_name', 'exercise_type', 'metric_t
 function _exerciseEdits(base, next) {
   const fields = {}
   for (const f of _EDIT_FIELDS) if (_canonJson(base[f]) !== _canonJson(next[f])) fields[f] = next[f] ?? null
-  const B = base.sets_json || [], N = next.sets_json || []
+  // Compared with a missing high end filled from the low end (_withRangeHighs): a fixed "8" and "8-8" are the same prescription.
+  const B = (base.sets_json || []).map(_withRangeHighs), N = (next.sets_json || []).map(_withRangeHighs), raw = next.sets_json || []
   const edits = { fields }
   if ('metric_type' in fields) {
-    if (_canonJson(B) !== _canonJson(N)) edits.setsReplace = JSON.parse(JSON.stringify(N))
+    if (_canonJson(B) !== _canonJson(N)) edits.setsReplace = JSON.parse(JSON.stringify(raw))
   } else {
     const n = Math.min(B.length, N.length)
     const changedAt = new Map()   // key -> set numbers it changed on
     for (let i = 0; i < n; i++) {
       for (const k of new Set([...Object.keys(B[i] || {}), ...Object.keys(N[i] || {})])) {
+        // A high end that only the comparison filled in (neither real row has it) is not an edit of its own.
+        if (!(k in (raw[i] || {})) && !(k in ((base.sets_json || [])[i] || {}))) continue
         if (_canonKeyVal(k, B[i]?.[k]) !== _canonKeyVal(k, N[i]?.[k])) { if (!changedAt.has(k)) changedAt.set(k, []); changedAt.get(k).push(i) }
       }
     }
     const uniform = {}, keyed = []
     for (const [k, at] of changedAt) {
       const vals = at.map(i => _canonKeyVal(k, N[i]?.[k]))
-      if (at.length === n && vals.every(v => v === vals[0])) uniform[k] = N[0]?.[k] ?? null
+      if (at.length === n && vals.every(v => v === vals[0])) uniform[k] = N[0]?.[k] ?? null   // N, not raw: a high end filled for comparing must reach the copy too ("8" -> "8-10" sets both ends)
       else for (const i of at) keyed.push({ i, key: k, value: N[i]?.[k] ?? null })
     }
     if (Object.keys(uniform).length) edits.uniform = uniform
     if (keyed.length) edits.keyed = keyed
-    if (N.length > B.length) edits.added = JSON.parse(JSON.stringify(N.slice(B.length)))
+    if (N.length > B.length) edits.added = JSON.parse(JSON.stringify(raw.slice(B.length)))
     // `keep`: a copy is never cut below this exercise's new set count (a copy SHORTER than the base would
     // otherwise lose sets it never had in common with the base; multi-agent review, 2026-11-14).
     if (B.length > N.length) { edits.removed = B.length - N.length; edits.keep = N.length }

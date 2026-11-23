@@ -213,3 +213,62 @@ test.describe('"Update all copies" reaches only this week and later ones (2026-1
     } finally { await cleanupTwoPhases(page, S) }
   })
 })
+
+// docs/bugs/2026-11-23-update-all-copies-still-overwrites-exercises-that-were-not-touched.md. Older rows store numbers as TEXT ("12"); the
+// sets sheet writes NUMBERS. Change detection compared them as different, so a reps-only edit through the real sheet sent Week 1's WEIGHT
+// to every later week, and a sheet opened and saved unchanged counted as an edit too.
+test.describe('"Only my changes" through the real sets sheet (2026-11-23)', () => {
+  test.beforeEach(async ({ page }) => {
+    await soloReady(page)
+    await expect.poll(() => page.evaluate(() => currentProfile?.role)).toBe('solo')
+  })
+
+  test('a reps-only edit keeps each week\'s own weight, and a sheet opened and saved unchanged is not copied', async ({ page }) => {
+    const S = await page.evaluate(async (P) => {
+      const one = async (q) => { const { data, error } = await q; if (error) throw new Error(error.message); return data }
+      const uid = currentUser.id
+      const prog = await one(db.from('programs').insert({ coach_id: uid, is_personal: true, name: P + ' Plan' }).select('id').single())
+      const phase = await one(db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single())
+      const w1 = await one(db.from('workout_templates').insert({ coach_id: uid, program_id: prog.id, is_personal: true, name: P + ' Monday' }).select('id, family_id').single())
+      const w2 = await one(db.from('workout_templates').insert({ coach_id: uid, program_id: prog.id, is_personal: true, name: P + ' Monday — W2', family_id: w1.family_id || w1.id }).select('id').single())
+      // TEXT numbers, as older rows hold them
+      const sets = (w) => [1, 2, 3].map(() => ({ repsMin: '8', repsMax: '10', weight: String(w), restMin: '90' }))
+      const ex = (tid, name, i, w) => ({ template_id: tid, exercise_name: '[E2E] ' + name, exercise_type: 'strength', metric_type: 'weight_reps', order_index: i, sets: 3, sets_json: sets(w) })
+      await one(db.from('workout_template_exercises').insert([ex(w1.id, 'Bench', 0, 100), ex(w1.id, 'Curl', 1, 11), ex(w2.id, 'Bench', 0, 110), ex(w2.id, 'Curl', 1, 12)]).select('id'))
+      const pw1 = await one(db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: w1.id, week_number: 1 }).select('id').single())
+      await one(db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: w2.id, week_number: 2 }).select('id').single())
+      return { progId: prog.id, phaseId: phase.id, w1: w1.id, w2: w2.id, pw1: pw1.id }
+    }, P)
+    try {
+      await page.evaluate(async ({ w1, progId, pw1 }) => { await openTemplate(w1, { programId: progId, phaseWorkoutId: pw1 }) }, S)
+      const key = (n) => page.evaluate((n) => window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] ' + n)._draftKey, n)
+      // Bench: opened and saved with no change
+      const bk = await key('Bench')
+      await page.evaluate(async ([k, t]) => { await showEditTemplateExerciseModal(k, t) }, [bk, S.w1])
+      await expect(page.locator('#att-sets-container')).toBeVisible()
+      await page.evaluate((k) => _stageEditExercise(k), bk)
+      // Curl: the one real change, reps 8-10 -> 8
+      const ck = await key('Curl')
+      await page.evaluate(async ([k, t]) => { await showEditTemplateExerciseModal(k, t) }, [ck, S.w1])
+      await expect(page.locator('#att-sets-container')).toBeVisible()
+      await page.click('#sf-reps-fixed-0')
+      await page.evaluate((k) => _stageEditExercise(k), ck)
+      await page.evaluate(() => saveTemplateDraft())
+      const modal = page.locator('#propagate-modal')
+      await expect(modal).toBeAttached({ timeout: 15000 })
+      await expect(modal, 'only the reps are named').toContainText('Curl: reps')
+      await expect(modal, 'weight is not listed as a change').not.toContainText(/Curl: [^.]*weight/)
+      await expect(modal, 'the bench was only opened: not listed').not.toContainText('Bench')
+      await modal.locator('button.btn-primary').click()
+      await expect(modal).toHaveCount(0, { timeout: 20000 })
+      const read = () => page.evaluate(async (tid) => (await db.from('workout_template_exercises').select('exercise_name, sets_json').eq('template_id', tid).order('order_index')).data, S.w2)
+      // The dialogue closes before the copies are written: wait for the change to land, not a fixed time.
+      await expect.poll(async () => (await read()).find(r => r.exercise_name === '[E2E] Curl').sets_json.map(s => Number(s.repsMax)), { timeout: 15000, message: 'week 2 takes the reps change' }).toEqual([8, 8, 8])
+      const rows = await read()
+      const w = (n) => rows.find(r => r.exercise_name === '[E2E] ' + n).sets_json
+      expect(w('Curl').map(s => Number(s.weight)), 'week 2 keeps its own curl weight').toEqual([12, 12, 12])
+      expect(w('Bench').map(s => Number(s.weight)), 'the bench was only opened: week 2 keeps its own weight').toEqual([110, 110, 110])
+      expect(w('Bench').map(s => Number(s.repsMax)), 'and its own reps').toEqual([10, 10, 10])
+    } finally { await page.evaluate(() => closeModal('propagate-modal')).catch(() => {}); await cleanup(page, S) }
+  })
+})
