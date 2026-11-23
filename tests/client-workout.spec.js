@@ -265,7 +265,9 @@ test.describe('Workouts page hero card + Recent sessions rename (2026-07-08)', (
         const consoleErrors = []
         page.on('pageerror', err => consoleErrors.push(err.message))
         await navTo(page, 'workouts')
-        await page.waitForTimeout(1000)
+        // Wait for the page to DRAW the block, not a fixed second: under the full suite's load the page drew after the old 1 s sleep, so the
+        // click below landed on a Deload that had just opened by default and closed it again (v2026.11.8 release gate, 2026-11-19 and -23).
+        await page.locator('button:has-text("Deload")').first().waitFor({ timeout: 15000 })
         // Deload is phase 1 (order_index 0) → expanded by default, so its empty-phase message shows
         // on load. If a phase ever defaults collapsed again, open it (scope to the accordion toggle
         // button, since the hero meta line also contains the phase name "Deload").
