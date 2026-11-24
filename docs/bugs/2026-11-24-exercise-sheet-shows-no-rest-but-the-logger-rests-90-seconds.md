@@ -14,7 +14,7 @@ status_detail: "Not fixed. Seen live in Personal view at 390 px."
 - Its Rest cell reads "1:30".
 - The rest timer starts at 1:29.
 
-The fallback is `restSecs || 90`, named in `startRestTimer`'s comment (`js/app-runner.js:2583`).
+The fallback is `ex.rest_seconds || parseRest(ex.sets_json?.[0]?.restMin || '') || 90` (`js/app-runner.js:70`), repeated at `:1037`, `:1351`, `:1995` and `:2008`. `parseRest('0:00')` is 0, which is falsy, so a rest deliberately set to 0:00 also becomes 90 s.
 
 So what the person set up ("no rest") is not what happens, and nothing on the sheet says 90 s is the default.
 

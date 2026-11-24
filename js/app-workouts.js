@@ -1655,9 +1655,9 @@ async function openTemplate(id, ctx = {}) {
         ${_quickPrefsIconHtml()}
         <button class="btn-secondary" id="tpl-reorder-btn" style="display:none" onclick="_toggleTemplateReorder()">Reorder</button>
         ${currentProfile?.role === 'solo' && window._soloClientId
-          ? `<button class="btn-primary" id="tpl-start-btn" onclick="startWorkoutRunner('${window._soloClientId}','${id}')">▶ Start</button>`
+          ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${window._soloClientId}','${id}')">▶ Start</button>`
           : _ctx.clientId
-            ? `<button class="btn-primary" id="tpl-start-btn" onclick="startWorkoutRunner('${_ctx.clientId}','${id}')">▶ Start</button>`
+            ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${_ctx.clientId}','${id}')">▶ Start</button>`
             : ''}
       </div>
       <div id="save-template-draft-host"></div>
@@ -1873,6 +1873,23 @@ function _undoRemoveExercise() {
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()
 }
+
+// ▶ Start in the workout editor (Jake, 2026-11-24: "Start saves, then starts"). startWorkoutRunner reads the template from the
+// database, so starting with unsaved changes opened the last SAVED copy: a workout built in the gym and started at once came up
+// as a blank "Exercise name" and its exercises were lost (docs/bugs/2026-11-24-start-in-the-workout-editor-ignores-unsaved-changes.md).
+// Back already asks before discarding (_templateGoBack); Start now saves without asking, one tap in the gym. The save can move
+// the workout to a new id (_resolveEditableTemplateId forks a shared copy), so start whatever id the draft holds afterwards.
+// A save that fails or is refused keeps the editor open with its changes; saveTemplateDraft shows its own error.
+async function _tplStartFromEditor(clientId, templateId) {
+  if (_templateDraftIsDirty()) {
+    const result = await saveTemplateDraft()
+    if (result !== 'ok') return
+    await _waitForPropagationModalsToClear()
+    templateId = window._templateDraft?.templateId || templateId
+  }
+  return startWorkoutRunner(clientId, templateId)
+}
+guardReentry('_tplStartFromEditor')  // a double tap would save twice and open two loggers
 
 async function _templateGoBack() {
   if (_templateDraftIsDirty()) {
