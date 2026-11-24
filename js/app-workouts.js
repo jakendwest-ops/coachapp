@@ -5515,12 +5515,16 @@ function _wkPlanBlock(isOwn, planName, html) {
 
 // "Train now" (until 2026-10-16 "Start an empty workout"): the runner opens straight on a blank workout (the fast path startWorkoutRunner(clientId, templateId) uses, with no template) and the
 // person adds exercises as they go. launchRunner owns the draft-resume check.
-function startEmptyWorkout(clientId) {
+// Since 2026-11-24 (Jake) the exercise list opens at once on a fresh blank workout: the first pick replaces the placeholder
+// (_isBlankRunnerEx). Not on a resumed draft: launchRunner then shows the resume prompt and _runner is not a fresh blank.
+async function startEmptyWorkout(clientId) {
   _unlockAudio()
   window._runnerTemplates = []
   window._fakeRsTemplate = ''
   window._fakeRsName = `${_dashFormatDate(_ymdLocal(new Date()))} workout`
-  launchRunner(clientId)
+  await launchRunner(clientId)
+  if (document.getElementById('runner-resume-modal')) return
+  if (_runner?.clientId === clientId && _runner.exercises?.length === 1 && _isBlankRunnerEx(_runner.exercises[0])) showExercisePicker('add')
 }
 
 // "Start from a past session" is gone (Jake, 2026-10-16): it lives in Create a workout > Choose a template > Past sessions, where it SAVES a workout you can change and start.

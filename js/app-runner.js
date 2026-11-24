@@ -1125,6 +1125,13 @@ function _copyDownFrom(ex, i) {
   fields.forEach(f => { if (!_boxEmpty(row[f], f)) next[f] = row[f] })
 }
 
+// The placeholder a blank workout ("Train now") opens with: the logger needs one exercise to stand on (launchRunner), so it
+// gets one with no name and nothing logged. It is shown as "No exercises yet" with + Add exercise, never as "Exercise name",
+// and the first exercise added takes its place (Jake, 2026-11-24). A name is the marker, so a resumed older draft counts too.
+function _isBlankRunnerEx(ex) {
+  return !!ex && !String(ex.name || '').trim() && !(ex.loggedSets?.length) && !(ex.tableRows || []).some(r => r.done)
+}
+
 // A set's planned weight in kg (sets_json[i].weight, stored in kg by the builder), or null. Only a plain number above 0 is a
 // target: blank, 'BW', 0 and anything that is not a single number are not. The kg box's grey hint and Fill both read this.
 function _plannedKg(tgt) {
@@ -1712,7 +1719,8 @@ function renderRunner() {
   const nextEx  = isLast ? null : _runner.exercises[nextIdx]
   const doneFlags = _runner.exercises.map(e => _isExerciseComplete(e))
   const lastSet = ex.loggedSets[ex.loggedSets.length - 1]
-  const isTable = _isPlainStrengthExercise(ex)
+  const isBlank = _isBlankRunnerEx(ex)
+  const isTable = _isPlainStrengthExercise(ex)   // a blank placeholder stays on this path (its footer offers Finish); only its strip and body change
   // Superset (Step D): the A1 tag and round line in the header, and a line above the button naming where the screen goes after this set.
   const ss = _rnSsInfo(_runner.exercises, _runner.exIdx)
   const ssNextIdx = ss ? _rnSsNext(_runner.exercises, _runner.exIdx) : -1
@@ -1733,7 +1741,7 @@ function renderRunner() {
             <div style="margin-bottom:4px">
               <span style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted)"><span id="wr-timer">${fmtRunnerTime(_runner.startTime)}</span></span>
             </div>
-            <div id="wr-title" style="font-size:var(--legacy-text-22, 22px);font-weight:800;color:var(--text);line-height:1.2;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden">${escapeHtml(ex.name)||'Exercise name'}</div>
+            <div id="wr-title" style="font-size:var(--legacy-text-22, 22px);font-weight:800;color:var(--text);line-height:1.2;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden">${isBlank ? escapeHtml(_runner.name || 'Workout') : escapeHtml(ex.name)}</div>
             ${ss ? `<div id="wr-ss" style="display:flex;align-items:center;gap:8px;margin-top:6px"><span id="wr-ss-tag" class="tpl-chip tpl-chip-ss">${escapeHtml(ss.tag)}</span><span id="wr-ss-round" style="font-size:var(--text-md);font-weight:700;color:var(--text-muted)">${escapeHtml(ss.line)}</span></div>` : ''}
             ${isTable && Number.isFinite(ex._liveE1RM) ? `<div style="margin-top:6px"><span id="ex-e1rm-chip" style="font-size:var(--text-lg, 14px);font-weight:700;color:var(--accent);padding:4px 10px;border-radius:999px;background:rgba(99,102,241,.12)">Est. 1RM: ${fmtWeight(ex._liveE1RM, { spaced: true, decimals: 1 })}</span></div>` : ''}
             ${!isTable && (ex.targetReps||ex.targetWeight) ? `<div style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text);margin-top:4px">${[ex.targetReps?escapeHtml(ex.targetReps)+' reps':null,ex.targetWeight?'@ '+fmtWeight(ex.targetWeight):null].filter(Boolean).join(' · ')}</div>` : ''}
@@ -1763,7 +1771,7 @@ function renderRunner() {
              alongside it (same padded header, same level) gives it that same full width for free,
              rather than needing its own width override that would have fought the title column's
              flex-basis. Also now the thing it was crowding when it still lived above (#wr-title).-->
-        ${isTable ? _renderPrescriptionLine(ex) : ''}
+        ${isTable && !isBlank ? _renderPrescriptionLine(ex) : ''}
         ${_runner.restRemaining != null && _runner._restForExIdx != null && _runner._restForExIdx !== _runner.exIdx ? `
         <div onclick="runnerJumpTo(${_runner._restForExIdx})" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:44px;padding:10px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);border:1px solid var(--accent);cursor:pointer;box-sizing:border-box">
           <span style="font-size:var(--text-md, 12px);font-weight:600;color:var(--text-muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(_runner.exercises[_runner._restForExIdx]?.name || '')} — ${_runner._restPendingFire ? 'rest done' : `<span id="wr-rest-chip-countdown" style="font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</span> rest left`} · tap to return</span>
@@ -1775,7 +1783,12 @@ function renderRunner() {
       <div style="flex:1;overflow-y:auto;padding:12px 16px">
         <!-- Logged sets. The table comes first (2026-09-28): it used to sit below a stats card and the prescription
              boxes; those are now one line in the header and a Stats button under the table. -->
-        ${isTable ? renderStrengthTable(ex) + _renderLastTimeCard(ex) : !ex.loggedSets.length
+        ${isBlank ? `<div id="wr-blank" style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:32px 8px">
+            <div style="font-size:var(--text-xl, 16px);font-weight:700;color:var(--text)">No exercises yet</div>
+            <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">Add the first exercise to start logging.</div>
+            <button id="wr-blank-add" type="button" class="btn-primary" style="min-height:52px;width:100%;max-width:320px;font-size:var(--text-xl, 16px);display:flex;align-items:center;justify-content:center;text-align:center" onclick="showExercisePicker('add')">+ Add exercise</button>
+          </div>`
+        : isTable ? renderStrengthTable(ex) + _renderLastTimeCard(ex) : !ex.loggedSets.length
           ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px);margin:0 0 8px">No sets logged yet.</p>`
           : `<div style="margin-bottom:8px">${ex.loggedSets.map((s,i) => `
             <div style="display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);gap:10px">
@@ -1810,8 +1823,8 @@ function renderRunner() {
           </div>`
         })()}
 
-        <!-- Client notes -->
-        <div style="margin-top:14px">
+        <!-- Client notes (per exercise, so none on a blank workout: the first exercise added replaces the placeholder and its notes) -->
+        <div style="margin-top:14px${isBlank ? ';display:none' : ''}">
           <label style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">Your notes</label>
           <textarea id="wr-client-notes" placeholder="e.g. wide grip felt comfortable…" rows="2"
             oninput="_runner.exercises[${_runner.exIdx}].clientNotes=this.value"
@@ -3172,6 +3185,8 @@ async function _confirmRunnerExerciseFromModal(mode) {
   const exerciseId = picked.id || null
   const metricType = document.getElementById('att-type').value || 'weight_reps'
   const notes = document.getElementById('att-notes').value.trim() || null
+  // On a blank workout the first exercise added takes the placeholder's place instead of landing behind it as number 2.
+  if (mode === 'add' && _runner.exercises.length === 1 && _isBlankRunnerEx(_runner.exercises[0])) { _runner.exIdx = 0; mode = 'swap' }
   // The typed superset box is gone (Step C, 2026-11-16): a swap keeps the slot's superset, a mid-session add is never in one.
   const supersetGroup = mode === 'swap' ? (_runner.exercises[_runner.exIdx]?.supersetGroup || null) : null
   const sets = window._templateSets || []
