@@ -1125,6 +1125,15 @@ function _copyDownFrom(ex, i) {
   fields.forEach(f => { if (!_boxEmpty(row[f], f)) next[f] = row[f] })
 }
 
+// A set's planned weight in kg (sets_json[i].weight, stored in kg by the builder), or null. Only a plain number above 0 is a
+// target: blank, 'BW', 0 and anything that is not a single number are not. The kg box's grey hint and Fill both read this.
+function _plannedKg(tgt) {
+  const w = tgt?.weight
+  if (w == null || w === '' || w === 'BW') return null
+  const n = Number(w)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
 // What Fill would put in each box: exactly the grey NUMBER that box shows (renderStrengthTable's placeholders, same tier
 // order: today's prescription first, last time second), in canonical kg/cm. A range target ("100–105") is left out:
 // choosing a number inside it is the lifter's call. Weight × reps and jumps only, the types whose boxes ghost a number.
@@ -1145,6 +1154,7 @@ function _fillValues(ex, i) {
       const basis = _basisKgFor(ex, tgt)
       const kg = tgt.intensityMin && basis ? parseFloat(_calcWeightFromPct(basis, tgt.intensityMin)) : 0
       if (kg > 0) { if (!(tgt.intensityMax && tgt.intensityMax !== tgt.intensityMin)) out.weight = kg }
+      else if (_plannedKg(tgt) != null) out.weight = _plannedKg(tgt)
       else if (_hasNumVal(prev?.weight_kg)) out.weight = Number(prev.weight_kg)
     }
     fillReps()
@@ -1496,6 +1506,10 @@ function renderStrengthTable(ex) {
       : ''
     // The row for the set you're currently on is highlighted so it's visually obvious which set the
     // target bar above applies to (Jake: "highlighted, not entered as text underneath — ugly UI").
+    // The set's planned weight as the grey hint (Jake, 2026-11-24, version A): after a %1RM target, before last time, never on a
+    // top-set exercise. A hint only: the box stays empty until typed or filled (2026-07-11).
+    const plannedKg = topSetExercise ? null : _plannedKg(rowTgt0)
+    const plannedPh = plannedKg != null ? String(weightToPref(plannedKg)) : ''
     const isCurrent = i === curIdx
     const cardOpen = `<div style="padding:7px 6px;margin:0 -6px;border-radius:8px;border-bottom:1px solid var(--border);${isCurrent ? 'background:rgba(99,102,241,.08)' : ''}">`
 
@@ -1504,7 +1518,7 @@ function renderStrengthTable(ex) {
       // than cramming four. One ✓ logs the whole set; _syncLoggedSetsFromTable emits both sides.
       const side = (label, wField, rField) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
         <span style="width:14px;flex-shrink:0;font-size:var(--text-sm, 11px);font-weight:800;color:var(--text-muted);text-align:center">${label}</span>
-        ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--text-base, 13px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, wField, { mode:'decimal', step:'0.5', ph: oneRMPh || window._unitPrefs.weight, unit:'weight' })}
+        ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--text-base, 13px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, wField, { mode:'decimal', step:'0.5', ph: oneRMPh || plannedPh || window._unitPrefs.weight, unit:'weight' })}
         ${inCell(i, row, rField, { mode:'numeric', ph:'reps' })}
       </div>`
       return `${cardOpen}<div style="display:flex;align-items:flex-start;gap:6px">
@@ -1518,7 +1532,7 @@ function renderStrengthTable(ex) {
       return `${cardOpen}<div style="display:flex;align-items:center;gap:6px">
         ${inSetNum(i, isCurrent)}
         ${inCell(i, row, 'duration', { mode:'numeric', ph:'0:00', fmt:true })}
-        ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--legacy-text-15, 15px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, 'weight', { mode:'decimal', step:'0.5', ph:window._unitPrefs.weight, unit:'weight' })}
+        ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--legacy-text-15, 15px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, 'weight', { mode:'decimal', step:'0.5', ph: plannedPh || window._unitPrefs.weight, unit:'weight' })}
         ${inDone(i, row, isCurrent)}${inDel(i)}
       </div></div>`
     }
@@ -1552,7 +1566,7 @@ function renderStrengthTable(ex) {
     // topSetExercise: oneRMPh or nothing -- see where it is declared. (`prev` is already undefined for these rows.)
     // String(...), so a remembered 0 is "0" and survives the `||` chain: weightToPref returns the NUMBER 0 in kg (falsy, replaced by the word
     // "kg") but the string "0" in lb, so the same set was remembered in one unit and forgotten in the other (Jake, 2026-10-11: "0 should be logged as 0").
-    const wPlaceholder = topSetExercise ? oneRMPh : (oneRMPh || (_hasNumVal(prev?.weight_kg) ? String(weightToPref(prev.weight_kg)) : '') || window._unitPrefs.weight)
+    const wPlaceholder = topSetExercise ? oneRMPh : (oneRMPh || plannedPh || (_hasNumVal(prev?.weight_kg) ? String(weightToPref(prev.weight_kg)) : '') || window._unitPrefs.weight)
     // FIXED 2026-09-30 (Jake: "the ghost reps... are still showing the reps from the previous
     // session, which could be confusing"). This used to be prev-only, unlike wPlaceholder right above
     // it: a backoff row's own prescribed repsMin never won, so its reps ghost could show last
