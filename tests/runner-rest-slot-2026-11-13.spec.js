@@ -43,15 +43,19 @@ test.describe('runner rest timer lives in the prescription strip', () => {
     expect(Math.abs(await top(page, row(1)) - r1), 'set 2 moved when the rest was skipped').toBeLessThanOrEqual(1)
   })
 
-  test('with no rest in the prescription the strip still shows the planned rest, so it never grows', async ({ page, ownWorkout }) => {
+  // Changed 2026-11-24 (Jake: "0:00 means no rest"): a prescription with no rest used to run the runner's 90 s default and show
+  // 1:30 here. It now shows "None" and no rest starts; the strip keeps its REST cell, so it still never grows. See
+  // tests/rest-zero-2026-11-24.spec.js.
+  test('with no rest in the prescription the strip says None, no rest starts, and it never grows', async ({ page, ownWorkout }) => {
     await loginAsClient(page)
     await start(page, await ownWorkout({ exercises: NO_REST }))
     await expect(page.locator('#wr-rx')).toContainText('REST')
-    await expect(page.locator('#wr-rx')).toContainText('1:30')   // the runner's own default
+    await expect(page.locator('#wr-rx')).toContainText('None')
     const r1 = await top(page, row(1)), h = await stripHeight(page)
     expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
-    await expect(page.locator('#wr-rx #rest-timer-overlay')).toBeVisible()
-    expect(Math.abs(await top(page, row(1)) - r1), 'set 2 moved when the rest started').toBeLessThanOrEqual(1)
-    expect(Math.abs(await stripHeight(page) - h), 'the strip changed height when the rest started').toBeLessThanOrEqual(1)
+    await page.waitForTimeout(400)
+    await expect(page.locator('#rest-timer-overlay')).toHaveCount(0)
+    expect(Math.abs(await top(page, row(1)) - r1), 'set 2 moved after the tick').toBeLessThanOrEqual(1)
+    expect(Math.abs(await stripHeight(page) - h), 'the strip changed height after the tick').toBeLessThanOrEqual(1)
   })
 })

@@ -67,7 +67,8 @@ async function _startFreshRunner(clientId) {
       .sort((a, b) => a.order_index - b.order_index)
       .map(ex => {
         const repsStr = String(ex.reps || '')
-        const restSecs = ex.rest_seconds || parseRest(ex.sets_json?.[0]?.restMin || '') || 90
+        // 0 = no rest (Jake, 2026-11-24): no `|| 90` here any more. _exRestSecs turns this into the rest that actually runs.
+        const restSecs = ex.rest_seconds || parseRest(ex.sets_json?.[0]?.restMin || '')
         const s0 = ex.sets_json?.[0] || {}
         const oneRM = (ex.exercise_id && oneRMById[ex.exercise_id] != null) ? oneRMById[ex.exercise_id] : (oneRMByName[ex.exercise_name.trim().toLowerCase()] || null)
         return { name: ex.exercise_name, exerciseId: ex.exercise_id || null, type: ex.exercise_type || 'strength', metricType: ex.metric_type || 'weight_reps', targetSets: ex.sets_json?.length || 3, targetReps: repsStr, targetWeight: ex.weight_kg || '', restSecs, loggedSets: [], bodyweight: !!s0.bodyweight, supersetGroup: ex.superset_group || null, sets_json: ex.sets_json || [], notes: ex.notes || null, oneRM }
@@ -1032,9 +1033,9 @@ function toggleTableSet(rowIdx) {
       return
     }
     // This tick's rest replaces any rest still running, so it replaces what that rest was going to do next too: a superset member's
-    // queued "move on to A2" must not fire at the end of this exercise's rest.
+    // queued "move on to A2" must not fire at the end of this exercise's rest. A 0:00 rest replaces it with none.
     _runner._afterRest = null
-    startRestTimer(ex.restSecs || 90)
+    _restThen(_exRestSecs(ex), null)
     renderRunner()
   } else {
     // Unticked during the rest it started: that rest no longer leads anywhere, so it must not move the screen on.
@@ -1348,7 +1349,7 @@ function _renderPrescriptionLine(ex) {
   let cols = _runnerTargetCols(ex).cols
   // The strip always has a REST cell, so the live countdown below replaces a cell and never adds one (an added cell on a
   // strip that had none would add height). With no rest in the prescription it shows the rest the timer will actually run.
-  if (!cols.some(c => c.label === 'REST')) cols = cols.concat({ val: fmtRestCountdown(ex.restSecs || 90), label: 'REST' })
+  if (!cols.some(c => c.label === 'REST')) { const r = _exRestSecs(ex); cols = cols.concat({ val: r > 0 ? fmtRestCountdown(r) : 'None', label: 'REST' }) }
   // Gated on the OWNING exercise, as the old bar was: a rest can be running for another exercise (2026-07-29 redesign).
   const resting = _runner.restRemaining != null && _runner._restForExIdx != null && _runner.exercises[_runner._restForExIdx] === ex
   if (resting) cols = cols.map(c => c.label === 'REST' ? { live: true } : c)
@@ -1991,8 +1992,7 @@ function logRunnerSet() {
         // More exercises — rest then advance. Start the rest timer (which sets
         // _restInterval) before re-rendering, so the page shows the "resting"
         // placeholder instead of a phantom next-set input for a set that doesn't exist.
-        _runner._afterRest = () => { _runner.exIdx = nextExIdx; renderRunner() }
-        startRestTimer(ex.restSecs || 90)
+        _restThen(_exRestSecs(ex), () => { _runner.exIdx = nextExIdx; renderRunner() })
         renderRunner()
       } else {
         // All done — go straight to finish
@@ -2005,10 +2005,11 @@ function logRunnerSet() {
     proceed()
     return
   }
-  const restSecs = ex.restSecs || 90
+  const restSecs = _exRestSecs(ex)
   // This set's rest replaces any rest still running, so it replaces that rest's queued "move on" too (a superset member's, say): the
   // same rule as the table tick (multi-agent review, 2026-11-16). The interval timer below queues its own when there is one.
   _runner._afterRest = null
+  let after = null
   if (ex.type === 'cardio') {
     const nextTgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
     // Interval-shaped blocks (incl. a steady-effort block someone extended via +Add extra set) keep
@@ -2017,10 +2018,10 @@ function logRunnerSet() {
     // here would silently fall back to a hardcoded 300s for any interval-shaped next round.
     const nextDur = _isIntervalExercise(ex) ? fmtRestCountdown(nextTgt.workSecs || 0) : nextTgt.duration
     if (!nextTgt.isDistanceBased) {
-      _runner._afterRest = () => startIntervalTimer(parseRest(nextDur) || 300)
+      after = () => startIntervalTimer(parseRest(nextDur) || 300)
     }
   }
-  startRestTimer(restSecs)
+  _restThen(restSecs, after)
   renderRunner()
 }
 
@@ -2360,7 +2361,7 @@ function startIntervalTimer(secs) {
       // (renderCardioCaptureCard) — not per round here (2026-08-08).
       const setData = { duration: tgt.duration || fmtRestCountdown(secs), distanceM: distEl?.value?.trim() || null }
       ex.loggedSets.push(setData)
-      const restSecs = ex.restSecs || 90
+      const restSecs = _exRestSecs(ex)
       const hitTarget = ex.targetSets > 0 && ex.loggedSets.length >= ex.targetSets
       // startRestTimer runs before renderRunner in every branch below so the
       // page shows the "resting" placeholder instead of a stale/phantom set input.
@@ -2368,11 +2369,9 @@ function startIntervalTimer(secs) {
         const proceed = () => {
           const nextExIdx = _nextExerciseTarget()
           if (nextExIdx !== -1) {
-            _runner._afterRest = () => { _runner.exIdx = nextExIdx; renderRunner() }
-            startRestTimer(restSecs)
+            _restThen(restSecs, () => { _runner.exIdx = nextExIdx; renderRunner() })
           } else {
-            startRestTimer(restSecs)
-            _runner._afterRest = () => showRunnerFinish()
+            _restThen(restSecs, () => showRunnerFinish())
           }
           renderRunner()
         }
@@ -2385,10 +2384,7 @@ function startIntervalTimer(secs) {
         // keeps its work duration in workSecs, not duration. Found by multi-agent-review as a sibling
         // occurrence of the same bug that fix already closed one call-depth up.
         const nextDur2 = _isIntervalExercise(ex) ? fmtRestCountdown(nextTgt2.workSecs || 0) : nextTgt2.duration
-        if (!nextTgt2.isDistanceBased) {
-          _runner._afterRest = () => startIntervalTimer(parseRest(nextDur2) || 300)
-        }
-        startRestTimer(restSecs)
+        _restThen(restSecs, nextTgt2.isDistanceBased ? null : () => startIntervalTimer(parseRest(nextDur2) || 300))
       }
       renderRunner()
       return
@@ -3017,12 +3013,41 @@ function _rnSsInfo(exercises, i) {
   const done = _rnDoneCount(ex)
   return { tag: k + (m.indexOf(i) + 1), line: done >= total ? `Superset ${k} · done` : `Superset ${k} · round ${done + 1} of ${total}` }
 }
-// The rest before moving on: the exercise's own rest, except that a rest written as 0:00 means "go straight to the next one" (the usual
-// prescription between A1 and A2). Elsewhere a blank or zero rest is still 90 s, as it always was.
+// The rest before moving on: the exercise's own rest, where a rest written as 0:00 means "go straight to the next one" (the usual
+// prescription between A1 and A2). Since 2026-11-24 that is the rule everywhere (_exRestSecs), so this only keeps the raw 0:00 check
+// for a runner object whose restSecs was worked out by an older build (a resumed draft carries the old 90).
 function _rnSsRest(ex) {
   const raw = ex?.sets_json?.[0]?.restMin
   if (raw != null && String(raw).trim() !== '' && parseRest(raw) === 0) return 0
-  return ex?.restSecs || 90
+  return _exRestSecs(ex)
+}
+
+// The rest that actually runs after a set (Jake, 2026-11-24: "0:00 means no rest"). The exercise sheet shows an untouched rest as
+// 0:00 and every read here used to be `restSecs || 90`, so the logger rested 90 s that nobody set
+// (docs/bugs/2026-11-24-exercise-sheet-shows-no-rest-but-the-logger-rests-90-seconds.md). Now what the sheet shows is what runs:
+// a typed rest as given, 0:00 or blank as none. Interval blocks keep their own rest fields and their old 90 s fallback here.
+function _exRestSecs(ex) {
+  if (!ex) return 0
+  if (_isIntervalExercise(ex)) return ex.restSecs || 90
+  if (typeof ex.restSecs === 'number' && Number.isFinite(ex.restSecs)) return Math.max(0, ex.restSecs)
+  return parseRest(ex.sets_json?.[0]?.restMin || '')
+}
+
+// Start a rest of `secs`, then run `after`; with no rest, end any rest still running and run `after` straight away. `after` waits
+// for the caller's own renderRunner (a microtask), as it would have waited for the rest, so it is never drawn over by that render.
+function _restThen(secs, after) {
+  if (secs > 0) {
+    _runner._afterRest = after || null
+    startRestTimer(secs)
+    return
+  }
+  _runner._restInterval = clearTimer(_runner._restInterval)
+  _runner.restRemaining = null
+  _runner._restForExIdx = null
+  _runner._restPendingFire = false
+  _runner._afterRest = null
+  document.getElementById('rest-timer-overlay')?.remove()
+  if (after) Promise.resolve().then(() => { if (_runner) after() })
 }
 
 function skipToNextExercise() {
@@ -3150,7 +3175,7 @@ async function _confirmRunnerExerciseFromModal(mode) {
   const oneRM = await _lookupClientOneRM(name, exerciseId)
   closeModal('add-to-template-modal')
 
-  const restSecs = parseRest(cleanSets[0]?.restMin || '') || 90
+  const restSecs = parseRest(cleanSets[0]?.restMin || '')   // 0 = no rest; see _exRestSecs
 
   if (mode === 'swap') {
     // Swapping the exercise a rest currently belongs to changes its identity/shape from under that

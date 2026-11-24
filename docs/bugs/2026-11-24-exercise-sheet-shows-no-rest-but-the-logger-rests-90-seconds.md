@@ -1,9 +1,9 @@
 ---
 id: 2026-11-24-exercise-sheet-shows-no-rest-but-the-logger-rests-90-seconds
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-11-24
-status_detail: "Not fixed. Seen live in Personal view at 390 px."
+status_detail: "FIXED 2026-11-24 (not yet released). Jake chose '0:00 means no rest'. One rule, _exRestSecs (js/app-runner.js): a typed rest as given, 0:00 or blank = none, intervals unchanged; _restThen skips the timer and moves on at once. The strip says 'None'. tests/rest-zero-2026-11-24.spec.js went red on the old code (90 s ran) and green after. Cost: exercises saved with rest untouched (the sheet always wrote 0:00) no longer rest 1:30, including timed and cardio rounds. Awaiting Jake's check after the next release."
 ---
 
 # The exercise sheet shows 0:00 rest, but the logger rests for 1:30
