@@ -56,11 +56,21 @@ test.describe('Start in the workout editor', () => {
     await soloReady(page)
     await cleanup(page)
     await buildUnsavedWorkout(page)
-    await page.evaluate(() => { window.saveTemplateDraft = async () => 'failed' })
+    // Count the save and every start attempt (the real starter still runs, so a wrong start would open the logger).
+    await page.evaluate(() => {
+      const w = /** @type {any} */ (window), realStart = w.startWorkoutRunner
+      w.__saves = 0; w.__starts = 0
+      w.saveTemplateDraft = async () => { w.__saves++; return 'failed' }
+      w.startWorkoutRunner = (...a) => { w.__starts++; return realStart(...a) }
+    })
 
     await page.click('#tpl-start-btn')
 
-    await page.waitForTimeout(1500)
+    // A real signal instead of a guessed 1500 ms: the save was tried, then Start's handler has returned (it gives up right after
+    // the save's result, so one turn of the event loop is enough).
+    await page.waitForFunction(() => /** @type {any} */ (window).__saves === 1)
+    await page.evaluate(() => new Promise(r => setTimeout(r, 0)))
+    expect(await page.evaluate(() => /** @type {any} */ (window).__starts), 'Start did not try to open the logger').toBe(0)
     await expect(page.locator('#wr-title')).toHaveCount(0)
     await expect(page.locator('#save-template-draft-btn'), 'the unsaved changes are still there to save').toBeVisible()
   })

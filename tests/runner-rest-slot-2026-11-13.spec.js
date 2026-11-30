@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsClient, logTableSet } = require('./helpers')
+const { loginAsClient, logTableSet, tickSettled } = require('./helpers')
 
 // ─── Runner: ticking a set must not move the set rows (solo audit Phase 4a, 2026-11-13) ─────────────
 //
@@ -53,7 +53,7 @@ test.describe('runner rest timer lives in the prescription strip', () => {
     await expect(page.locator('#wr-rx')).toContainText('None')
     const r1 = await top(page, row(1)), h = await stripHeight(page)
     expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
-    await page.waitForTimeout(400)
+    await tickSettled(page)
     await expect(page.locator('#rest-timer-overlay')).toHaveCount(0)
     expect(Math.abs(await top(page, row(1)) - r1), 'set 2 moved after the tick').toBeLessThanOrEqual(1)
     expect(Math.abs(await stripHeight(page) - h), 'the strip changed height after the tick').toBeLessThanOrEqual(1)

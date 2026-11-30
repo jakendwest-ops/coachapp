@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsClient, logTableSet } = require('./helpers')
+const { loginAsClient, logTableSet, tickSettled } = require('./helpers')
 
 // ─── A rest of 0:00 means no rest (Jake, 2026-11-24) ─────────────────────────────────────────────────────────────────────
 //
@@ -25,7 +25,7 @@ test.describe('rest of 0:00 in the logger', () => {
     await expect(page.locator('#wr-rx')).toContainText('None')
     await expect(page.locator('#wr-rx')).not.toContainText('1:30')
     expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
-    await page.waitForTimeout(400)
+    await tickSettled(page)
     await expect(page.locator('#rest-timer-overlay')).toHaveCount(0)
     expect(await page.evaluate(() => _runner.restRemaining), 'no rest is counting').toBeNull()
     await expect(page.locator('#wr-rx')).toContainText('None')
@@ -36,8 +36,9 @@ test.describe('rest of 0:00 in the logger', () => {
     await start(page, await ownWorkout({ exercises: [ex('Blank Row', undefined)] }))
     await expect(page.locator('#wr-rx')).toContainText('None')
     expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
-    await page.waitForTimeout(400)
+    await tickSettled(page)
     await expect(page.locator('#rest-timer-overlay')).toHaveCount(0)
+    expect(await page.evaluate(() => _runner.restRemaining), 'no rest is counting').toBeNull()
   })
 
   test('a real rest still runs', async ({ page, ownWorkout }) => {
@@ -58,7 +59,7 @@ test.describe('rest of 0:00 in the logger', () => {
     await page.locator('#workout-runner input[oninput*="tableRows[0].weight"]').fill('60')
     await page.locator('#workout-runner input[oninput*="tableRows[0].reps"]').fill('8')
     await page.locator('#workout-runner button[onclick="toggleTableSet(0)"]').click()
-    await page.waitForTimeout(400)
+    await tickSettled(page)
     expect(await page.evaluate(() => _runner.restRemaining), 'the 0:00 tick replaced the running rest with none').toBeNull()
   })
 })

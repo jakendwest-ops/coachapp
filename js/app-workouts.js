@@ -1899,7 +1899,7 @@ async function _tplStartFromEditor(clientId, templateId) {
     const result = await saveTemplateDraft()
     if (result !== 'ok') return
     await _waitForPropagationModalsToClear()
-    templateId = window._templateDraft?.templateId || templateId
+    templateId = /** @type {any} */ (window)._templateDraft?.templateId || templateId
   }
   return startWorkoutRunner(clientId, templateId)
 }

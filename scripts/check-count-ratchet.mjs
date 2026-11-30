@@ -21,6 +21,7 @@
  */
 
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { blankComments } from './lib/comments.mjs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,10 +40,23 @@ function jsFiles () {
   return files
 }
 
+// Files git IGNORES are left out (2026-11-30). tests/_debug-*.spec.js probes are gitignored throwaways that the suite never collects
+// (playwright.config.js testIgnore) and a push never sends; counting the ones left on disk refused a push 42 sleeps over a baseline
+// the shipped specs were 5 over. Only IGNORED files go: a new spec not yet `git add`ed still counts, so a rise cannot hide by staying
+// unstaged. Outside a git work tree (the self-test's temp repos) nothing is ignored and every file counts, as before.
+function gitIgnoredTests () {
+  try {
+    const out = execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '--', 'tests'],
+      { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return new Set(out.split('\n').map(f => f.trim()).filter(Boolean))   // git prints forward slashes on every platform
+  } catch { return new Set() }   // not a git work tree: nothing is ignored
+}
+
 function testFiles () {
   const dir = join(REPO, 'tests')
   if (!existsSync(dir)) return []
-  return readdirSync(dir).filter(f => f.endsWith('.js')).map(f => join('tests', f))
+  const ignored = gitIgnoredTests()
+  return readdirSync(dir).filter(f => f.endsWith('.js') && !ignored.has(`tests/${f}`)).map(f => join('tests', f))
 }
 
 const scopes = { js: jsFiles(), tests: testFiles() }

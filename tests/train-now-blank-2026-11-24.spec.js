@@ -18,7 +18,7 @@ const pickBackSquat = async page => {
   await expect(page.locator('#wr-title')).toHaveText('Back Squat')   // the add is async (it looks up a saved 1RM first)
 }
 test.afterEach(async ({ page }) => {
-  await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).forEach(k => localStorage.removeItem(k))).catch(() => {})
+  await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).forEach(k => localStorage.removeItem(k)))
 })
 
 test('Train now opens the exercise list at once, and never shows "Exercise name"', async ({ page }) => {
@@ -50,9 +50,10 @@ test('closing the list shows "No exercises yet" with a big Add exercise button, 
 test('⋯ > Add exercise on a blank workout also replaces the blank one', async ({ page }) => {
   await trainNow(page)
   await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 10000 })
-  await page.waitForTimeout(1500)
-  // Does not depend on the list opening by itself, so this checks the replace on its own.
-  if (await page.locator('#exercise-picker-modal').isVisible()) await page.locator('#exercise-picker-modal .modal-close').click()
+  // The list opens by itself on a blank workout (the first test checks that); close it, then add through ⋯ instead.
+  await expect(page.locator('#exercise-picker-modal')).toBeVisible({ timeout: 10000 })
+  await page.locator('#exercise-picker-modal .modal-close').click()
+  await expect(page.locator('#exercise-picker-modal')).toHaveCount(0)
   await page.click('#wr-menu-btn')
   await page.click('#wr-add-btn')
   await pickBackSquat(page)

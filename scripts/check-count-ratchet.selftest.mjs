@@ -35,6 +35,13 @@ function makeRepo ({ js = {}, tests = {}, counts }) {
   return repo
 }
 
+// Makes a temp repo a git work tree with the given .gitignore, so the ignored-file rule can be exercised.
+function gitRepo (repo, gitignore) {
+  writeFileSync(join(repo, '.gitignore'), gitignore, 'utf8')
+  execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
+  return repo
+}
+
 function run (repo, args = []) {
   try {
     // stderr is PIPED, not inherited: a case that deliberately provokes an error would otherwise
@@ -72,6 +79,14 @@ const CASES = [
   { want: 'PASS', why: 'the tests/ scope is counted separately from js/',
     repo: () => makeRepo({ js: { 'a.js': 'needle' }, tests: { 't.spec.js': 'needle needle' },
       counts: { n: { ...ONE }, t: { pattern: 'needle', scope: 'tests', count: 2, why: 'fixture' } } }) },
+
+  { want: 'PASS', why: 'a gitignored probe in tests/ (tests/_debug-*.spec.js) is not counted -- the suite never runs it and a push never sends it',
+    repo: () => gitRepo(makeRepo({ js: { 'a.js': 'needle' }, tests: { 't.spec.js': 'needle', '_debug-x.spec.js': 'needle needle needle' },
+      counts: { n: { ...ONE }, t: { pattern: 'needle', scope: 'tests', count: 1, why: 'fixture' } } }), 'tests/_debug-*.spec.js\n') },
+
+  { want: 'BLOCK', why: 'a NEW spec not yet git-added still counts -- only IGNORED files are left out, so a rise cannot hide by staying unstaged',
+    repo: () => gitRepo(makeRepo({ js: { 'a.js': 'needle' }, tests: { 't.spec.js': 'needle', 'new.spec.js': 'needle' },
+      counts: { n: { ...ONE }, t: { pattern: 'needle', scope: 'tests', count: 1, why: 'fixture' } } }), 'tests/_debug-*.spec.js\n') },
 
   { want: 'PASS', why: 'a BOM must not hide the first line from the count',
     repo: () => makeRepo({ js: { 'a.js': '﻿needle' }, counts: { n: { ...ONE } } }) },

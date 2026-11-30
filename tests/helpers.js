@@ -266,4 +266,12 @@ async function soloReady(page) {
   await expect(page.locator('#dash-goals')).toBeVisible({ timeout: 20000 })
 }
 
-module.exports = { loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady }
+// After a tick in the logger: wait until the row reads as done, then two animation frames. toggleTableSet starts or clears the
+// rest synchronously (js/app-runner.js toggleTableSet / _restThen) and its "move on" runs in a microtask, so by then the rest state
+// and the repaint are final. A real signal in place of a guessed waitForTimeout(400) for "no rest started" checks (2026-11-30).
+async function tickSettled(page, rowIdx = 0) {
+  await page.waitForFunction(i => !!_runner?.exercises?.[_runner.exIdx]?.tableRows?.[i]?.done, rowIdx)
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+}
+
+module.exports = { loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, tickSettled, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady }
