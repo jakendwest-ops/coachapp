@@ -47,3 +47,27 @@ describe('_fmtSetsCollapsed - a top set is named', () => {
     assert.equal(collapsed([{ isTopSet: true }, {}]), 'Top set')
   })
 })
+
+// Review finding, 2026-11-30: the runner treats set 1 as a top set ONLY for weight_reps (_isTopSetExercise, js/app-runner.js:1110),
+// and switching an exercise's type keeps a stale isTopSet (js/app-runner.js:1486). The label must follow the runner, not the raw flag.
+describe('a stale top-set flag on a non-weight_reps exercise is not labelled', () => {
+  const lines = ex => get('_tplExerciseLines')(ex)
+  test('unilateral (from the set flag, or the caller\'s isUnilateral)', () => {
+    const s = { isTopSet: true, unilateral: true, repsMin: '5', repsMax: '5' }
+    assert.ok(!collapsed([s, s]).includes('Top set'))
+    assert.ok(!collapsed([{ ...s, unilateral: false }, s], { isUnilateral: true }).includes('Top set'))
+  })
+  test('timed hold (from the set flag, or the caller\'s metricType)', () => {
+    const s = { isTopSet: true, timed: true, duration: '0:30' }
+    assert.ok(!collapsed([s, s]).includes('Top set'))
+    assert.ok(!collapsed([{ isTopSet: true, repsMin: '5' }, { repsMin: '5' }], { metricType: 'timed_hold' }).includes('Top set'))
+  })
+  test('weight_reps passed explicitly still names it', () => {
+    assert.ok(collapsed([top, backoff], { metricType: 'weight_reps' }).startsWith('Top set · '))
+  })
+  test('the editor card agrees: no "Top set" line for a stale flag, one for weight_reps', () => {
+    const stale = { exercise_name: 'X', metric_type: 'unilateral', exercise_type: 'strength', sets: 2, sets_json: [{ isTopSet: true, repsMin: '5' }, { repsMin: '5' }] }
+    assert.ok(!lines(stale).some(l => l.startsWith('Top set')))
+    assert.ok(lines({ ...stale, metric_type: 'weight_reps' })[0].startsWith('Top set'))
+  })
+})

@@ -505,7 +505,7 @@ function showClientDayDetail(dateStr) {
                 // _fmtSetsCollapsed, which is what app-workouts.js:198-199 already listed as a gap.
                 // escapeHtml is load-bearing, not decoration: _fmtSetDetail concatenates raw sets_json
                 // values and is explicitly NOT html-safe (see its header comment, app-workouts.js:216).
-                const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral' })
+                const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
                 const _setCount = _prescribedSetCount(ex.sets_json, _exIsInterval)
                 return `
                 <div style="padding:5px 0;border-bottom:1px solid var(--border)">

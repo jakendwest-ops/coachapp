@@ -388,13 +388,15 @@ function _fmtSetDetail(s, { isCardio = false, isInterval = false, includeRest = 
 // Sets → ONE scannable line. Identical consecutive sets collapse to "4 × 8–10 · 60kg"; genuinely
 // differing sets fall back to a per-set list so nothing is hidden. Returns null for no sets, so
 // callers render nothing rather than a meaningless "0 sets".
-function _fmtSetsCollapsed(sets, { isCardio = false, isInterval = false, isUnilateral = false } = {}) {
+function _fmtSetsCollapsed(sets, { isCardio = false, isInterval = false, isUnilateral = false, metricType = null } = {}) {
   const list = Array.isArray(sets) ? sets : []
   if (!list.length) return null
-  // A top set (set 1 only, never cardio or interval - same rule as _tplExerciseLines) is named and kept apart: without the label,
-  // "5 reps · RPE 8 | 3 × 5 reps · 68% of e1RM" reads as straight sets, and a top set matching its back-offs would merge into "4 × ..."
-  // (bug 2026-11-30-set-summary-line-hides-that-set-1-is-a-top-set; tests-node/top-set-summary.test.mjs).
-  const top = !!list[0]?.isTopSet && !isCardio && !isInterval
+  // A top set is named and kept apart: without the label, "5 reps · RPE 8 | 3 × 5 reps · 68% of e1RM" reads as straight sets, and a
+  // top set matching its back-offs would merge into "4 × ..." (bug 2026-11-30-set-summary-line-hides-that-set-1-is-a-top-set;
+  // tests-node/top-set-summary.test.mjs). Gated as the runner gates it (_isTopSetExercise): set 1, weight_reps only. A type switch
+  // keeps a stale isTopSet, so the raw flag is not enough. Callers pass the resolved metricType; without it, resolve from set 1.
+  const top = !!list[0]?.isTopSet && !isCardio && !isInterval && !isUnilateral
+    && (metricType || _resolveMetricType(null, null, list[0])) === 'weight_reps'
   let topLine = null
   if (top) {
     const d = _fmtSetDetail(list[0], { isCardio, isInterval, isUnilateral, includeRest: true })
@@ -1735,7 +1737,8 @@ function _tplExerciseLines(ex) {
     : [ex.sets ? `${ex.sets} sets` : null, ex.reps ? `${ex.reps} reps` : null, ex.weight_kg ? `${ex.weight_kg}kg` : null].filter(Boolean).join(' · ') || 'No defaults set'
   if (!sets.length) return [meta]
   const opts = { isCardio, isInterval, isUnilateral: mt === 'unilateral', includeRest: true }
-  const top = !!sets[0].isTopSet && !isCardio && !isInterval
+  // weight_reps only, as the runner (_isTopSetExercise) and _fmtSetsCollapsed gate it: a type switch keeps a stale isTopSet.
+  const top = !!sets[0].isTopSet && _resolveMetricType(ex.metric_type, ex.exercise_type, sets[0]) === 'weight_reps'
   const lines = []
   if (top) {
     const d = _fmtSetDetail(sets[0], { ...opts, includeRest: false })
@@ -1830,7 +1833,7 @@ function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
   const key = ex._draftKey
   const name = escapeHtml(ex.exercise_name)
   const chips = [
-    ex.sets_json?.[0]?.isTopSet && _mt !== 'cardio' && _mt !== 'interval' ? '<span class="tpl-chip">Top set</span>' : '',
+    ex.sets_json?.[0]?.isTopSet && _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json[0]) === 'weight_reps' ? '<span class="tpl-chip">Top set</span>' : '',
     _mt === 'cardio' ? '<span class="tpl-chip tpl-chip-cardio">Cardio</span>' : '',
     ssLabel ? `<span class="tpl-chip tpl-chip-ss">${escapeHtml(ssLabel)}</span>` : '',
     ex.sets_json?.[0]?.bodyweight ? '<span class="tpl-chip tpl-chip-bw">BW</span>' : ''
@@ -5491,7 +5494,7 @@ function _wkExerciseBlockHtml(exs) {
   if (!exs.length) return ''
   return `<div style="padding:6px 8px;background:var(--surface-2);border-radius:6px">${exs.map(ex => {
     const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-    const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral' })
+    const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
     const _setCount = Number((Array.isArray(ex.sets_json) && ex.sets_json.length ? 0 : ex.sets) || _prescribedSetCount(ex.sets_json, _exIsInterval)) || 0
     return `
     <div style="padding:5px 0;border-bottom:1px solid var(--border)">

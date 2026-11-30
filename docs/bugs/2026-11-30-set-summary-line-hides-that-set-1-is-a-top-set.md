@@ -3,7 +3,7 @@ id: 2026-11-30-set-summary-line-hides-that-set-1-is-a-top-set
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-11-30
-status_detail: "FIXED 2026-11-30 (not yet released). _fmtSetsCollapsed names set 1 'Top set · ...' and keeps it apart from the back-offs (never cardio or interval), so all 5 callers read e.g. 'Top set · 5 reps · RPE 8 | 3 × 5 reps · 68% of e1RM'. tests-node/top-set-summary.test.mjs: 4 of 7 red on the old code, 7 of 7 green after. Seen on Jake's EBS plan page at 480px. Awaiting Jake's check."
+status_detail: "FIXED 2026-11-30 (not yet released). _fmtSetsCollapsed names set 1 'Top set · ...' and keeps it apart from the back-offs (never cardio or interval), so all 5 callers read e.g. 'Top set · 5 reps · RPE 8 | 3 × 5 reps · 68% of e1RM'. tests-node/top-set-summary.test.mjs: 4 of 7 red on the old code, 7 of 7 green after. Seen on Jake's EBS plan page at 480px. Review follow-up the same day: the label (and the editor card's line and chip) now shows only for a resolved weight_reps type, as the runner's _isTopSetExercise does, because a type switch keeps a stale isTopSet; 3 stale-flag tests red before, green after. Awaiting Jake's check."
 ---
 
 # The one-line set summary hides that set 1 is a top set

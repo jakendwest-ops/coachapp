@@ -4566,7 +4566,7 @@ function _sessionVsPlan(logExercises, plan, session) {
   const key = n => (n || '').trim().toLowerCase()
   const flags = ex => {
     const mt = _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0])
-    return { isCardio: mt === 'cardio', isInterval: mt === 'interval', isUnilateral: mt === 'unilateral' }
+    return { isCardio: mt === 'cardio', isInterval: mt === 'interval', isUnilateral: mt === 'unilateral', metricType: mt }
   }
   const prescribed = ex => {
     const sj = Array.isArray(ex.sets_json) && ex.sets_json.length ? ex.sets_json : null
