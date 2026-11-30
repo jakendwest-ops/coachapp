@@ -23,8 +23,10 @@ async function soloView(page) {
 async function show(page, { logs = LOGS, start = 114, goal = 100, unit = 'kg' } = {}) {
   await page.evaluate(async ({ logs, start, goal, unit }) => {
     window.__realFrom = window.__realFrom || db.from.bind(db)
-    const chain = result => { const o = { select: () => o, eq: () => o, order: () => o, single: () => Promise.resolve(result), range: () => Promise.resolve(result), then: (res, rej) => Promise.resolve(result).then(res, rej) }; return o }
-    db.from = t => t === 'weight_logs' ? chain({ data: logs, error: null, count: logs.length }) : t === 'clients' ? chain({ data: { starting_weight_kg: start, goal_weight_kg: goal }, error: null }) : window.__realFrom(t)
+    const chain = result => { const o = { select: () => o, eq: () => o, order: () => o, limit: () => o, single: () => Promise.resolve(result), range: () => Promise.resolve(result), then: (res, rej) => Promise.resolve(result).then(res, rej) }; return o }
+    // goals too: an active goal linked to body weight overrides the saved start/goal (_linkedBodyweightGoal), so a real one left on the
+    // test account (the 2026-11-24 audit probe left "Gain bodyweight" 80 -> 85) turned this whole spec red on 2026-11-30.
+    db.from = t => t === 'weight_logs' ? chain({ data: logs, error: null, count: logs.length }) : t === 'clients' ? chain({ data: { starting_weight_kg: start, goal_weight_kg: goal }, error: null }) : t === 'goals' ? chain({ data: [], error: null }) : window.__realFrom(t)
     window._unitPrefs.weight = unit
     document.getElementById('wt-host')?.remove()
     const el = document.createElement('div'); el.id = 'wt-host'; el.className = 'pw-test'; document.body.appendChild(el)
