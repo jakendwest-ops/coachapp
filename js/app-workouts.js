@@ -391,8 +391,17 @@ function _fmtSetDetail(s, { isCardio = false, isInterval = false, includeRest = 
 function _fmtSetsCollapsed(sets, { isCardio = false, isInterval = false, isUnilateral = false } = {}) {
   const list = Array.isArray(sets) ? sets : []
   if (!list.length) return null
+  // A top set (set 1 only, never cardio or interval - same rule as _tplExerciseLines) is named and kept apart: without the label,
+  // "5 reps · RPE 8 | 3 × 5 reps · 68% of e1RM" reads as straight sets, and a top set matching its back-offs would merge into "4 × ..."
+  // (bug 2026-11-30-set-summary-line-hides-that-set-1-is-a-top-set; tests-node/top-set-summary.test.mjs).
+  const top = !!list[0]?.isTopSet && !isCardio && !isInterval
+  let topLine = null
+  if (top) {
+    const d = _fmtSetDetail(list[0], { isCardio, isInterval, isUnilateral, includeRest: true })
+    topLine = 'Top set' + (d && d !== '—' ? ' · ' + d : '')
+  }
   const groups = []
-  list.forEach(s => {
+  list.slice(top ? 1 : 0).forEach(s => {
     // An interval block is always exactly one entry — isInterval flows through to _fmtSetDetail, and
     // with only one entry the grouping below naturally emits it straight, with no "N ×" collapse.
     // Grouping is by rendered string, so an AMRAP set no longer collapses with its non-AMRAP
@@ -403,6 +412,8 @@ function _fmtSetsCollapsed(sets, { isCardio = false, isInterval = false, isUnila
     else groups.push({ detail, n: 1 })
   })
   // All-empty sets format to '—'; printing "3 × —" is noise, so render nothing at all instead.
+  const rest = groups.filter(g => g.detail !== '—').map(g => (g.n > 1 ? `${g.n} × ${g.detail}` : g.detail))
+  if (topLine) return [topLine, ...rest].join(' | ')
   if (groups.every(g => g.detail === '—')) return null
   return groups.map(g => (g.n > 1 ? `${g.n} × ${g.detail}` : g.detail)).join(' | ')
 }
