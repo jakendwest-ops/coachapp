@@ -58,8 +58,7 @@ test('a paused rest holds the superset; resumed, it runs out and moves to A2', a
   await page.click('#wr-tabs button >> nth=2')                             // look at Bench while paused
   await expect(page.locator('#workout-runner'), 'the chip says the rest is paused').toContainText('rest paused')
   await page.click('#wr-tabs button >> nth=0')                             // back to Press
-  await page.evaluate(() => { _runner._restEndsAt = Date.now() - 60000 })  // its end time long gone: a paused rest must not care
-  await page.waitForTimeout(600)
+  await page.evaluate(() => { _runner._restEndsAt = Date.now() - 60000; _restTick() })  // end time long gone, and a tick runs: paused must not care
   await expect(title(page), 'paused: still on A1').toHaveText('Press')
   await page.click('#wr-rest-pause')                                       // Resume
   await page.evaluate(() => { _runner.restRemaining = 1 })                  // then let the real countdown run out
