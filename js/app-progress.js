@@ -1378,9 +1378,12 @@ db.auth.onAuthStateChange((event, session) => {
   // app boots straight past the password form into the dashboard — the user never gets to set one.
   // This used to be a bare `return`, which is why a dashboard-sent recovery link did nothing at all:
   // the event was swallowed and no form was ever shown.
+  // On an invite or reset page the FORM starts the app, once, after it has saved (the invite form also records
+  // consent first). USER_UPDATED, fired by the form's own updateUser, used to start it here as well, so the app
+  // booted twice and the starter seed inserted every exercise twice (live, 2026-12-01; tests/seed-once-2026-12-01).
   if (event === 'PASSWORD_RECOVERY') { showNewPasswordForm(); return }
-  if (_initialHash.includes('type=recovery') && event !== 'USER_UPDATED') { showNewPasswordForm(); return }
-  if (_initialHash.includes('type=invite') && event !== 'USER_UPDATED') return
+  if (_initialHash.includes('type=recovery')) { if (event !== 'USER_UPDATED') showNewPasswordForm(); return }
+  if (_initialHash.includes('type=invite')) return
 
   if (currentUser) {
     // Only bootstrap once — SIGNED_IN fires on every token refresh, not just genuine logins

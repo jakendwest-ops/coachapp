@@ -183,3 +183,7 @@ async function _seedStarterContent() {
   await _markSeeded()
   log.ok('_seedStarterContent', 'starter content seeded')
 }
+// A second seed while one is running returns at once. Two overlapping seeds both read an empty library and both
+// inserted all 40 exercises (live, 2026-12-01; tests/seed-once-2026-12-01.spec.js). This covers one tab only: two
+// devices seeding at the same moment would need a database rule.
+guardReentry('_seedStarterContent')

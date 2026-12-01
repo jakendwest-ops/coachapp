@@ -40,7 +40,6 @@ const FROZEN_UNGUARDED = {
   _propagateExerciseChangeToTemplates:'internal — runs inside _applyToAllSessions after a guarded save',
   _replaceWholeWorkoutInTemplates:    'internal — runs inside _applyToAllSessions, which closes its dialogue synchronously before the first await, so the button is gone before a second tap',
   _cloneSharedMasterTemplate:         'internal — runs inside _resolveEditableTemplateId and copyWorkout (guarded)',
-  _seedStarterContent:                'internal — runs once from loadUserInfo on first login, no button',
   _createPersonalWorkout:             'internal — runs inside saveRunnerAsWorkout and createWorkoutFromPastSession, both guarded',
 
   // ── (The confirm-gated category is empty. generatePhasePeriodization lived here as
@@ -106,6 +105,10 @@ const MUST_BE_GUARDED = [
   // ── Added by Task 12b (2026-09-13), closing the gap Task 12 correctly left red: the ONE remaining
   //    database-write path for every staged template change, with no guard of its own.
   'saveTemplateDraft',        // double-press could double-fork a shared template and double-write every staged change
+
+  // ── Left FROZEN_UNGUARDED 2026-12-01. Its exemption ("runs once from loadUserInfo on first login, no button") was
+  //    false: accepting an invite started the app twice, and a live user got all 40 starter exercises twice.
+  '_seedStarterContent',
 
   // NOT added: launchRunner. It IS guarded (app-runner.js), but it inserts nothing, so it is invisible
   // to the enumeration below and listing it here would assert membership of a set it is not in. That
