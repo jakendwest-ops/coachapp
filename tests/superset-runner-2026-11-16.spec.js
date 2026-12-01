@@ -49,6 +49,23 @@ test('tick A1 -> its rest -> A2 by itself; A2 with a 0:00 rest goes straight bac
   await expect(page.locator('#wr-ss-round')).toHaveText('Superset A · round 2 of 2')
 })
 
+// A paused rest is still the superset's rest (2026-12-01, pause/resume/reset): it does not move on while paused, even far past its
+// end, and once resumed it runs out and moves to A2 as before. Looking at another exercise while it is paused, the chip says so.
+test('a paused rest holds the superset; resumed, it runs out and moves to A2', async ({ page }) => {
+  await startRunner(page)
+  await tick(page, 0)
+  await page.click('#wr-rest-pause')
+  await page.click('#wr-tabs button >> nth=2')                             // look at Bench while paused
+  await expect(page.locator('#workout-runner'), 'the chip says the rest is paused').toContainText('rest paused')
+  await page.click('#wr-tabs button >> nth=0')                             // back to Press
+  await page.evaluate(() => { _runner._restEndsAt = Date.now() - 60000 })  // its end time long gone: a paused rest must not care
+  await page.waitForTimeout(600)
+  await expect(title(page), 'paused: still on A1').toHaveText('Press')
+  await page.click('#wr-rest-pause')                                       // Resume
+  await page.evaluate(() => { _runner.restRemaining = 1 })                  // then let the real countdown run out
+  await expect(title(page), 'resumed rest runs out and moves to A2').toHaveText('Row', { timeout: 5000 })
+})
+
 test('skipping the rest moves on the same way', async ({ page }) => {
   await startRunner(page)
   await tick(page, 0)

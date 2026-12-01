@@ -1,9 +1,9 @@
 ---
 id: 2026-09-20-interval-and-count-in-timers-still-count-ticks
-status: open
+status: closed
 priority: low
 reported: 2026-09-20
-status_detail: "open — named, deliberately NOT fixed by R1e (which fixed the REST timer). Latent: unverified on a real phone. Closes on Jake's on-phone observation or a fake-clock test plus catch-up logic."
+status_detail: "closed 2026-12-01 by test (its own closing rule: a fake-clock test plus catch-up logic). The cardio/interval clock and GET READY now count to end times and an interval block catches up round by round; tests/runner-timer-controls-2026-12-01.spec.js LOCKED cases fail on the previous runner (10:00 left after 3 min away; 0 rounds logged) and pass after. Built with docs/bugs/2026-12-01-runner-timers-need-pause-resume-and-reset.md. Not released yet."
 ---
 
 # Interval, interval-phase and count-in timers still count ticks, so a suspended tab freezes them

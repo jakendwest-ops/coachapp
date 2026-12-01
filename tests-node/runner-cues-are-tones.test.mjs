@@ -103,9 +103,10 @@ describe('every timer that used to speak still makes its tones', () => {
   const EXPECT = {
     _restTick: ['playTenSecondWarning()', 'playCountdownTick()'],
     startStrengthSetTimer: ['playTenSecondWarning()', 'playCountdownTick()'],
-    startRunnerCountIn: ['playCountdownTick()'],
-    startIntervalTimer: ['playCountdownTick()'],
-    startIntervalPhaseTimer: ['playCountdownTick()'],
+    // Since 2026-12-01 GET READY and the cardio/interval clock count to end times; their per-second work (ticks included) lives in
+    // their tick functions, which every start path runs (startIntervalTimer and startIntervalPhaseTimer both go through _intervalTick).
+    _countInTick: ['playCountdownTick()'],
+    _intervalTick: ['playCountdownTick()'],
   }
   for (const [fn, calls] of Object.entries(EXPECT)) {
     test(fn + ' sounds ' + calls.join(' and '), () => {

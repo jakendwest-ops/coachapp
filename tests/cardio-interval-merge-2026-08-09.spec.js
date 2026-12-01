@@ -220,7 +220,9 @@ test.describe('Cardio/Interval merge — runner manual LOG gate', () => {
       addExtraCardioSet()   // targetSets:2, block sets:2 — this is round 1 of 2
       renderRunner()
       startIntervalTimer(1)   // 1s work timer so the zero-tick fires fast, not the real 245s work duration
-      await new Promise(res => setTimeout(res, 1300))
+      // 2000 ms, not 1300: since 2026-12-01 the cardio/interval clock counts to an end time on a 250 ms poll, so a 1 s timer can end
+      // up to 1.25 s later (it ended on its 1 s tick before); 1300 left 50 ms of slack (the same wait flaked once in intervals-2026-07-24).
+      await new Promise(res => setTimeout(res, 2000))
       // Zero-tick fired: round 1 logged, hitTarget false (1 of 2 done) -> _afterRest scheduled for round 2.
       const afterRestIsFn = typeof _runner._afterRest === 'function'
       _runner._afterRest()   // simulate "rest just finished" without waiting the real 5s out

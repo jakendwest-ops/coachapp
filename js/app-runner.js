@@ -140,6 +140,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !_runner) return
   _runnerWakeLockOn()
   _restTick()
+  _intervalTick()   // the cardio/interval clock and GET READY count to end times too (2026-12-01): show the truth now
+  _countInTick()
   _audioOnReturn()   // settle the sound engine without waiting for a tap (see _audioOnReturn)
 })
 
@@ -1346,7 +1348,7 @@ function _renderTargetBarHtml(cols) {
     if (c.live) return `<div id="rest-timer-overlay" style="flex:1;display:flex${edge}">
       <button type="button" onclick="skipRestTimer()" aria-label="Rest running. Tap to skip" style="flex:1;text-align:center;padding:8px 4px;border:0;background:var(--accent-light);cursor:pointer;font-family:inherit;color:inherit">
         <div id="rt-countdown" style="font-size:var(--text-2xl, 18px);font-weight:800;color:var(--accent);line-height:1.1;font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</div>
-        <div style="font-size:var(--text-2xs, 9px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);margin-top:2px">Skip ›</div>
+        <div style="font-size:var(--text-2xs, 9px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);margin-top:2px">${_restIsPaused() ? 'Paused · skip ›' : 'Skip ›'}</div>
       </button>
     </div>`
     return `<div style="flex:1;text-align:center;padding:8px 4px${edge}">
@@ -1775,7 +1777,7 @@ function renderRunner() {
         ${isTable && !isBlank ? _renderPrescriptionLine(ex) : ''}
         ${_runner.restRemaining != null && _runner._restForExIdx != null && _runner._restForExIdx !== _runner.exIdx ? `
         <div onclick="runnerJumpTo(${_runner._restForExIdx})" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:44px;padding:10px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);border:1px solid var(--accent);cursor:pointer;box-sizing:border-box">
-          <span style="font-size:var(--text-md, 12px);font-weight:600;color:var(--text-muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(_runner.exercises[_runner._restForExIdx]?.name || '')} — ${_runner._restPendingFire ? 'rest done' : `<span id="wr-rest-chip-countdown" style="font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</span> rest left`} · tap to return</span>
+          <span style="font-size:var(--text-md, 12px);font-weight:600;color:var(--text-muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(_runner.exercises[_runner._restForExIdx]?.name || '')} — ${_runner._restPendingFire ? 'rest done' : `<span id="wr-rest-chip-countdown" style="font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</span> ${_restIsPaused() ? 'rest paused' : 'rest left'}`} · tap to return</span>
         </div>` : ''}
         ${_runner.templateDesc ? `<div style="margin-top:8px;padding:6px 10px;background:var(--surface-2);border-radius:var(--radius-sm, 8px);font-size:var(--legacy-text-11-5, 11.5px);color:var(--text-muted);line-height:1.5">${escapeHtml(_runner.templateDesc)}</div>` : ''}
       </div>
@@ -1863,9 +1865,14 @@ function renderRunner() {
           const ctaStyle = `width:100%;min-height:52px;border:none;border-radius:var(--radius, 10px);background:${bg};color:${started ? (isLast ? '#fff' : 'var(--on-accent)') : 'var(--text-muted)'};font-size:var(--text-xl, 16px);font-weight:800;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 10px`
           const ctaBody = `${label}${nextEx ? `<span id="wr-cta-next" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm, 11px);font-weight:600;opacity:.85">Next: ${escapeHtml(nextEx.name)}</span>` : ''}`
           // Two literal buttons, not one with a computed onclick: scripts/check-inline-handlers only accepts literal names.
-          return untouchedLast
+          const cta = untouchedLast
             ? `<button id="wr-cta" onclick="confirmEndRunner()" style="${ctaStyle}">${ctaBody}</button>`
             : `<button id="wr-cta" onclick="skipToNextExercise()" style="${ctaStyle}">${ctaBody}</button>`
+          // While THIS exercise's rest counts, Pause/Resume and Reset sit beside the button, at its height (Jake, 2026-12-01). Not under the
+          // strip: that pushed every set row down, against his 2026-11-13 call that nothing moves when a rest starts.
+          return _runner._restInterval && _runner._restForExIdx === _runner.exIdx
+            ? `<div style="display:flex;gap:8px;align-items:stretch">${_restControlsHtml()}<div style="flex:1;min-width:0;display:flex">${cta}</div></div>`
+            : cta
         })() : _runner._restInterval && _runner._restForExIdx === _runner.exIdx ? `
           <div style="padding:14px;text-align:center;border-radius:var(--radius, 10px);background:var(--surface-2)">
             <div style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text-muted)">Resting — inputs available after rest</div>
@@ -2130,7 +2137,7 @@ function _audioClockMoved(ctx, probe) {
 // A timer is counting, so a silent engine costs the lifter a cue right now (the bar is only worth showing then: with no timer
 // running, the next tap, logging a set or starting a timer, rebuilds the engine before any beep is due).
 function _runnerTimerRunning() {
-  return !!(_runner && (_runner._restInterval || _runner._setTimerInterval || _runner._countInInterval || _runner._intervalRunning))
+  return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._setTimerInterval || _runner._countInInterval || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
 }
 
 function _audioOnReturn() {
@@ -2337,29 +2344,52 @@ function startCardioTimer() {
 // gets a counted-in lead for free (startRestTimer ticks the last 5 seconds of rest, which doubles as
 // the count-in for the next round). This is purely a lead-in: at 0 it hands off to the existing
 // startIntervalTimer(workSecs), which already owns the whole work→rest→work loop.
+// Counts to an END TIME like the rest timer (2026-12-01; it counted ticks, so a locked phone froze it: docs/bugs/2026-09-20-...).
 function startRunnerCountIn(workSecs) {
   stopRunnerCountIn()
   _runner._countInRemaining = 5
+  _runner._countInShown = 5
+  _runner._countInEndsAt = Date.now() + 5000
+  _runner._countInWorkSecs = workSecs
   renderRunnerCountIn()
-  _runner._countInInterval = setInterval(() => {
-    _runner._countInRemaining--
-    if (_runner._countInRemaining <= 0) {
-      _runner._countInInterval = clearTimer(_runner._countInInterval)
-      document.getElementById('wr-countin-overlay')?.remove()
-      playBeep(1318, 0.2, 0.9) // short, higher blip — audibly distinct from the 1046Hz/0.5s interval-end beep
-      startIntervalTimer(workSecs)
-      return
-    }
-    playCountdownTick()
-    const el = document.getElementById('wr-countin-countdown')
-    if (el) el.textContent = _runner._countInRemaining
-  }, 1000)
+  _runner._countInInterval = setInterval(_countInTick, 250)
+}
+
+function _countInTick() {
+  if (!_runner || !_runner._countInInterval || _runner._countInEndsAt == null) return
+  // Written from outside (a spec fast-forwarding GET READY): honoured by re-anchoring, the rule _restTick has for restRemaining.
+  if (_runner._countInRemaining !== _runner._countInShown) { _runner._countInEndsAt = Date.now() + _runner._countInRemaining * 1000; _runner._countInShown = _runner._countInRemaining }
+  const remaining = Math.max(0, Math.ceil((_runner._countInEndsAt - Date.now()) / 1000))
+  if (remaining === _runner._countInShown && remaining > 0) return
+  _runner._countInRemaining = remaining
+  _runner._countInShown = remaining
+  if (remaining <= 0) {
+    const endedAt = _runner._countInEndsAt
+    _runner._countInInterval = clearTimer(_runner._countInInterval)
+    _runner._countInEndsAt = null
+    document.getElementById('wr-countin-overlay')?.remove()
+    playBeep(1318, 0.2, 0.9) // short, higher blip — audibly distinct from the 1046Hz/0.5s interval-end beep
+    startIntervalTimer(_runner._countInWorkSecs, endedAt)   // the work starts when GET READY ended, even if the phone was locked
+    return
+  }
+  _unlockAudio(false)   // a timer, not a tap: the same per-second check _restTick makes (see _unlockAudio)
+  playCountdownTick()
+  const el = document.getElementById('wr-countin-countdown')
+  if (el) el.textContent = remaining
 }
 
 function stopRunnerCountIn() {
   _runner._countInInterval = clearTimer(_runner._countInInterval)
   _runner._countInRemaining = null
+  _runner._countInEndsAt = null
   document.getElementById('wr-countin-overlay')?.remove()
+}
+
+// Reset during GET READY: back to before Start, the same as Reset on the steady cardio timer (Jake, 2026-12-01).
+function resetRunnerCountIn() {
+  if (!_runner) return
+  stopRunnerCountIn()
+  renderRunner()
 }
 
 function renderRunnerCountIn() {
@@ -2375,6 +2405,7 @@ function renderRunnerCountIn() {
     <div style="font-size:var(--text-md, 12px);font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin-bottom:8px">${escapeHtml(ex.name)} — ${roundLabel}</div>
     <div id="wr-countin-countdown" style="font-size:var(--legacy-text-64, 64px);font-weight:800;color:var(--accent);margin-bottom:16px">${_runner._countInRemaining}</div>
     <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">GET READY</div>
+    <button type="button" id="wr-countin-reset" onclick="event.stopPropagation();resetRunnerCountIn()" style="margin-top:28px;padding:12px 28px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer;color:var(--text);font-family:inherit">↺ Reset</button>
   `
   mountModal(overlay)
 }
@@ -2415,7 +2446,9 @@ function _initIntervalPhases(ex) {
 // unconditionally and, on the LAST phase of the LAST exercise, repainted the runner straight back over
 // showRunnerFinish()'s screen (same "renderRunner destroys the finish screen" bug class documented on
 // showRunnerFinish itself).
-function _startPhaseAt(idx) {
+// startAt (ms): when the previous phase ENDED, passed on so a block that ran on while the phone was locked catches up round by round
+// (each phase starts where the last one ended, not when the page woke); omitted, the phase starts now.
+function _startPhaseAt(idx, startAt) {
   const ex = _runner.exercises[_runner.exIdx]
   const phases = ex.phases || []
   _runner._phaseIdx = idx
@@ -2423,17 +2456,17 @@ function _startPhaseAt(idx) {
   const p = phases[idx]
   if (p.phase === 'rest' || p.phase === 'recovery') {
     // Rest and recovery reuse the existing rest bar and are never logged.
-    _runner._afterRest = () => _advancePhase()
-    startRestTimer(p.secs)
+    _runner._afterRest = (endedAt) => _advancePhase(endedAt)
+    startRestTimer(p.secs, { startAt, phase: true })
     return true
   }
   if (p.secs == null) { renderIntervalTimer(); return true }   // distance round — Done tap advances
-  startIntervalPhaseTimer(p.secs)
+  startIntervalPhaseTimer(p.secs, startAt)
   return true
 }
 
-function _advancePhase() {
-  return _startPhaseAt((_runner._phaseIdx || 0) + 1)
+function _advancePhase(startAt) {
+  return _startPhaseAt((_runner._phaseIdx || 0) + 1, startAt)
 }
 
 // The phase list is exhausted — the block behaves like any other exercise's set-target being hit.
@@ -2469,15 +2502,9 @@ function _logIntervalPhase(p) {
   })
 }
 
-function startIntervalTimer(secs) {
+function startIntervalTimer(secs, startAt) {
   stopIntervalTimer()
-  _runner._intervalSecs = secs
-  _runner._intervalRemaining = secs
-  _runner._intervalRunning = true
-  renderIntervalTimer()
-  _runner._intervalInterval = setInterval(() => {
-    _runner._intervalRemaining--
-    if (_runner._intervalRemaining <= 0) {
+  _startIntervalClock(secs, startAt, () => {
       stopIntervalTimer()
       playBeep(1046, 0.5, 0.95)
       // auto-log with the target duration
@@ -2514,21 +2541,101 @@ function startIntervalTimer(secs) {
         _restThen(restSecs, nextTgt2.isDistanceBased ? null : () => startIntervalTimer(parseRest(nextDur2) || 300))
       }
       renderRunner()
-      return
-    }
-    if (_runner._intervalRemaining <= 5) playCountdownTick()
-    const el = document.getElementById('wr-interval-countdown')
-    if (el) {
-      el.textContent = fmtRestCountdown(_runner._intervalRemaining)
-      el.style.color = _runner._intervalRemaining <= 5 ? '#ef4444' : 'var(--accent)'
-    }
-    const ring = document.getElementById('wr-interval-ring')
-    if (ring) {
-      const circ = 2 * Math.PI * 54
-      const pct = _runner._intervalRemaining / _runner._intervalSecs
-      ring.style.strokeDashoffset = circ * (1 - pct)
-    }
-  }, 1000)
+  })
+}
+
+// ─── THE CARDIO / INTERVAL CLOCK (2026-12-01) ───────────────────────────────────────────────────────────────────────────────────
+// Counts to an END TIME, as the rest timer has since 2026-09-20. It used to `_intervalRemaining--` once a second, so a locked phone
+// or another app in front froze it (docs/bugs/2026-09-20-interval-and-count-in-timers-still-count-ticks.md). Same shape as _restTick:
+// a 250 ms poll that does the per-second work only when the displayed second changes. _intervalRemaining stays the plain integer
+// everything else reads (logRunnerSet's elapsed time, the overlay). startAt anchors a phase to when the previous one ended (catch-up).
+// onEnd(endedAt, late) runs once at zero; `late` means it ended more than _LATE_END_MS ago, i.e. while the page was asleep.
+const _LATE_END_MS = 1500
+function _startIntervalClock(secs, startAt, onEnd) {
+  _runner._intervalSecs = secs
+  _runner._intervalRemaining = secs
+  _runner._intervalShown = secs
+  _runner._intervalRunning = true
+  _runner._intervalPausedLeft = null
+  _runner._intervalEndsAt = (startAt ?? Date.now()) + secs * 1000
+  _runner._intervalOnEnd = onEnd
+  renderIntervalTimer()
+  _runner._intervalInterval = setInterval(_intervalTick, 250)
+  // A catch-up phase may already be partly or wholly over. Checked on the NEXT task, not now: ending it synchronously would run the
+  // rest of the walk inside the caller, whose own "it started, so render" would then paint the runner over a finish screen.
+  if (startAt != null) setTimeout(_intervalTick, 0)
+}
+
+function _intervalTick() {
+  if (!_runner || !_runner._intervalInterval || _runner._intervalEndsAt == null) return
+  if (_runner._intervalPausedLeft != null) return   // paused: nothing counts, beeps or ends until Resume
+  // Written from outside: honoured by re-anchoring, as _restTick does for restRemaining.
+  if (_runner._intervalRemaining !== _runner._intervalShown && _runner._intervalRemaining != null) { _runner._intervalEndsAt = Date.now() + _runner._intervalRemaining * 1000; _runner._intervalShown = _runner._intervalRemaining }
+  const remaining = Math.max(0, Math.ceil((_runner._intervalEndsAt - Date.now()) / 1000))
+  if (remaining === _runner._intervalShown && remaining > 0) return
+  _runner._intervalRemaining = remaining
+  _runner._intervalShown = remaining
+  if (remaining <= 0) {
+    const endedAt = _runner._intervalEndsAt, onEnd = _runner._intervalOnEnd
+    _runner._intervalInterval = clearTimer(_runner._intervalInterval)   // ends exactly once, whatever onEnd does
+    onEnd(endedAt, Date.now() - endedAt > _LATE_END_MS)
+    return
+  }
+  _unlockAudio(false)   // a timer, not a tap: the same per-second check _restTick makes (see _unlockAudio)
+  if (remaining <= 5) playCountdownTick()
+  const el = document.getElementById('wr-interval-countdown')
+  if (el) {
+    el.textContent = fmtRestCountdown(remaining)
+    el.style.color = remaining <= 5 ? '#ef4444' : 'var(--accent)'
+  }
+  const ring = document.getElementById('wr-interval-ring')
+  if (ring) {
+    const circ = 2 * Math.PI * 54
+    ring.style.strokeDashoffset = circ * (1 - remaining / _runner._intervalSecs)
+  }
+}
+
+// ─── PAUSE / RESUME / RESET THE CARDIO TIMER (Jake, 2026-12-01) ─────────────────────────────────────────────────────────────────
+// Reset: steady cardio (and a one-round steady-effort block) goes back to before Start with nothing logged, because that is the
+// "started too soon" case; a repeating interval block restarts only the round it is in, and rounds already done stay logged.
+function toggleIntervalPause() { if (_runner?._intervalPausedLeft != null) resumeIntervalTimer(); else pauseIntervalTimer() }
+
+function pauseIntervalTimer() {
+  if (!_runner?._intervalInterval || _runner._intervalPausedLeft != null) return
+  _intervalTick()
+  if (!_runner?._intervalInterval) return
+  _runner._intervalPausedLeft = Math.max(1, _runner._intervalRemaining)
+  _paintIntervalControls()
+}
+
+function resumeIntervalTimer() {
+  if (!_runner || _runner._intervalPausedLeft == null) return
+  const left = _runner._intervalPausedLeft
+  _runner._intervalPausedLeft = null
+  _runner._intervalEndsAt = Date.now() + left * 1000
+  _runner._intervalRemaining = left
+  _runner._intervalShown = left
+  _paintIntervalControls()
+}
+
+function resetIntervalTimer() {
+  if (!_runner) return
+  const ex = _runner.exercises[_runner.exIdx]
+  if (_isIntervalExercise(ex) && !_isSteadyEffortBlock(ex)) { _startPhaseAt(_runner._phaseIdx || 0); return }
+  stopIntervalTimer()
+  if (_isIntervalExercise(ex)) _runner._phaseIdx = 0
+  renderRunner()
+}
+
+// In place, not a re-render: the overlay holds the optional distance box, and re-mounting it would lose what was typed.
+function _paintIntervalControls() {
+  const paused = _runner._intervalPausedLeft != null
+  const btn = document.getElementById('wr-int-pause')
+  if (btn) btn.textContent = paused ? '▶ Resume' : '⏸ Pause'
+  const note = document.getElementById('wr-int-paused')
+  if (note) note.style.display = paused ? 'block' : 'none'
+  const el = document.getElementById('wr-interval-countdown')
+  if (el) { el.textContent = fmtRestCountdown(_runner._intervalRemaining); el.style.color = paused ? 'var(--text-muted)' : (_runner._intervalRemaining <= 5 ? '#ef4444' : 'var(--accent)') }
 }
 
 // Interval-exercise counterpart to startIntervalTimer, for a single timed PHASE (work/warmup/cooldown)
@@ -2537,7 +2644,7 @@ function startIntervalTimer(secs) {
 // (stopIntervalTimer itself, discardRunner, showRunnerFinish, runnerJumpTo, skipToNextExercise) already
 // clears it correctly without any changes there. Do not repurpose startIntervalTimer for this — steady-
 // state cardio still owns it and is out of scope for the interval redesign.
-function startIntervalPhaseTimer(secs) {
+function startIntervalPhaseTimer(secs, startAt) {
   // Guard FIRST, before stopIntervalTimer(). A zero-length phase completes on the first tick, which
   // cascades: the block finishes, the exercise finishes, and pressing "Start timer" ends the workout
   // instantly. Good defaults (see the interval seed in app-workouts.js) stop the common cause, but
@@ -2553,15 +2660,9 @@ function startIntervalPhaseTimer(secs) {
     return
   }
   stopIntervalTimer()
-  _runner._intervalSecs = secs
-  _runner._intervalRemaining = secs
-  _runner._intervalRunning = true
-  renderIntervalTimer()
-  _runner._intervalInterval = setInterval(() => {
-    _runner._intervalRemaining--
-    if (_runner._intervalRemaining <= 0) {
+  _startIntervalClock(secs, startAt, (endedAt, late) => {
       stopIntervalTimer()
-      playBeep(1046, 0.5, 0.95)
+      if (!late) playBeep(1046, 0.5, 0.95)   // a round that ended while the phone was locked: no burst of finish beeps on return
       const p = (_runner.exercises[_runner.exIdx].phases || [])[_runner._phaseIdx] || {}
       if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p)
       // _advancePhase() already rendered whatever the walk needed (next phase's overlay, the next
@@ -2569,34 +2670,25 @@ function startIntervalPhaseTimer(secs) {
       // it did NOT (there is no such branch today, but this must not silently regress): on the last
       // phase of the last exercise, unconditionally calling renderRunner() after _advancePhase() used
       // to repaint the runner straight back over showRunnerFinish()'s screen.
-      if (_advancePhase()) renderRunner()
-      return
-    }
-    if (_runner._intervalRemaining <= 5) playCountdownTick()
-    const el = document.getElementById('wr-interval-countdown')
-    if (el) {
-      el.textContent = fmtRestCountdown(_runner._intervalRemaining)
-      el.style.color = _runner._intervalRemaining <= 5 ? '#ef4444' : 'var(--accent)'
-    }
-    const ring = document.getElementById('wr-interval-ring')
-    if (ring) {
-      const circ = 2 * Math.PI * 54
-      const pct = _runner._intervalRemaining / _runner._intervalSecs
-      ring.style.strokeDashoffset = circ * (1 - pct)
-    }
-  }, 1000)
+      // endedAt: the next phase starts where this one ended, so a block that ran on while locked catches up round by round.
+      if (_advancePhase(endedAt)) renderRunner()
+  })
 }
 
 function stopIntervalTimer() {
   _runner._intervalInterval = clearTimer(_runner._intervalInterval)
   _runner._intervalRunning = false
   _runner._intervalRemaining = null
+  _runner._intervalEndsAt = null
+  _runner._intervalPausedLeft = null
+  _runner._intervalOnEnd = null
   document.getElementById('wr-interval-overlay')?.remove()
 }
 
 // Upper-cased labels for the overlay's phase-name line. 'countdown' technically also flows through
 // here (it takes the same timed branch as warmup/work/cooldown in _startPhaseAt) even though the
 // brief only names the other five — falls back to a bare uppercase of the phase key otherwise.
+const _INT_CTRL_BTN = 'flex:1;padding:12px 8px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer;color:var(--text);font-family:inherit'
 const _PHASE_NAME_LABELS = { countdown: 'COUNTDOWN', warmup: 'WARM-UP', work: 'WORK', rest: 'REST', recovery: 'RECOVERY', cooldown: 'COOL-DOWN' }
 
 function renderIntervalTimer() {
@@ -2673,6 +2765,11 @@ function renderIntervalTimer() {
           style="width:100%;padding:10px 12px;font-size:var(--text-2xl, 18px);font-weight:700;border:2px solid var(--border);border-radius:var(--radius, 10px);text-align:center;background:var(--surface);color:var(--text)">
       </div>
     </div>
+    ${isDistanceRound ? '' : `<div id="wr-int-paused" style="display:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--warning-text, #b45309);margin:-12px 0 12px">Paused · no beeps while paused</div>
+    <div style="width:100%;max-width:340px;display:flex;gap:10px;margin-bottom:10px">
+      <button type="button" id="wr-int-pause" onclick="event.stopPropagation();toggleIntervalPause()" style="${_INT_CTRL_BTN}">⏸ Pause</button>
+      <button type="button" id="wr-int-reset" onclick="event.stopPropagation();resetIntervalTimer()" style="${_INT_CTRL_BTN}">↺ Reset</button>
+    </div>`}
     <button onclick="event.stopPropagation();${doneOnclick}" style="width:100%;max-width:340px;padding:16px;border:none;border-radius:var(--radius-md, 12px);background:var(--accent);color:var(--on-accent);font-size:var(--text-xl, 16px);font-weight:800;cursor:pointer">${escapeHtml(doneLabel)}</button>
   `
   mountModal(overlay)
@@ -2703,7 +2800,10 @@ function _doneIntervalPhase() {
   if (_advancePhase()) renderRunner()
 }
 
-function startRestTimer(secs) {
+// opts.startAt (ms): count from then, not now. An interval block's rest phase that follows a phase which ended while the phone was
+// locked starts where that phase ENDED, so the block catches up round by round on return (2026-12-01). opts.phase marks such a
+// rest: if it too ended long ago, its finish beep is dropped (a burst of beeps for rounds already gone helps nobody).
+function startRestTimer(secs, opts = {}) {
   // A rest is a positive number of seconds. 0, NaN, negatives and non-numbers become 1 s — what the old per-tick
   // counter did with 0 (it finished on its first tick), where a NaN would otherwise re-anchor on every poll and
   // run the display branch four times a second forever. A numeric string ("90") is honoured. Unreachable through
@@ -2718,8 +2818,10 @@ function startRestTimer(secs) {
   // counting: 60 s away from a 90 s rest came back as ~89 s left, its countdown ticks and finish beep never
   // having fired. Now the displayed second is derived from Date.now() (see _restTick), so it is right the
   // moment the tab wakes. restRemaining stays a plain integer that the renderers read.
-  _runner._restEndsAt = Date.now() + secs * 1000
+  _runner._restEndsAt = (opts.startAt ?? Date.now()) + secs * 1000
   _runner._restShown  = secs
+  _runner._restPausedLeft = null          // every new rest starts counting (a pause belongs to the rest it was made on)
+  _runner._restIsPhase = !!opts.phase
   // Which exercise this rest belongs to — kept stable even if the athlete navigates elsewhere to
   // look ahead, so a returning tap (or the chip) knows where to reattach. `_restPendingFire` marks
   // a rest that reached zero while the athlete was looking at a DIFFERENT exercise: the beep
@@ -2737,6 +2839,7 @@ function startRestTimer(secs) {
   if (!tableMode) renderRestTimer()
   // 250 ms poll, per-second work only when the DISPLAYED second changes — see _restTick.
   _runner._restInterval = setInterval(_restTick, 250)
+  if (opts.startAt != null) setTimeout(_restTick, 0)   // a catch-up rest may already be over: checked next task (see _startIntervalClock)
 }
 
 // One tick of the rest countdown. It polls four times a second but does the per-second work (cues,
@@ -2746,6 +2849,7 @@ function startRestTimer(secs) {
 // that was frozen shows the truth before its next timer callback runs.
 function _restTick() {
   if (!_runner || _runner.restRemaining == null || _runner._restEndsAt == null || !_runner._restInterval) return
+  if (_runner._restPausedLeft != null) return   // paused: the number, the beeps and the finish all wait for Resume
   // restRemaining is still a plain, writable integer — specs and the cross-exercise chip read and set it.
   // If something changed it, honour that by re-anchoring the end time to the new value.
   if (_runner.restRemaining !== _runner._restShown) {
@@ -2760,7 +2864,10 @@ function _restTick() {
   _runner._restShown = remaining
   if (_runner.restRemaining <= 0) {
     _runner._restInterval = clearTimer(_runner._restInterval)
-    playBeep(1046, 0.5, 0.95) // higher, longer beep on finish — fires regardless of which exercise is on screen
+    const endedAt = _runner._restEndsAt
+    // Higher, longer beep on finish — fires regardless of which exercise is on screen. Dropped only for an interval block's rest phase
+    // that ended well before now (a locked phone catching up), so coming back does not play one finish per round already gone.
+    if (!(_runner._restIsPhase && Date.now() - endedAt > _LATE_END_MS)) playBeep(1046, 0.5, 0.95)
     if (_runner.exIdx === _runner._restForExIdx) {
       // Common case, and the ONLY case before this fix: the athlete is still looking at the
       // resting exercise. Behaviour unchanged from before this change.
@@ -2768,7 +2875,7 @@ function _restTick() {
       _runner._restForExIdx = null
       document.getElementById('rest-timer-overlay')?.remove()
       const cb = _runner._afterRest
-      if (cb) { _runner._afterRest = null; cb() }
+      if (cb) { _runner._afterRest = null; cb(endedAt) }   // the end time lets an interval block's next phase start where this one ended
       else renderRunner() // turns the strip's live REST cell back into the planned rest (table mode) / clears a stale "Resting…" state
     } else {
       // Elapsed while the athlete was viewing a different exercise. Leave _afterRest queued and
@@ -2823,6 +2930,7 @@ function skipRestTimer() {
   _runner.restRemaining = null
   _runner._restForExIdx = null
   _runner._restPendingFire = false
+  _runner._restPausedLeft = null   // skipping a paused rest ends it like any other
   document.getElementById('rest-timer-overlay')?.remove()
   const cb = _runner._afterRest
   if (cb) { _runner._afterRest = null; cb() }
@@ -2865,9 +2973,66 @@ function renderRestTimer() {
       <div style="font-size:var(--text-xs, 10px);color:var(--text-muted)">Session</div>
       <div id="rt-session-timer" style="font-size:var(--text-base, 13px);font-weight:700">${fmtRunnerTime(_runner.startTime)}</div>
     </div>
+    <button type="button" id="wr-rest-pause" onclick="toggleRestPause()" aria-label="${_restIsPaused() ? 'Resume rest' : 'Pause rest'}" style="${_RT_ICON_BTN}">${_restIsPaused() ? '▶' : '⏸'}</button>
+    <button type="button" id="wr-rest-reset" onclick="resetRestTimer()" aria-label="Reset rest to full" style="${_RT_ICON_BTN}">↺</button>
     <button onclick="skipRestTimer()" style="padding:8px 12px;border:none;border-radius:var(--radius-sm, 8px);background:var(--surface-2);font-size:var(--text-base, 13px);font-weight:700;cursor:pointer;color:var(--text);flex-shrink:0">Skip →</button>
   `
   mountModal(overlay)
+  if (_restIsPaused()) { const c = document.getElementById('rt-countdown'); if (c) c.style.color = 'var(--text-muted)' }
+}
+const _RT_ICON_BTN = 'width:40px;height:40px;padding:0;border:none;border-radius:var(--radius-sm, 8px);background:var(--surface-2);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer;color:var(--text);flex-shrink:0'
+
+// ─── PAUSE / RESUME / RESET THE REST (Jake, 2026-12-01; docs/bugs/2026-12-01-runner-timers-need-pause-resume-and-reset.md) ───────
+// A paused rest KEEPS its interval: "is a rest running" is read as _runner._restInterval in 17 places (LOG blocked, the "Resting"
+// placeholder, a superset's move on, the chip), and a paused rest is still a rest for every one of them. Only the countdown stops:
+// _restTick returns while _restPausedLeft is set, so no tick, warning or finish fires. Resume re-anchors the end time to now + what was
+// left; Reset puts the full rest back and counts. Skip still works, paused or not. startRestTimer clears the pause for every new rest.
+function _restIsPaused() { return !!(_runner && _runner._restInterval && _runner._restPausedLeft != null) }
+
+function _restControlsHtml() {
+  const paused = _restIsPaused()
+  const b = 'width:60px;flex-shrink:0;min-height:52px;padding:4px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);cursor:pointer;color:var(--text);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px'
+  const lbl = 'font-size:var(--text-xs, 10px);font-weight:700'
+  return `<button type="button" id="wr-rest-pause" onclick="toggleRestPause()" style="${b}"><span style="font-size:var(--text-xl, 16px)">${paused ? '▶' : '⏸'}</span><span style="${lbl}">${paused ? 'Resume' : 'Pause'}</span></button>`
+    + `<button type="button" id="wr-rest-reset" onclick="resetRestTimer()" style="${b}"><span style="font-size:var(--text-xl, 16px)">↺</span><span style="${lbl}">Reset</span></button>`
+}
+
+// One handler per button (scripts/check-inline-handlers accepts only literal names in onclick).
+function toggleRestPause() { if (_restIsPaused()) resumeRestTimer(); else pauseRestTimer() }
+
+function pauseRestTimer() {
+  if (!_runner?._restInterval || _restIsPaused()) return
+  _restTick()                                   // bring the second up to date first: it may have just ended
+  if (!_runner?._restInterval) return
+  _runner._restPausedLeft = Math.max(1, _runner.restRemaining)
+  _repaintRest()
+}
+
+function resumeRestTimer() {
+  if (!_restIsPaused()) return
+  const left = _runner._restPausedLeft
+  _runner._restPausedLeft = null
+  _runner._restEndsAt = Date.now() + left * 1000
+  _runner.restRemaining = left
+  _runner._restShown = left
+  _repaintRest()
+}
+
+function resetRestTimer() {
+  if (!_runner?._restInterval) return
+  const secs = _runner.restTotal
+  _runner._restPausedLeft = null
+  _runner._restEndsAt = Date.now() + secs * 1000
+  _runner.restRemaining = secs
+  _runner._restShown = secs
+  _repaintRest()
+}
+
+// The rest is drawn in the strip with its controls by the bottom button (table exercises, via renderRunner) or as the floating bar (renderRestTimer); the controls are only
+// shown on the exercise that owns the rest, so that is the one on screen.
+function _repaintRest() {
+  if (_runner._restForExIdx !== _runner.exIdx || _isPlainStrengthExercise(_runner.exercises[_runner.exIdx])) renderRunner()
+  else renderRestTimer()
 }
 
 // ─── Cardio/interval exercise-finish capture card (2026-08-08) ────────────────────────────────

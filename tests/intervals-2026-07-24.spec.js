@@ -30,7 +30,9 @@ test.describe('Intervals 2026-07-24 — get-ready countdown + repeat-set builder
       const immediatelyAfter = { intervalRunning: !!_runner._intervalRunning, overlayShown: !!document.getElementById('wr-countin-overlay') }
       // Fast-forward past the 5-second lead-in without a real 5s wait — force the next tick to be the last one.
       _runner._countInRemaining = 1
-      await new Promise(res => setTimeout(res, 1300))
+      // 2000 ms, not 1300: since 2026-12-01 GET READY counts to an end time, so "1 left" re-anchors to a full second from the next
+      // 250 ms poll (up to 1.25 s), where the old tick counter dropped to 0 on its next 1 s tick. 1300 left 50 ms of slack (flaky once).
+      await new Promise(res => setTimeout(res, 2000))
       const afterHandoff = {
         intervalRunning: !!_runner._intervalRunning,
         intervalSecs: _runner._intervalSecs,

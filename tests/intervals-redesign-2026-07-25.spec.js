@@ -449,7 +449,9 @@ test.describe('Interval runner Start-trigger wiring (2026-07-26 fix round 1)', (
       }], exIdx: 0, startTime: Date.now() }
       _initIntervalPhases(_runner.exercises[0])
       _startPhaseAt(0)   // real 1s timer — the same call startCardioTimer makes
-      await new Promise(resolve => setTimeout(resolve, 1300))
+      // 2000 ms, not 1300: since 2026-12-01 the cardio/interval clock counts to an end time on a 250 ms poll, so a 1 s timer can end
+      // up to 1.25 s later (it ended on its 1 s tick before); 1300 left 50 ms of slack (the same wait flaked once in intervals-2026-07-24).
+      await new Promise(resolve => setTimeout(resolve, 2000))
       const out = {
         phaseIdx: _runner._phaseIdx,
         loggedPhases: _runner.exercises[0].loggedSets.map(s => s.phase),
@@ -974,7 +976,9 @@ test.describe('Pre-push review fixes (2026-07-27)', () => {
       renderRunner()
       _initIntervalPhases(_runner.exercises[0])
       _startPhaseAt(0)   // real 1s timer — the block's only phase
-      await new Promise(resolve => setTimeout(resolve, 1300))
+      // 2000 ms, not 1300: since 2026-12-01 the cardio/interval clock counts to an end time on a 250 ms poll, so a 1 s timer can end
+      // up to 1.25 s later (it ended on its 1 s tick before); 1300 left 50 ms of slack (the same wait flaked once in intervals-2026-07-24).
+      await new Promise(resolve => setTimeout(resolve, 2000))
       // The exercise-finish capture card appears here now (2026-08-08) — skip it, same as an athlete
       // tapping "Skip", to actually reach showRunnerFinish() and exercise the repaint this test guards.
       _runner._captureOnContinue?.()
