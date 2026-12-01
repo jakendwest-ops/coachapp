@@ -54,3 +54,5 @@ was on the bike) and could only log early or wait it out.
   paused rest; the cardio and GET READY ticks make the same per-second sound check as the rest tick; three sibling specs waiting
   1.3 s on a 1 s cardio clock widened to 2 s (the same 50 ms slack that flaked once); a superset spec pins that a paused rest holds
   the superset and, resumed, moves on to A2 (2 deliberate breaks caught). After the fixes: 81 touched specs and 975 unit tests pass.
+
+**Closes when:** Jake confirms in a real workout that the rest timer and the cardio/interval timer each pause, resume and reset as decided above; and `tests/runner-timer-controls-2026-12-01.spec.js` pins each control.

@@ -2,23 +2,21 @@
 
 Tag-gated releases (`docs/releases/*.md`, `scripts/release.mjs`), not sprints; the file keeps the name it was asked for.
 
-**Snapshot taken:** 2026-11-30 (at the v2026.11.9 release), from `git log` and `docs/releases/`. Re-run those rather than trusting this file for anything time-sensitive.
+**Snapshot taken:** 2026-12-01 (at v2026.12.1), from `git log` and `docs/releases/`. Re-run those for anything time-sensitive.
 
 ## Last shipped
 
-- **`v2026.11.9`** (cut 2026-11-23, widened and released 2026-11-30): "Only my changes" sends only real changes; the four 2026-11-24
-  logger/editor fixes; top sets named on the plan line. [releases/v2026.11.9.md](releases/v2026.11.9.md)
-- **`v2026.11.8`** (live 2026-11-23): the Progress work, the sets sheet staying grouped. [releases/v2026.11.8.md](releases/v2026.11.8.md)
+- **`v2026.12.1`** (2026-12-01): beeps come back after switching apps; pause/resume/reset on the rest and cardio timers; starter
+  content seeds once. [releases/v2026.12.1.md](releases/v2026.12.1.md)
 - **Earlier:** [releases/](releases/).
 
 ## In flight
 
-Nothing built is unreleased as of `v2026.11.9`. Jake's EBS Intermediate 3-Day plan (his own data, not code): Week 1 built
-2026-11-30, weeks 2-10 to follow (7-10 wait on his supplement picks). Next: prototype Jake's tick list of which changes reach the copies. Coach screens are parked
-(Jake, 2026-11-17). Waiting on Jake: his phone check of the `fixed-awaiting-jake` rows in
-[bugs/](bugs/); the round-2 sound test ([row](bugs/2026-10-28-runner-beeps-worked-for-two-exercises-then-were-never-heard-again.md)); whether
-Sign out should end only this device's session ([row](bugs/2026-10-03-sign-out-ends-every-device-session.md)).
+Jake's order (2026-12-01): calories-for-time cardio ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md), one SQL
+column), then its Progress view, then supersets in three pieces ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)).
+Each needs his "approved". Coach screens parked (2026-11-17). Waiting on Jake: a real-workout check of the beeps and timers, and the
+`fixed-awaiting-jake` rows in [bugs/](bugs/).
 
 ## Requires Validation
 
-- "Pushed" is not "deployed": confirm the deploy job in `gh run list` and run `node scripts/verify-live.mjs <tag>`.
+- "Pushed" is not "deployed": confirm the deploy in `gh run list` and run `node scripts/verify-live.mjs <tag>`.

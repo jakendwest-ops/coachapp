@@ -33,3 +33,5 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   The finish screen's PR badge covers weights only (`js/app-runner.js:3554`).
 - `isDistanceBased` is branched on 22 times (17 in `js/app-workouts.js`, 5 in `js/app-runner.js`); the set save path keeps a
   fixed list of known keys (`js/app-workouts.js:495-531`), so new keys must be added there or they vanish on the next edit.
+
+**Closes when:** Jake builds and logs "100 cal for time" on the assault bike and sees the time and calories saved and his best time in Progress; and specs pin each of the four formats from builder to saved row.
