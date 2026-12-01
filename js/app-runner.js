@@ -136,10 +136,11 @@ async function _runnerWakeLockOff() {
 // Back on the tab: the browser will have dropped the lock, and a suspended tab could not tick its rest
 // countdown — so re-take the lock and re-derive the countdown NOW, before the next timer callback.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { _noteAudioHidden(); return }   // Safari was left: the sound engine may die while we are away
+  if (document.visibilityState === 'hidden') { _noteAudioHidden(); _audioReturnTimer = _cancelTimeout(_audioReturnTimer); return }   // Safari was left: the sound engine may die while we are away
   if (document.visibilityState !== 'visible' || !_runner) return
   _runnerWakeLockOn()
   _restTick()
+  _audioOnReturn()   // settle the sound engine without waiting for a tap (see _audioOnReturn)
 })
 
 function _startRunnerTimerTick() {
@@ -2093,6 +2094,8 @@ function _unlockAudio(fromTap = true) {
     if (fromTap) {
       _audioStale = false
       _audioProbe = { ct: _audioCtx.currentTime, wall: Date.now() }
+      _audioReturnTimer = _cancelTimeout(_audioReturnTimer)   // a tap has settled it: the return check below has nothing left to decide
+      _setAudioNeedsTap(false)
     }
   } catch(e) {}
 }
@@ -2102,6 +2105,103 @@ function _unlockAudio(fromTap = true) {
 // progress usually starts with touching the screen. Capture phase, on touchend AND click (iOS counts those as the gesture, not touchstart).
 function _audioTapUnlock() { if (_runner && _audioStale) _unlockAudio() }
 for (const ev of ['touchend', 'click']) document.addEventListener(ev, _audioTapUnlock, true)
+
+// COMING BACK WITH NO TAP (Jake, 2026-12-01: "beeps are lost if switching to another app and then coming back ... during a rest
+// period", in the home-screen app). The tap rebuild above leaves a rest that is already running silent until he touches the screen.
+// So on return the page settles the engine itself, once per return:
+//   1. the old engine: if it is 'running', watch its clock for AUDIO_RETURN_CHECK_MS; if the clock moves, it survived: keep it.
+//   2. otherwise build a new engine with NO tap, ask it to start, and watch ITS clock the same way. iOS may refuse to start an engine
+//      outside a tap (round 1 on Jake's phone only ever saw a tap start one), and this is how we find out on his phone.
+//   3. if that one does not run either, and a timer is running, show a bar asking for one tap. The tap path above rebuilds and clears it.
+// A healthy engine is never swapped (step 1 proves it first), and nothing here repeats: one check per return, cancelled by leaving again
+// or by a tap. Ticks due during the check (at most about 2 s) are dropped by their deadline, not queued.
+const AUDIO_RETURN_CHECK_MS = 1000
+let _audioReturnTimer = null   // the pending step of the return check
+let _audioNeedsTap = false     // the "tap for beeps" bar is up
+
+function _cancelTimeout(id) { if (id != null) clearTimeout(id); return null }
+
+// The clock-moving test of _audioLooksDead, over a probe taken by the return check rather than by a tap.
+function _audioClockMoved(ctx, probe) {
+  const wallMs = Date.now() - probe.wall
+  return ctx.state === 'running' && wallMs > 0 && (ctx.currentTime - probe.ct) >= (wallMs / 1000) * 0.25
+}
+
+// A timer is counting, so a silent engine costs the lifter a cue right now (the bar is only worth showing then: with no timer
+// running, the next tap, logging a set or starting a timer, rebuilds the engine before any beep is due).
+function _runnerTimerRunning() {
+  return !!(_runner && (_runner._restInterval || _runner._setTimerInterval || _runner._countInInterval || _runner._intervalRunning))
+}
+
+function _audioOnReturn() {
+  _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
+  // Nothing to settle: no workout open, no engine yet (the first tap builds one), or the page was never hidden since the last tap.
+  if (!_runner || !_audioCtx || !_audioStale) return
+  const watch = (stage) => {
+    const ctx = _audioCtx
+    const probe = { ct: ctx.currentTime, wall: Date.now() }
+    _audioReturnTimer = setTimeout(() => {
+      _audioReturnTimer = null
+      // Left again, the workout ended, or a tap replaced the engine meanwhile: this check is stale, drop it.
+      if (!_runner || document.visibilityState === 'hidden' || _audioCtx !== ctx || !_audioStale) return
+      if (_audioClockMoved(ctx, probe)) {
+        _audioStale = false
+        _audioProbe = { ct: ctx.currentTime, wall: Date.now() }
+        log.info('audio', 'sound on return', { result: stage === 'old' ? 'kept' : 'rebuilt-without-tap' })
+        return
+      }
+      if (stage === 'old') { _audioRebuildWithoutTap(); return }
+      log.info('audio', 'sound on return', { result: 'needs-tap' })
+      if (_runnerTimerRunning()) _setAudioNeedsTap(true)
+    }, AUDIO_RETURN_CHECK_MS)
+  }
+  // 'interrupted' (measured: resume() did not revive it) or 'closed' cannot have survived: replace it now. A 'suspended' one was never
+  // measured on the phone, so it gets the gentler try first: asked to resume, as the rest ticker already did every second, and watched
+  // like a 'running' one; only if its clock stays still is it replaced (review, 2026-12-01).
+  if (_audioCtx.state === 'running') watch('old')
+  else if (_audioCtx.state === 'suspended') {
+    try { const p = _audioCtx.resume(); if (p && p.catch) p.catch(() => {}) } catch (e) {}
+    watch('old')
+  }
+  else _audioRebuildWithoutTap()
+
+  function _audioRebuildWithoutTap() {
+    try {
+      _rebuildAudio()
+      _audioStale = true   // not trusted until its clock is seen moving: if it never starts, the next tap must still rebuild it
+      const p = _audioCtx.resume(); if (p && p.catch) p.catch(() => {})
+    } catch (e) { return }
+    watch('new')
+  }
+}
+
+// The bar lives on <body>, above the runner (z 300) and the timer overlays (z 350-400), because renderRunner repaints the runner every tick.
+// It is a button so a tap on it is the tap the capture listener above turns into a rebuild; that rebuild calls this with false.
+// Taken down GENTLY after the tap that answers it (now = false): the bar stays where it is for AUDIO_BAR_FADE_MS reading "Beeps back on".
+// Removing it inside that tap's touchend would let iOS deliver the tap's click to whatever was underneath, e.g. a rest overlay's
+// "Skip →" (review, 2026-12-01), so turning the beeps on would skip the rest. Finish and discard take it down at once (now = true).
+const AUDIO_BAR_FADE_MS = 600
+function _setAudioNeedsTap(on, now = false) {
+  _audioNeedsTap = !!on
+  let old = document.getElementById('wr-audio-tap')
+  if (!_audioNeedsTap) {
+    if (!old) return
+    if (now) { old.remove(); return }
+    if (old.dataset.closing) return
+    old.dataset.closing = '1'
+    old.textContent = 'Beeps back on'
+    setTimeout(() => old.remove(), AUDIO_BAR_FADE_MS)
+    return
+  }
+  if (old && old.dataset.closing) { old.remove(); old = null }   // a new ask while the last one is fading: show a fresh bar
+  if (old) return
+  const bar = document.createElement('button')
+  bar.id = 'wr-audio-tap'
+  bar.type = 'button'
+  bar.textContent = 'Beeps paused. Tap to turn them back on'
+  bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:450;max-width:480px;margin:0 auto;padding:16px;border:0;background:var(--accent);color:var(--on-accent);font-size:var(--text-lg, 14px);font-weight:800;cursor:pointer;font-family:inherit'
+  document.body.appendChild(bar)
+}
 
 // Timer cues are TONES, never speech. On iOS 18 any speechSynthesis call — even a silent one — stops the
 // lifter's music in Spotify, and Web Audio tones mix with it (measured on a phone 2026-10-25; bug ledger
@@ -3368,6 +3468,8 @@ async function showRunnerFinish() {
   // DOM node painted (z-400) OVER the finish screen (z-300), and its "Skip →" button re-renders the
   // runner, destroying the finish screen mid-typing. discardRunner already does this; this didn't.
   document.getElementById('rest-timer-overlay')?.remove()
+  _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
+  _setAudioNeedsTap(false, true)   // no timer runs on the finish screen, so the bar would only cover it
 
   const el = document.getElementById('workout-runner')
   if (!el) return
@@ -3634,6 +3736,8 @@ function discardRunner() {
   document.getElementById('wr-interval-overlay')?.remove()
   document.getElementById('rest-timer-overlay')?.remove()
   document.getElementById('wr-set-timer-overlay')?.remove()
+  _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
+  _setAudioNeedsTap(false, true)
   _runner = null
   _refreshPendingSaveBar()
 }

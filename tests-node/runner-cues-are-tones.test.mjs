@@ -325,3 +325,199 @@ describe('the sound engine is replaced when it can no longer be trusted', () => 
     assert.match(src, /for \(const ev of \['touchend', 'click'\]\) document\.addEventListener\(ev, _audioTapUnlock, true\)/)
   })
 })
+
+// COMING BACK WITH NO TAP (Jake, 2026-12-01, home-screen app): a rest already running when he returns stayed silent until he
+// touched the screen. On return the page now settles the engine by itself: keep the old engine if its clock is moving, else build a
+// new one with no tap; if that one does not run either and a timer is counting, show one bar asking for a tap. Timers, time and the
+// page are faked here, so each step is exact. Whether iOS lets the no-tap engine start is the one thing only Jake's phone can show.
+describe('coming back to the page settles the sound engine without a tap', () => {
+  let made, closes, now, realNow, pending, bar, startsOnResume
+  const real = {}
+  const install = (firstState) => {
+    made = []; closes = 0
+    let n = 0
+    ctx.AudioContext = class {
+      constructor () { this.state = n++ === 0 ? firstState : 'suspended'; this.currentTime = 0; this.destination = {}; made.push(this) }
+      // The first engine is built by a tap, so it starts; a later one starts only when the test says iOS allows a tap-less start.
+      // (A tap in these tests also builds engines; tap() below marks the newest one as started, as a real tap would.)
+      resume () { if (startsOnResume || made.indexOf(this) === 0) this.state = 'running'; return Promise.resolve() }
+      close () { closes++; this.state = 'closed'; return Promise.resolve() }
+      createGain () { return { connect () {}, gain: { setValueAtTime () {}, exponentialRampToValueAtTime () {} } } }
+      createOscillator () { return { type: '', frequency: { value: 0 }, connect () {}, start () {}, stop () {} } }
+    }
+    run('_audioCtx = null; _audioStale = false; _audioProbe = null; _audioReturnTimer = null; _audioNeedsTap = false')
+  }
+  // Time passes; each engine named in `alive` has its own clock move with the wall clock. Then due timeouts run.
+  const pass = (ms, alive = []) => {
+    now += ms
+    for (const e of alive) e.currentTime += ms / 1000
+    const due = pending.filter(t => t.at <= now); pending = pending.filter(t => t.at > now)
+    for (const t of due) t.fn()
+  }
+  const leave = () => { ctx.document.visibilityState = 'hidden'; run('_noteAudioHidden(); _audioReturnTimer = _cancelTimeout(_audioReturnTimer)') }
+  const back = () => { ctx.document.visibilityState = 'visible'; run('_audioOnReturn()') }
+  const tap = () => { run('_unlockAudio()'); made[made.length - 1].state = 'running' }
+
+  beforeEach(() => {
+    realNow = Date.now; now = 5_000_000; Date.now = () => now
+    pending = []; bar = null; startsOnResume = false
+    let id = 0
+    real.setTimeout = ctx.setTimeout; real.clearTimeout = ctx.clearTimeout
+    real.getElementById = ctx.document.getElementById; real.createElement = ctx.document.createElement; real.append = ctx.document.body.appendChild
+    ctx.setTimeout = (fn, ms) => { const t = { id: ++id, fn, at: now + ms }; pending.push(t); return t.id }
+    ctx.clearTimeout = (i) => { pending = pending.filter(t => t.id !== i) }
+    ctx.document.getElementById = (x) => (x === 'wr-audio-tap' ? bar : null)
+    ctx.document.createElement = () => { const el = { style: {}, dataset: {}, remove () { if (bar === el) bar = null } }; return el }
+    ctx.document.body.appendChild = (el) => { bar = el }
+    run('_runner = { _restInterval: 1 }')   // a workout is open and a rest is counting
+  })
+  afterEach(() => {
+    Date.now = realNow
+    ctx.setTimeout = real.setTimeout; ctx.clearTimeout = real.clearTimeout
+    ctx.document.getElementById = real.getElementById; ctx.document.createElement = real.createElement; ctx.document.body.appendChild = real.append
+    delete ctx.document.visibilityState
+    run('_runner = null; _audioReturnTimer = null; _audioNeedsTap = false')
+  })
+
+  test('an engine whose clock kept moving is kept: no rebuild, no bar, trusted again', () => {
+    install('running'); tap()
+    leave(); back()
+    pass(1000, [made[0]])
+    assert.equal(made.length, 1, 'kept'); assert.equal(closes, 0)
+    assert.equal(bar, null)
+    assert.equal(run('_audioStale'), false, 'trusted: the next tap leaves it alone')
+  })
+
+  test('a dead engine is replaced with NO tap, and if the new one runs there is no bar', () => {
+    install('running'); tap()
+    leave(); back()
+    startsOnResume = true
+    pass(1000)                                   // the old clock did not move: rebuilt now, without a tap
+    assert.equal(made.length, 2, 'rebuilt without a tap'); assert.equal(closes, 1); assert.equal(made[1].state, 'running')
+    pass(1000, [made[1]])
+    assert.equal(bar, null, 'the new engine runs: nothing to ask')
+    assert.equal(run('_audioStale'), false)
+  })
+
+  test('an engine that came back interrupted is replaced at once, without waiting', () => {
+    install('running'); tap()
+    leave(); made[0].state = 'interrupted'; back()
+    assert.equal(made.length, 2, 'no 1 s wait on an engine that cannot have survived')
+  })
+
+  test('if iOS will not start an engine without a tap, the bar asks for one, and the tap rebuilds and clears it', () => {
+    install('running'); tap()
+    leave(); back()
+    pass(1000)                                   // old one dead -> rebuilt, but it stays suspended (startsOnResume = false)
+    assert.equal(made.length, 2); assert.equal(made[1].state, 'suspended')
+    pass(1000)                                   // the new one's clock does not move either
+    assert.ok(bar, 'the bar is up'); assert.match(bar.textContent, /tap/i)
+    assert.equal(run('_audioStale'), true, 'still untrusted, so the tap rebuilds')
+    tap()
+    assert.equal(made.length, 3, 'the tap built an engine of its own')
+    // Not removed inside the tap: iOS would hand the tap's click to whatever lies under it (a rest overlay's Skip).
+    assert.ok(bar, 'still there for the rest of the tap'); assert.match(bar.textContent, /back on/i)
+    pass(600)
+    assert.equal(bar, null, 'and gone a moment later')
+  })
+
+  test('a new ask while the last bar is fading shows a fresh bar, and fading twice is harmless', () => {
+    install('running'); tap()
+    leave(); back(); pass(1000); pass(1000)
+    tap()                                        // the bar starts fading
+    run('_setAudioNeedsTap(false)')              // a second tap while it fades: no second timer
+    assert.equal(pending.length, 1)
+    run('_setAudioNeedsTap(true)')
+    assert.ok(bar); assert.match(bar.textContent, /tap/i, 'a fresh ask, not the fading "back on"')
+    pass(600)
+    assert.ok(bar, 'the old fade does not remove the new bar')
+  })
+
+  test('finishing or discarding takes the bar down at once', () => {
+    install('running'); tap()
+    leave(); back(); pass(1000); pass(1000)
+    assert.ok(bar)
+    run('_setAudioNeedsTap(false, true)')
+    assert.equal(bar, null)
+  })
+
+  test('a paused (suspended) engine is woken and watched first, and kept if its clock moves', () => {
+    install('running'); tap()
+    leave(); made[0].state = 'suspended'; back()
+    assert.equal(made.length, 1, 'not replaced straight away'); assert.equal(made[0].state, 'running', 'asked to resume')
+    pass(1000, [made[0]])
+    assert.equal(made.length, 1, 'kept'); assert.equal(closes, 0); assert.equal(run('_audioStale'), false)
+  })
+
+  test('a paused engine whose clock stays still after waking is replaced without a tap', () => {
+    install('running'); tap()
+    leave(); made[0].state = 'suspended'; back()
+    pass(1000)
+    assert.equal(made.length, 2); assert.equal(closes, 1)
+  })
+
+  test('no bar when no timer is counting (the next tap rebuilds before any beep is due)', () => {
+    install('running'); tap()
+    run('_runner = {}')
+    leave(); back(); pass(1000); pass(1000)
+    assert.equal(bar, null)
+    assert.equal(run('_audioStale'), true, 'the next tap still rebuilds')
+  })
+
+  test('one check per return: it never repeats on its own', () => {
+    install('running'); tap()
+    leave(); back(); pass(1000); pass(1000)
+    const engines = made.length
+    for (let i = 0; i < 10; i++) pass(1000)
+    assert.equal(made.length, engines, 'no further rebuilds'); assert.equal(pending.length, 0, 'nothing left scheduled')
+  })
+
+  test('two quick returns run one check, not two', () => {
+    install('running'); tap()
+    leave(); back(); back()
+    assert.equal(pending.length, 1)
+  })
+
+  test('leaving again mid-check cancels it', () => {
+    install('running'); tap()
+    leave(); back(); leave()
+    assert.equal(pending.length, 0)
+    pass(5000)
+    assert.equal(made.length, 1); assert.equal(bar, null)
+  })
+
+  test('a tap during the check settles it: the check does nothing afterwards', () => {
+    install('running'); tap()
+    leave(); back()
+    tap()                                        // stale -> the tap rebuilds, as before this change
+    assert.equal(made.length, 2); assert.equal(pending.length, 0, 'check cancelled')
+    pass(5000)
+    assert.equal(made.length, 2); assert.equal(bar, null)
+  })
+
+  test('nothing happens when no workout is open, or when there is no engine yet', () => {
+    install('running'); tap()
+    run('_runner = null'); leave(); back()
+    assert.equal(pending.length, 0)
+    install('running'); run('_runner = { _restInterval: 1 }'); leave(); back()
+    assert.equal(pending.length, 0, 'no engine yet: the first tap builds one')
+  })
+
+  test('the visibilitychange listener runs the return check when the page comes back, and cancels it when it is hidden', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const i = src.indexOf("addEventListener('visibilitychange'")
+    const body = src.slice(i, src.indexOf('\n})', i))
+    assert.match(body, /_audioOnReturn\(\)/)
+    assert.match(body, /'hidden'\)\s*\{[^}]*_cancelTimeout\(_audioReturnTimer\)/)
+  })
+
+  test('ending or discarding the workout takes the bar down', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    for (const fn of ['function discardRunner(', 'async function showRunnerFinish(']) {
+      const i = src.indexOf(fn)
+      assert.ok(i !== -1, fn)
+      const body = src.slice(i, src.indexOf('\n}', i))
+      assert.ok(body.includes('_setAudioNeedsTap(false, true)'), fn + ' removes it at once')
+    }
+  })
+})
