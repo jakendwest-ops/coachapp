@@ -5,8 +5,7 @@ A curated current-state summary. History: [archive/roadmap-2026-09-08.md](archiv
 
 ## GDPR consent capture: 5 of 6 steps live, the row still says `deferred`
 
-Shipped 2026-08-25: privacy policy, consent checkbox, a consent gate in `showApp()`, and a `checks.sh` rule coupling the policy version to the
-gate. Left: confirming `delete_current_user()` exists in the database (needs Jake). Only Jake can change the row's status:
+Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh` rule tying them. Left: confirming `delete_current_user()` exists in the database (needs Jake). Only Jake can change the row's status:
 [the ledger row](bugs/2026-08-11-gdpr-no-consent-capture-and-no-privacy-policy.md).
 
 ## Solo product review (2026-10-29)
@@ -24,15 +23,12 @@ Built: R4a, installable app, four-destination nav (MVP 7). Next: the 2026-10-31 
   plans with no prompt: Jake's call (R5).
 - **Roster-size features (R2c, R3c, invite state):** in scope since 2026-10-29 ("design for 25"); built so far: the current plan by date and
   "Assign next block".
-- **Solo/signup:** invite-based onboarding is done; open public self-signup is a deliberate deferral.
 - **Security follow-up (2026-07-30):** `workout_log_exercises`/`workout_log_sets` are reasoned-safe but not behaviourally tested; several goal
   writes share the same unanchored-write shape, lower priority.
 
 ## Raised but deliberately deprioritized (Jake, 2026-07-11)
 
-- **Error monitoring** is live (`app_errors`, read in Settings); the owner's card is unchecked on real data.
-- **Backup/restore:** a real restore has never been tried.
-- **Beta ops:** invite-email delivery to a non-Jake address was never tested.
+- Untried for real: the error-monitoring card on real data, a backup restore, invite email to a non-Jake address.
 - **The API's silent 200-row cap:** `checks.sh` rule 9n refuses new unbounded reads; still open:
   [the row](bugs/2026-09-21-remaining-unbounded-reads-of-growing-tables-are-named-not-fixed.md).
 

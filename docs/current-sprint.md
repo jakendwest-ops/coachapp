@@ -12,10 +12,10 @@ Tag-gated releases (`docs/releases/*.md`, `scripts/release.mjs`), not sprints; t
 
 ## In flight
 
-Jake's order (2026-12-01): calories-for-time cardio ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md); C1 built
-2026-12-05, column added, not released), then its Progress view (C2), then supersets in three pieces ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)).
-Each needs his "approved". Coach screens parked (2026-11-17). Waiting on Jake: a real-workout check of the beeps and timers, and the
-`fixed-awaiting-jake` rows in [bugs/](bugs/).
+Jake's order (2026-12-01): calories-for-time cardio (C1 built 2026-12-05, [row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md)),
+its Progress view (C2), then supersets ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)); each needs his
+"approved". Also unreleased: the [2026-12-05 UX audit](superpowers/specs/2026-12-05-ux-ui-audit-and-live-runner.md) fixes. Waiting on Jake: a
+phone check of those, the timers, and the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
 
 ## Requires Validation
 

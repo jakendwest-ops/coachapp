@@ -1,6 +1,6 @@
 # Session Context
 
-A quick-orientation snapshot for picking up work on CoachApp. **This is a manually-refreshed, point-in-time file, not a live feed.** For anything
+A point-in-time orientation snapshot, refreshed by hand, not a live feed. For anything
 time-sensitive run the `/hello-claude` skill: it reads the live docs and checks current state every session.
 
 Snapshot date: 2026-10-29. The longer version of this file is archived verbatim:
@@ -13,10 +13,8 @@ with coach/client/solo roles. See [vision.md](vision.md).
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.10.8`** (2026-10-29, live, verified byte-identical to the tag); every release since `v2026.09.14` awaits Jake's look on a phone.
-Unreleased on master: the current training plan chosen by date, which needs one SQL run first. See [current-sprint.md](current-sprint.md).
-
-RPE top-set autoregulation is live (since `v2026.09.13`); its spec and plan are the `2026-09-29-rpe-top-set-autoregulation*` files under `docs/superpowers/`.
+Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes with the
+approved Runner and Train prototype, waiting on Jake's phone check. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run. (Suite length and the deploy check: `CLAUDE.md`.)
 
