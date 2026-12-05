@@ -19,7 +19,7 @@ const cleanup = (page, name) => page.evaluate(async (name) => {
   const { data: logs } = await db.from('workout_logs').delete().eq('client_id', soloId).eq('name', name).select('id')
   const { data: ts } = await db.from('workout_templates').select('id').eq('coach_id', currentUser.id).eq('name', name)
   const ids = (ts || []).map(t => t.id)
-  if (ids.length) await db.from('workout_template_exercises').delete().in('template_id', ids)
+  if (ids.length) await db.from('workout_template_exercises').delete().in('template_id', ids).select('id')
   const { data: gone } = await db.from('workout_templates').delete().eq('coach_id', currentUser.id).eq('name', name).select('id')
   return { logs: logs?.length ?? 0, templates: gone?.length ?? 0 }
 }, name)

@@ -7,9 +7,10 @@ const { soloReady } = require('./helpers')
 
 const PREFIX = '[E2E] LibSearch'
 const sweep = page => page.evaluate(async p => {
+  if (typeof db === 'undefined' || !currentUser) return      // the app never loaded (nothing of this file's can exist yet)
   await db.from('exercises').delete().eq('coach_id', currentUser.id).like('name', p + '%').select('id')
   _dropExerciseLibCache()
-}, PREFIX).catch(() => {})
+}, PREFIX)
 
 test.afterEach(async ({ page }) => { await sweep(page) })
 

@@ -77,9 +77,10 @@ test.describe('calories for time', () => {
         return { rows, detail }
       } finally {
         const { data: exs2 } = await db.from('workout_log_exercises').select('id').eq('log_id', logRow.id)
-        await db.from('workout_log_sets').delete().in('workout_log_exercise_id', exs2.map(e => e.id))
-        await db.from('workout_log_exercises').delete().eq('log_id', logRow.id)
-        await db.from('workout_logs').delete().eq('id', logRow.id)
+        await db.from('workout_log_sets').delete().in('workout_log_exercise_id', exs2.map(e => e.id)).select('id')
+        await db.from('workout_log_exercises').delete().eq('log_id', logRow.id).select('id')
+        const { data: goneLog } = await db.from('workout_logs').delete().eq('id', logRow.id).select('id')
+        if (goneLog?.length !== 1) throw new Error('cleanup: the session was not removed')
       }
     }, { name, extra })
   }
@@ -326,9 +327,10 @@ test('the manual Log session form records calories for cardio', async ({ page })
       return exs.flatMap(e => e.workout_log_sets)
     } finally {
       const { data: exs2 } = await db.from('workout_log_exercises').select('id').eq('log_id', logRow.id)
-      await db.from('workout_log_sets').delete().in('workout_log_exercise_id', exs2.map(e => e.id))
-      await db.from('workout_log_exercises').delete().eq('log_id', logRow.id)
-      await db.from('workout_logs').delete().eq('id', logRow.id)
+      await db.from('workout_log_sets').delete().in('workout_log_exercise_id', exs2.map(e => e.id)).select('id')
+      await db.from('workout_log_exercises').delete().eq('log_id', logRow.id).select('id')
+      const { data: goneLog } = await db.from('workout_logs').delete().eq('id', logRow.id).select('id')
+      if (goneLog?.length !== 1) throw new Error('cleanup: the session was not removed')
     }
   }, name)
   expect(r).toEqual([{ duration_seconds: 270, calories: 100 }])

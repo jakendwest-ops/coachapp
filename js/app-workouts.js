@@ -997,7 +997,7 @@ async function renderClientWorkoutsPage(el) {
 function _trainHistoryHtml(clientId, logs) {
   const rows = logs.map(l => {
     const n = l.workout_log_exercises?.length || 0
-    const date = new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep')
+    const date = _dashFormatDate(l.date) + (l.date.slice(0, 4) === String(new Date().getFullYear()) ? '' : ' ' + l.date.slice(0, 4))
     return `<div class="list-row" data-history-session style="cursor:pointer" onclick="openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
         <div class="row-info"><div class="row-name">${escapeHtml(l.name || 'Workout')}</div><div class="row-meta">${date} · ${n} exercise${n !== 1 ? 's' : ''}</div></div>
         <svg style="width:15px;height:15px;color:var(--border-strong);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
@@ -1007,7 +1007,7 @@ function _trainHistoryHtml(clientId, logs) {
     <div class="page-header"><h1 class="page-title">History</h1></div>
     ${logs.length ? `<div class="list" id="train-history-list">${rows}</div>
       <button type="button" class="wk-linkbtn tap-link" data-all-sessions onclick="_openAllSessions()">See every session in Progress</button>`
-      : `<div class="empty-state" data-history-empty><div class="empty-icon">📋</div><div class="empty-title">No sessions yet</div><div class="empty-text">Finish a workout and it will be here.</div></div>`}`
+      : `<p class="wk-sub" data-history-empty>No sessions yet. Finish a workout and it will be here.</p>`}`
 }
 
 // The newest five live here; the whole history, with comparisons, is Progress > Performance > Sessions. One place to go rather than two lists to reconcile.

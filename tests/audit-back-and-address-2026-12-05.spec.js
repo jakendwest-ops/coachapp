@@ -9,9 +9,10 @@ const { soloReady } = require('./helpers')
 
 const PREFIX = '[E2E] BackNav'
 const sweep = page => page.evaluate(async p => {
+  if (typeof db === 'undefined' || !currentUser) return      // the app never loaded (nothing of this file's can exist yet)
   await db.from('programs').delete().eq('coach_id', currentUser.id).like('name', p + '%').select('id')
   await db.from('workout_templates').delete().eq('coach_id', currentUser.id).like('name', p + '%').select('id')
-}, PREFIX).catch(() => {})
+}, PREFIX)
 
 const where = page => page.evaluate(() => ({ page: currentPage, hash: location.hash, editor: window._openTemplateId || null, plan: window._openProgramId || null, title: document.querySelector('#main-content h1, #main-content h2')?.textContent?.trim() || '' }))
 
@@ -92,7 +93,7 @@ test.describe('A6: the address bar, where the app opens, and scroll', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await soloReady(page)
     await page.evaluate(() => navigate('workouts'))
-    await page.waitForFunction(() => document.getElementById('main-content').scrollHeight > 1200, null, { timeout: 20000 }).catch(() => {})
+    await expect(page.locator('[data-create-workout]')).toBeVisible({ timeout: 20000 })      // drawn; the scroll check below says if it is too short to prove anything
     // On a phone the page may scroll the window rather than #main-content; scroll whichever does, and prove it moved, or the test
     // would pass on code that never resets anything (it did, at first: red-on-old caught it).
     const scrolled = () => page.evaluate(() => Math.max(document.getElementById('main-content').scrollTop, document.scrollingElement.scrollTop))
