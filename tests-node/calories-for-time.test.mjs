@@ -63,8 +63,23 @@ describe('_cleanTemplateSets keeps the calorie keys (a key missing here vanishes
 describe('the builder summary line', () => {
   const fmt = s => get('_fmtSetDetail')(s, { isInterval: true })
   test('reads in calories', () => {
-    assert.match(fmt({ isCalorieBased: true, workCalories: 100, sets: 1 }), /^1 × 100 cal/)
+    assert.match(fmt({ isCalorieBased: true, workCalories: 100, sets: 1 }), /^100 cal for time$/)
     assert.match(fmt({ isCalorieBased: true, workCalories: 20, restSecs: 60, sets: 5 }), /^5 × 20 cal \/ 1:00/)
+  })
+  // 2026-12-05 audit, A9: one count-up round read "1 × · 0:05+ total": a "1 ×" nobody needs and a total that was only the countdown.
+  test('one calorie round reads "100 cal for time", with no countdown-only total', () => {
+    assert.equal(fmt({ isCalorieBased: true, workCalories: 100, sets: 1, cycles: 1, countdownSecs: 5 }), '100 cal for time')
+  })
+  test('one distance round reads the same way', () => {
+    assert.equal(fmt({ isDistanceBased: true, workDistanceM: 500, sets: 1, cycles: 1, countdownSecs: 5 }), '500 m for time')
+  })
+  test('a round with no amount typed never prints a bare "1 ×"', () => {
+    const out = fmt({ isDistanceBased: true, workDistanceM: null, sets: 1, cycles: 1, countdownSecs: 5 })
+    assert.doesNotMatch(out, /×\s*·|× $|^1 ×/)
+    assert.doesNotMatch(out, /\+ total/)
+  })
+  test('a timed one-round block keeps its time', () => {
+    assert.match(fmt({ workSecs: 600, sets: 1, cycles: 1 }), /^1 × 10:00/)
   })
 })
 

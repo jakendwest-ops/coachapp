@@ -303,7 +303,10 @@ function _fmtSetDetail(s, { isCardio = false, isInterval = false, includeRest = 
     const rest = fmtRestCountdown(Math.max(0, parseInt(s.restSecs, 10) || 0))
     const sets = Math.max(1, parseInt(s.sets, 10) || 0)
     const cycles = Math.max(1, parseInt(s.cycles, 10) || 0)
-    const parts = [`${sets} × ${work}${rest !== '0:00' ? ' / ' + rest : ''}`]
+    // One count-up round (calories or distance "for time") reads as what it is: "100 cal for time". Its total would be only the
+    // countdown and warm-up with a "+", and "1 ×" says nothing (2026-12-05 audit A9: "1 × · 0:05+ total").
+    if (measure !== 'time' && sets === 1 && cycles === 1) return work ? `${work} for time` : 'For time'
+    const parts = [`${sets} × ${work || '?'}${rest !== '0:00' ? ' / ' + rest : ''}`]
     if (cycles > 1) parts.push(`${cycles} cycles`)
     const { total, hasUnknown } = _intervalTotalSecs(_expandIntervalBlock(s))
     if (total) parts.push(hasUnknown ? `${fmtRestCountdown(total)}+ total` : `${fmtRestCountdown(total)} total`)
