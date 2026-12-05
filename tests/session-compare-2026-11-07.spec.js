@@ -4,7 +4,7 @@ const { installCappedApi, restoreCappedApi } = require('./capped-api')
 
 // ─── Sessions: vs last time, set by set, and weekly volume (Jake, approved 2026-11-07) ────────────────────────────────────────────
 // docs/superpowers/specs/2026-10-31-performance-charts-design.md, goal 3. The REAL render functions over tests/capped-api.js, with the clock pinned and nothing written. The rules
-// (which session is last time, what a mark means, what the bars count) are pinned in tests-node/session-compare.test.mjs; this is what the screen does with them.
+// (which earlier session is each lift's last time, what a mark means, what the bars count) are pinned in tests-node/session-compare.test.mjs; this is what the screen does with them.
 test.use({ timezoneId: 'Europe/London' })
 
 const CID = 'sc-c1'
@@ -33,14 +33,27 @@ const exRow = (page, name) => page.locator(`#sc-host [data-sc-ex="${name}"]`)
 test.describe('Sessions: vs last time', () => {
   test.beforeEach(async ({ page }) => { await loginAsClient(page) })
 
-  test('the card keeps its four tiles and adds the change against the last time of that workout, skipping a different workout in between', async ({ page }) => {
+  test('the card keeps its four tiles and adds the change against the last time of each lift, skipping a workout without them', async ({ page }) => {
     await show(page, [THIS_TIME, OTHER, LAST_TIME])
-    await expect(vsLines(page).first()).toHaveText('vs Thu 29 Oct: −525 kg · 0 of 2 exercises up')
+    // Bench 1,025 vs 1,500 and Row 640 vs 640; Curl is new and adds nothing to either side.
+    await expect(vsLines(page).first()).toHaveText('vs last time: 0 of 2 lifts up · −475 kg on the lifts you\'ve done before')
     await expect(page.locator('#sc-host button').filter({ hasText: 'Upper wk6' }).getByText('Volume')).toBeVisible()
-    await expect(vsLines(page).nth(1), 'Lower has never been done before').toHaveText('First time doing this workout')
+    await expect(vsLines(page).nth(1), 'Squat has never been done before').toHaveText('First time for every lift in it')
   })
 
-  test('tapping a session compares it set by set: marks, verdicts, totals, and what was not done', async ({ page }) => {
+  // Jake, 2026-12-01: after a change of plan every card said "First time doing this workout" and showed no grid. A lift is compared with its own last time, in any workout.
+  test('a session from a new plan is still compared, lift by lift, with the last time each lift was done', async ({ page }) => {
+    const newPlan = log('n2', '2026-11-05', 'W1 Mon', 'NEWPLAN', [ex('Bench', [set(1, 105, 5)]), ex('Squat', [set(1, 125, 5)])])
+    await show(page, [newPlan, OTHER, LAST_TIME])
+    await expect(vsLines(page).first()).toHaveText('vs last time: 1 of 2 lifts up · −950 kg on the lifts you\'ve done before')
+    await open(page, 0)
+    await expect(exRow(page, 'Bench').locator('[data-sc-when]')).toHaveText('Last time Thu 29 Oct')
+    await expect(exRow(page, 'Squat').locator('[data-sc-when]')).toHaveText('Last time Tue 3 Nov')
+    await expect(exRow(page, 'Squat').locator('[data-sc-mark]')).toHaveText('+5 kg')
+    await expect(page.locator('#perf-sess-0 .sc-cols')).toHaveText(/Last time\s*This time\s*Change/)
+  })
+
+  test('tapping a session compares it set by set: marks, verdicts, totals; a lift only done before is not listed', async ({ page }) => {
     await show(page, [THIS_TIME, OTHER, LAST_TIME])
     await open(page, 0)
     const bench = exRow(page, 'Bench')
@@ -53,8 +66,9 @@ test.describe('Sessions: vs last time', () => {
     await expect(bench.locator('[data-sc-set]').first()).toContainText('100×5')
     await expect(bench.locator('[data-sc-set]').first()).toContainText('105×5')
     await expect(exRow(page, 'Row').locator('[data-sc-verdict]')).toHaveText('Same as last time')
-    await expect(exRow(page, 'Curl').locator('[data-sc-verdict]')).toHaveText('New this time')
-    await expect(exRow(page, 'Press').locator('[data-sc-verdict]')).toHaveText('Not done this time')
+    await expect(exRow(page, 'Curl').locator('[data-sc-verdict]')).toHaveText('First time')
+    await expect(exRow(page, 'Curl').locator('[data-sc-when]'), 'a first time has no last time').toHaveCount(0)
+    await expect(exRow(page, 'Press'), 'Press was done last time but not in this session').toHaveCount(0)
     await expect(exRow(page, 'Curl').locator('[data-sc-total]'), 'nothing to compare a new lift with').toHaveCount(0)
   })
 
@@ -77,7 +91,7 @@ test.describe('Sessions: vs last time', () => {
   test('the card and the panel agree on "up": one exercise improved, one of the two in both', async ({ page }) => {
     const better = log('l9', '2026-11-05', 'Upper wk6', 'F', [ex('Bench', [set(1, 105, 5), set(2, 100, 5), set(3, 100, 5)]), ex('Row', [set(1, 80, 8)])])
     await show(page, [better, LAST_TIME])
-    await expect(vsLines(page).first()).toContainText('1 of 2 exercises up')
+    await expect(vsLines(page).first()).toContainText('1 of 2 lifts up')
     await open(page, 0)
     await expect(page.locator('#sc-host [data-sc-verdict="improved"]')).toHaveCount(1)
   })
@@ -106,12 +120,12 @@ test.describe('Sessions: vs last time', () => {
     await expect(page.locator('#perf-sess-0 [data-sc-verdict]'), 'nor "First time" in its panel: Bench was done last time (review, 2026-11-08)').toHaveCount(0)
   })
 
-  test('"First time" is per exercise: a lift done before in another workout is not new in this one', async ({ page }) => {
+  test('"First time" is per exercise: a lift done before in another workout is compared, not new', async ({ page }) => {
     const fresh = log('n1', '2026-11-05', 'Push B', 'H', [ex('Bench', [set(1, 100, 5)]), ex('Dips', [set(1, null, 10)])])
     await show(page, [fresh, LAST_TIME])
-    await expect(vsLines(page).first()).toHaveText('First time doing this workout')
+    await expect(vsLines(page).first()).toHaveText('vs last time: 0 of 1 lift up · −1,000 kg on the lifts you\'ve done before')
     await open(page, 0)
-    await expect(exRow(page, 'Bench').locator('[data-sc-verdict]'), 'Bench was in Upper wk5').toHaveCount(0)
+    await expect(exRow(page, 'Bench').locator('[data-sc-verdict]'), 'Bench was in Upper wk5').toHaveText('Fewer sets · −2 sets')
     await expect(exRow(page, 'Dips').locator('[data-sc-verdict]')).toHaveText('First time')
     await expect(exRow(page, 'Dips').locator('[data-sc-total]'), 'bodyweight: nothing to weigh').toHaveCount(0)
   })
@@ -127,7 +141,8 @@ test.describe('Sessions: vs last time', () => {
   test('last time is found past the ten cards and past the 200-row cap, and the bars see every session', async ({ page }) => {
     const filler = Array.from({ length: 205 }, (_, n) => log('f' + String(n).padStart(3, '0'), '2026-10-' + String(1 + (n % 28)).padStart(2, '0'), 'Filler ' + n, 'X' + n, [ex('Row', [set(1, 50, 5)])]))
     await show(page, [THIS_TIME, ...filler, log('l0', '2026-01-05', 'Upper wk1', 'F', [ex('Bench', [set(1, 90, 5)])])])
-    await expect(vsLines(page).first()).toContainText('vs Mon 5 Jan')
+    await open(page, 0)
+    await expect(exRow(page, 'Bench').locator('[data-sc-when]'), 'Bench was last done in January, past every filler session').toHaveText('Last time Mon 5 Jan')
     await expect(page.locator('[data-sv-week="2026-10-05"] .sv-val'), 'every filler session counts, not just the ten on cards').toHaveText('54')
     await expect(page.locator('#sc-host').locator('[data-vs-last]')).toHaveCount(10)
   })
@@ -164,7 +179,7 @@ test.describe('Sessions: vs last time', () => {
     await expect(exRow(page, 'Plank').locator('[data-sc-verdict]')).toHaveText('Changed')
     await expect(exRow(page, 'Plank').locator('[data-sc-mark]')).toHaveText('+15 s')
     await expect(exRow(page, 'Plank').locator('[data-sc-total]'), 'nothing to weigh: never "Total 0 kg → 0 kg"').toHaveCount(0)
-    await expect(vsLines(page).first()).toHaveText('vs Thu 29 Oct')
+    await expect(vsLines(page).first()).toHaveText('vs last time')
   })
 
   test('a name that looks like markup is shown as text, never run', async ({ page }) => {
@@ -255,7 +270,7 @@ test.describe('Sessions on the coach\'s client profile', () => {
     await page.clock.setFixedTime(new Date('2026-11-05T10:00:00Z'))
     await installCappedApi(page, { workout_logs: [THIS_TIME, LAST_TIME], performance_logs: [] })
     await page.evaluate((cid) => switchTab(document.getElementById('sc-tab'), 'tab-performance', cid), CID)
-    await expect(page.locator('#client-sessions-section [data-vs-last]').first()).toContainText('vs Thu 29 Oct')
+    await expect(page.locator('#client-sessions-section [data-vs-last]').first()).toContainText('vs last time')
     await expect(page.locator('#client-sessions-section [data-session-volume]')).toBeVisible()
     await expect(page.locator('#pb-performance-section')).not.toContainText('Loading')
     expect((await page.locator('#pb-performance-section').innerText()).trim().length, 'the records section really drew').toBeGreaterThan(0)

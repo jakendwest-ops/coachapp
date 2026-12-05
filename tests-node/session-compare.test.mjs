@@ -1,4 +1,4 @@
-// Sessions: "vs last time" and weekly volume (docs/superpowers/specs/2026-10-31-performance-charts-design.md, goal 3). The pure rules: which session is "last time", how two
+// Sessions: "vs last time" and weekly volume (docs/superpowers/specs/2026-10-31-performance-charts-design.md, goal 3). The pure rules: which earlier time each lift is compared with, how two
 // sessions compare set by set, and what the weekly bars count. The screens are covered by tests/session-compare-2026-11-07.spec.js.
 
 import { test, describe } from 'node:test'
@@ -11,37 +11,63 @@ const ex = (exercise_name, sets, extra = {}) => ({ exercise_name, exercise_type:
 const sess = (id, date, name, family, exercises) => ({ id, date, name, workout_templates: family ? { family_id: family } : null, workout_log_exercises: exercises })
 const bench = (w = 100, r = 5) => ex('Bench', [set(1, w, r)])
 
-describe('_previousSessionOf: which session is "last time"', () => {
-  const prev = (list, i = 0) => { const r = get('_previousSessionOf')(list, i); return r && r.id }
+// Jake, 2026-12-01: "why did we regress the tables/grid that showed improvements session to session?" The grid compared a session only with an earlier run of the SAME
+// workout, so after a change of plan every session was "first time" and showed nothing. Each lift is now compared with the last time THAT LIFT was done, in any workout.
+describe('_sessionCompare: last time is per lift, in any workout', () => {
+  const cmp = (cur, earlier) => json(get('_sessionCompare')(cur, earlier))
+  const row = (r, name) => r.exercises.find(e => e.name === name)
 
-  test('the same template family, even under another name, skipping other workouts', () => {
-    const list = [sess('a', '2026-11-05', 'Upper wk5', 'F', [bench()]), sess('b', '2026-11-03', 'Lower', 'G', [bench()]), sess('c', '2026-10-29', 'Upper wk4', 'F', [bench()])]
-    assert.equal(prev(list), 'c')
+  test('a session in a new plan still finds last week\'s bench in the old plan, past a workout without it', () => {
+    const r = cmp(sess('a', '2026-12-01', 'W1 Mon', 'NEW', [bench(105, 5)]), [sess('b', '2026-11-28', 'Legs', 'L', [ex('Squat', [set(1, 120, 5)])]), sess('c', '2026-11-25', 'Push', 'OLD', [bench(100, 5)])])
+    assert.equal(row(r, 'Bench').verdict, 'improved')
+    assert.equal(row(r, 'Bench').thenDate, '2026-11-25')
+    assert.equal(r.matched, 1)
   })
-  test('with a family, the same name in another family is not the same workout', () => {
-    assert.equal(prev([sess('a', '2026-11-05', 'Upper', 'F', [bench()]), sess('b', '2026-11-03', 'Upper', 'G', [bench()])]), null)
+  test('each lift uses its own latest time, even when those were different days', () => {
+    const r = cmp(sess('a', '2026-12-01', 'Mixed', null, [bench(105, 5), ex('Squat', [set(1, 125, 5)])]),
+      [sess('b', '2026-11-28', 'Legs', null, [ex('Squat', [set(1, 120, 5)])]), sess('c', '2026-11-25', 'Push', null, [bench(100, 5)]), sess('d', '2026-11-20', 'Full', null, [bench(90, 5), ex('Squat', [set(1, 100, 5)])])])
+    assert.equal(row(r, 'Bench').thenDate, '2026-11-25')
+    assert.equal(row(r, 'Squat').thenDate, '2026-11-28')
+    assert.deepEqual(row(r, 'Squat').sets.map(x => x.change), [[['+5 kg', 'up']]])
   })
-  test('no family: the same name, ignoring case and spaces', () => {
-    assert.equal(prev([sess('a', '2026-11-05', ' Upper ', null, [bench()]), sess('b', '2026-11-03', 'upper', null, [bench()])]), 'b')
+  test('the lift\'s name matches ignoring case and spaces', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [ex(' bench press', [set(1, 100, 5)])]), [sess('b', '2026-11-25', 'y', null, [ex('Bench Press ', [set(1, 100, 5)])])])
+    assert.equal(r.exercises[0].verdict, 'same')
   })
-  test('a family on one side only falls back to the name: a deleted template must not make an old session vanish', () => {
-    assert.equal(prev([sess('a', '2026-11-05', 'Upper', 'F', [bench()]), sess('b', '2026-11-03', 'Upper', null, [bench()])]), 'b')
-    assert.equal(prev([sess('a', '2026-11-05', 'Upper', null, [bench()]), sess('b', '2026-11-03', 'Upper', 'F', [bench()])]), 'b')
+  test('a session where the lift has no working sets (abandoned, or warm-ups only) is not its last time', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [bench(105, 5)]),
+      [sess('b', '2026-11-30', 'y', null, [ex('Bench', [])]), sess('c', '2026-11-29', 'y', null, [ex('Bench', [set(1, 40, 5, { phase: 'warmup' })])]), sess('d', '2026-11-25', 'y', null, [bench(100, 5)])])
+    assert.equal(row(r, 'Bench').thenDate, '2026-11-25')
   })
-  test('"Workout", the default name of an untitled session, says nothing about what was done', () => {
-    assert.equal(prev([sess('a', '2026-11-05', 'Workout', null, [bench()]), sess('b', '2026-11-03', 'Workout', null, [bench()])]), null)
+  test('a lift never done before is new and has no date; with no earlier sessions nothing matches', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [bench(105, 5), ex('Curl', [set(1, 20, 10)])]), [sess('b', '2026-11-25', 'y', null, [bench(100, 5)])])
+    assert.equal(row(r, 'Curl').verdict, 'new')
+    assert.equal(row(r, 'Curl').thenDate, null)
+    assert.equal(cmp(sess('a', '2026-12-01', 'x', null, [bench()]), []).matched, 0)
   })
-  test('an abandoned session with no sets is never "last time"', () => {
-    const list = [sess('a', '2026-11-05', 'Upper', 'F', [bench()]), sess('b', '2026-11-03', 'Upper', 'F', [ex('Bench', [])]), sess('c', '2026-11-01', 'Upper', 'F', [bench()])]
-    assert.equal(prev(list), 'c')
+  test('"Pull Up" and "Pull-Up" are one lift; typed both ways in one session they are one row, counted once', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [ex('Pull-Up', [set(1, 10, 8)]), ex('pull up', [set(2, 10, 8)])]), [sess('b', '2026-11-25', 'y', null, [ex('Pull Up', [set(1, 10, 8), set(2, 10, 8)])])])
+    assert.equal(r.exercises.length, 1)
+    assert.equal(r.exercises[0].verdict, 'same')
+    assert.equal(r.thenTotalKg, 160, 'last time counted once, not once per spelling')
   })
-  test('warm-up phases alone do not make a session', () => {
-    const list = [sess('a', '2026-11-05', 'Row', 'F', [bench()]), sess('b', '2026-11-03', 'Row', 'F', [ex('Row', [set(1, null, null, { phase: 'warmup' })])])]
-    assert.equal(prev(list), null)
+  test('a lift logged as cardio last time and as strength now is not compared (review, 2026-12-05)', () => {
+    const sledCardio = ex('Sled Push', [set(1, null, null, { distance_m: 50 })], { exercise_type: 'cardio', metric_type: 'cardio' })
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [ex('Sled Push', [set(1, 100, 10)])]), [sess('b', '2026-11-25', 'y', null, [sledCardio])])
+    assert.equal(r.exercises[0].verdict, 'new')
+    assert.equal(r.matched, 0)
   })
-  test('the oldest session has none; an unnamed session with no family matches nothing', () => {
-    assert.equal(prev([sess('a', '2026-11-05', 'Upper', 'F', [bench()])]), null)
-    assert.equal(prev([sess('a', '2026-11-05', '', null, [bench()]), sess('b', '2026-11-03', '', null, [bench()])]), null)
+  test('a lift with no working sets today is neither compared nor a first time', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [ex('Bench', [set(1, 40, 5, { phase: 'warmup' })])]), [sess('b', '2026-11-25', 'y', null, [bench(100, 5)])])
+    assert.equal(r.exercises[0].verdict, null)
+    assert.equal(r.matched, 0)
+    assert.equal(r.thenTotalKg, 0)
+  })
+  test('the kg totals count only the lifts done both times, so a new lift does not inflate the change', () => {
+    const r = cmp(sess('a', '2026-12-01', 'x', null, [bench(105, 5), ex('Curl', [set(1, 20, 10)])]), [sess('b', '2026-11-25', 'y', null, [bench(100, 5), ex('Press', [set(1, 50, 5)])])])
+    assert.equal(r.nowTotalKg, 525)
+    assert.equal(r.thenTotalKg, 500)
+    assert.equal(r.exercises.some(e => e.name === 'Press'), false, 'a lift only in an older session is not part of this one')
   })
 })
 
@@ -116,7 +142,7 @@ describe('_setChange: what moved in one set (the Change column)', () => {
 })
 
 describe('_sessionCompare: two sessions', () => {
-  const cmp = (a, b) => json(get('_sessionCompare')(sess('a', '2026-11-05', 'Upper', 'F', a), sess('b', '2026-10-29', 'Upper', 'F', b)))
+  const cmp = (a, b) => json(get('_sessionCompare')(sess('a', '2026-11-05', 'Upper', 'F', a), [sess('b', '2026-10-29', 'Upper', 'F', b)]))
   const row = (r, name) => r.exercises.find(e => e.name === name)
 
   test('each exercise in both says how many sets were added or dropped, and each paired set what changed', () => {
@@ -129,10 +155,10 @@ describe('_sessionCompare: two sessions', () => {
     const lr = n => Array.from({ length: n }, (_, k) => [set(k + 1, 20, 10, { side: 'left' }), set(k + 1, 20, 10, { side: 'right' })]).flat()
     assert.equal(row(cmp([ex('Lunge', lr(4))], [ex('Lunge', lr(3))]), 'Lunge').setDelta, 1)
   })
-  test('the total kg change, and how many of the exercises in both went up', () => {
+  test('the total kg change over the lifts in both, and how many of them went up', () => {
     const r = cmp([ex('Bench', [set(1, 105, 5)]), ex('Row', [set(1, 80, 5)]), ex('Curl', [set(1, 20, 5)])], [ex('Bench', [set(1, 100, 5)]), ex('Row', [set(1, 80, 5)]), ex('Press', [set(1, 50, 5)])])
-    assert.equal(r.nowTotalKg, 525 + 400 + 100)
-    assert.equal(r.thenTotalKg, 500 + 400 + 250)
+    assert.equal(r.nowTotalKg, 525 + 400)
+    assert.equal(r.thenTotalKg, 500 + 400)
     assert.equal(r.upCount, 1)
     assert.equal(r.bothCount, 2)
   })
@@ -148,15 +174,15 @@ describe('_sessionCompare: two sessions', () => {
     const r = row(cmp([ex('Bench', [set(2, 80, 5), set(1, 100, 5)])], [ex('Bench', [set(1, 100, 5), set(2, 75, 5)])]), 'Bench')
     assert.deepEqual(r.sets.map(s => s.mark), ['same', 'up'])
   })
-  test('verdicts: improved, down, mixed, same; an exercise only this time or only last time gets no arrows', () => {
+  test('verdicts: improved, down, mixed, same; a lift only this time is new, and one only in an older session is not listed', () => {
     const r = cmp(
       [ex('A', [set(1, 105, 5)]), ex('B', [set(1, 95, 5)]), ex('C', [set(1, 105, 5), set(2, 95, 5)]), ex('D', [set(1, 100, 5)]), ex('New', [set(1, 50, 5)])],
       [ex('A', [set(1, 100, 5)]), ex('B', [set(1, 100, 5)]), ex('C', [set(1, 100, 5), set(2, 100, 5)]), ex('D', [set(1, 100, 5)]), ex('Gone', [set(1, 50, 5)])])
-    assert.deepEqual(r.exercises.map(e => [e.name, e.verdict]), [['A', 'improved'], ['B', 'down'], ['C', 'mixed'], ['D', 'same'], ['New', 'new'], ['Gone', 'not-done']])
+    assert.deepEqual(r.exercises.map(e => [e.name, e.verdict]), [['A', 'improved'], ['B', 'down'], ['C', 'mixed'], ['D', 'same'], ['New', 'new']])
     assert.equal(r.upCount, 1, 'only A')
     assert.equal(r.bothCount, 4)
   })
-  test('a change that cannot be called up or down is "changed", never "same", and does not count toward "exercises up"', () => {
+  test('a change that cannot be called up or down is "changed", never "same", and does not count toward "lifts up"', () => {
     const plank = (s) => ex('Plank', [set(1, null, null, { duration_seconds: s })], { metric_type: 'timed' })
     const r = cmp([plank(60), ex('Bench', [set(1, 110, 3)])], [plank(45), ex('Bench', [set(1, 100, 5)])])
     assert.equal(row(r, 'Plank').verdict, 'changed')
@@ -189,20 +215,21 @@ describe('_sessionCompare: two sessions', () => {
 })
 
 describe('_sessionVsLine: the line on the card', () => {
-  const line = (over) => get('_sessionVsLine')({ nowTotalKg: 1320, thenTotalKg: 1000, upCount: 3, bothCount: 5, hasKg: true, ...over }, '2026-11-02')
-  test('kg, exercises, and the date of last time', () => {
-    assert.equal(line(), 'vs Mon 2 Nov: +320 kg · 3 of 5 exercises up')
+  // Each lift has its own last time, so the line names no single date (Jake approved the wording, 2026-12-05).
+  const line = (over) => get('_sessionVsLine')({ nowTotalKg: 1320, thenTotalKg: 1000, upCount: 3, bothCount: 5, hasKg: true, ...over })
+  test('lifts up, then the kg change on the lifts done before', () => {
+    assert.equal(line(), 'vs last time: 3 of 5 lifts up · +320 kg on the lifts you\'ve done before')
   })
   test('down, and a change that rounds to nothing', () => {
-    assert.equal(line({ nowTotalKg: 879.6 }), 'vs Mon 2 Nov: −120 kg · 3 of 5 exercises up')
-    assert.equal(line({ nowTotalKg: 1000.3 }), 'vs Mon 2 Nov: same total kg · 3 of 5 exercises up')
+    assert.equal(line({ nowTotalKg: 879.6 }), 'vs last time: 3 of 5 lifts up · −120 kg on the lifts you\'ve done before')
+    assert.equal(line({ nowTotalKg: 1000.3 }), 'vs last time: 3 of 5 lifts up · same kg on the lifts you\'ve done before')
   })
-  test('it is the difference of the two rounded totals, so it never disagrees with the two tiles above it', () => {
-    assert.equal(line({ nowTotalKg: 1000.4, thenTotalKg: 999.6 }), 'vs Mon 2 Nov: same total kg · 3 of 5 exercises up')
+  test('it is the difference of the two rounded totals, so it never disagrees with itself', () => {
+    assert.equal(line({ nowTotalKg: 1000.4, thenTotalKg: 999.6 }), 'vs last time: 3 of 5 lifts up · same kg on the lifts you\'ve done before')
   })
-  test('one exercise, and a session with nothing to weigh', () => {
-    assert.equal(line({ bothCount: 1, upCount: 1 }), 'vs Mon 2 Nov: +320 kg · 1 of 1 exercise up')
-    assert.equal(line({ hasKg: false, bothCount: 0, upCount: 0 }), 'vs Mon 2 Nov')
+  test('one lift, and a session with nothing to weigh', () => {
+    assert.equal(line({ bothCount: 1, upCount: 1 }), 'vs last time: 1 of 1 lift up · +320 kg on the lifts you\'ve done before')
+    assert.equal(line({ hasKg: false, bothCount: 0, upCount: 0 }), 'vs last time')
   })
 })
 

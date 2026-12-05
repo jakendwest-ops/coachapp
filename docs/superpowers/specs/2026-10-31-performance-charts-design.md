@@ -32,8 +32,9 @@ For a lift (Jake liked the proposal: "prefer the visuals on this preview"):
 
 ### 3. Sessions: compare with last time, every set
 - Each session card keeps the **four coloured tiles** (sets, reps, volume, exercises; Jake: "I like the colour differentiation") and adds one
-  line: **vs last time** — the previous session of the same workout — with the change in total kg and how many exercises went up; or "First
-  time doing this workout".
+  line: **vs last time** — each lift against the last time THAT lift was done, in any workout (changed 2026-12-05, see the bug
+  `2026-12-05-session-comparison-missing-when-the-workout-changes`) — with how many lifts went up and the kg change on the lifts done before; or
+  "First time for every lift in it".
 - Tapping a session compares it with that previous session **set by set** (Jake: show how many sets, the weight and reps of each, and whether
   it improved): sets matched in order; ↑ when more weight for the same reps or more reps at the same weight, ↓ for the reverse, "not done"
   for a set missing this time; an exercise-level verdict ("improved", "fewer sets"); the exercise's total kg then and now.
@@ -96,8 +97,8 @@ see his answers below).
 
 ## Settled from the builder check (Claude's calls; Jake can overrule)
 
-- **"The same workout" for "vs last time"** = the same template family (`workout_templates.family_id`, which ties a plan's weekly copies of
-  one workout together), falling back to the same workout name only when there is no family.
+- **"Last time"** = per lift, the latest earlier session where that lift (matched by name, ignoring case and punctuation) had working sets,
+  in any workout. Was the same template family until 2026-12-05; that found nothing once Jake changed plan weekly.
 - **Working sets for weekly volume**: every set not flagged as a warm-up; drop sets count; cardio and interval sets are left out of sets and
   kg; totals follow the person's weight unit.
 - **The weight check applies wherever a set is entered**, including a coach logging a session for a client.

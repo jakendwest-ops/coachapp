@@ -1764,23 +1764,8 @@ function _diaryExMetrics(ex) {
 
 
 // ── Sessions: vs last time, and weekly volume (docs/superpowers/specs/2026-10-31-performance-charts-design.md, goal 3; tests-node/session-compare.test.mjs) ──────────
-// "Workout" is what the runner saves an untitled session as (app-runner.js), so it says nothing about what was done: it reads as no name.
-const _sessionName = s => { const n = String(s.name || '').trim().toLowerCase(); return n === 'workout' ? '' : n }
 const _sessionHasSets = s => (s.workout_log_exercises || []).some(ex => _countableSets(ex.workout_log_sets).length > 0)
 
-// "Last time": the next older session of the same workout in `sessions` (newest first, as read), or null. The same workout is the same template family, which ties a plan's
-// weekly copies together whatever they are called. The name decides only when one of the two has no family (a freestyle session, or a template since deleted). A session with
-// no sets is not a session (an abandoned start).
-function _previousSessionOf(sessions, i) {
-  const s = sessions[i], family = s.workout_templates?.family_id || null, name = _sessionName(s)
-  if (!family && !name) return null
-  for (let j = i + 1; j < sessions.length; j++) {
-    const o = sessions[j], other = o.workout_templates?.family_id || null
-    if (!_sessionHasSets(o)) continue
-    if (family && other ? family === other : !!name && _sessionName(o) === name) return o
-  }
-  return null
-}
 
 // One set against the same set last time: 'up', 'down', 'same', or null when neither is true (more weight for fewer reps) or there are no reps to compare (a hold, a
 // distance). null claims nothing. No weight reads as 0, so a bodyweight set compares on its reps.
@@ -1828,13 +1813,19 @@ function _setChange(now, then) {
   return out
 }
 
-// A session's exercises by name, in the order they first appear: an exercise done twice is one row. Working sets only, in set order (an embed comes back in no order).
+// One lift however it was typed ("Pull Up", "pull-up"), for matching across sessions (_liftKey, below). A name of only punctuation or emoji keeps itself rather than
+// matching every other such name.
+const _sessionLiftKey = n => _liftKey(n) || String(n)
+
+// A session's exercises by lift, in the order they first appear: an exercise done twice, or typed two ways, is one row under its first name. Working sets only, in set
+// order (an embed comes back in no order).
 function _sessionGroups(s) {
   const groups = new Map()
   ;(s.workout_log_exercises || []).forEach((ex, ei) => {
     if (!ex.exercise_name) return
-    if (!groups.has(ex.exercise_name)) groups.set(ex.exercise_name, { ...ex, ei, workout_log_sets: [] })
-    groups.get(ex.exercise_name).workout_log_sets.push(...(ex.workout_log_sets || []))
+    const key = _sessionLiftKey(ex.exercise_name)
+    if (!groups.has(key)) groups.set(key, { ...ex, ei, key, workout_log_sets: [] })
+    groups.get(key).workout_log_sets.push(...(ex.workout_log_sets || []))
   })
   return [...groups.values()].map(g => {
     const sets = _countableSets(g.workout_log_sets).map((x, n) => [x, n]).sort((a, b) => ((a[0].set_number || 0) - (b[0].set_number || 0)) || (a[1] - b[1])).map(x => x[0])
@@ -1851,17 +1842,35 @@ function _pairSets(nowSets, thenSets) {
   return pairs
 }
 
-// `cur` against `prev`. An exercise "went up" only on the verdict 'improved', and only exercises that can be called are counted (in both, not cardio, not 'changed'), so
-// "3 of 5 exercises up" never counts a new one, or a hold that cannot be called either way. verdict: 'improved', 'down', 'mixed', 'same', 'changed' (different, but neither
-// better nor worse: a longer hold, more weight for fewer reps), 'more-sets', 'fewer-sets', 'new', 'not-done', or null (cardio).
-function _sessionCompare(cur, prev) {
-  const now = _sessionGroups(cur), then = _sessionGroups(prev)
-  const thenByName = new Map(then.map(g => [g.exercise_name, g]))
+// `cur` against the sessions before it (`earlier`, newest first, as read). Each lift is compared with the last time THAT LIFT had working sets, in any workout (Jake,
+// 2026-12-05): comparing whole sessions of the same workout found nothing once he changed plan, so every card said "first time" and the grid never showed. A lift never
+// done before is 'new'; a lift only in an older session is not part of this one. The kg totals cover the lifts done both times, so a new lift cannot inflate the change.
+// An exercise "went up" only on the verdict 'improved', and only exercises that can be called are counted (in both, not cardio, not 'changed'), so "3 of 5 lifts up"
+// never counts a new one, or a hold that cannot be called either way. verdict: 'improved', 'down', 'mixed', 'same', 'changed' (different, but neither better nor worse: a
+// longer hold, more weight for fewer reps), 'more-sets', 'fewer-sets', 'new', or null (cardio). `matched` is how many lifts found a last time.
+// `groupsOf` caches each session's groups: the cards share one, so a lift never done before (which scans the whole history) groups each session once per read, not
+// once per card (review, 2026-12-05: 300 sessions, 30 cards took about 0.9 s on a desktop without it).
+function _sessionCompare(cur, earlier, groupsOf = new Map()) {
+  const groupsFor = o => { if (!groupsOf.has(o)) groupsOf.set(o, _sessionGroups(o)); return groupsOf.get(o) }
+  const now = groupsFor(cur)
+  // A lift logged as cardio one time and as strength the other is not the same thing to compare: its kg would swing the total for nothing (review, 2026-12-05).
+  const lastTimeOf = now => {
+    for (const o of earlier || []) {
+      const g = groupsFor(o).find(x => x.key === now.key && x.workout_log_sets.length && x.m.isCardio === now.m.isCardio)
+      if (g) return { g, date: o.date }
+    }
+    return null
+  }
+  const matchedThen = []
   const exercises = now.map(g => {
-    const p = thenByName.get(g.exercise_name), nowSets = g.workout_log_sets
+    const nowSets = g.workout_log_sets
+    // Nothing worked today (warm-ups only, or added and skipped): nothing to compare, and not a first time either.
+    if (!nowSets.length) return { name: g.exercise_name, ei: g.ei, isCardio: g.m.isCardio, nowKg: 0, thenKg: null, thenDate: null, setDelta: 0, verdict: null, sets: [] }
+    const last = lastTimeOf(g), p = last ? last.g : null
+    if (p) matchedThen.push([g, p])
     // A unilateral lift's sets are counted per side: one more set each side is "+1 set", not "+2".
     const setCount = sets => Math.max(0, ...Object.values(sets.reduce((c, x) => { c[x.side || ''] = (c[x.side || ''] || 0) + 1; return c }, {})))
-    const row = { name: g.exercise_name, ei: g.ei, isCardio: g.m.isCardio, nowKg: g.m.volume, thenKg: p ? p.m.volume : null, setDelta: p ? setCount(nowSets) - setCount(p.workout_log_sets) : 0 }
+    const row = { name: g.exercise_name, ei: g.ei, isCardio: g.m.isCardio, nowKg: g.m.volume, thenKg: p ? p.m.volume : null, thenDate: last ? last.date : null, setDelta: p ? setCount(nowSets) - setCount(p.workout_log_sets) : 0 }
     if (!p) return { ...row, verdict: 'new', sets: nowSets.map(x => ({ now: x, then: null, mark: null })) }
     const thenSets = p.workout_log_sets
     const sets = _pairSets(nowSets, thenSets).map(([a, b]) => ({ now: a, then: b, mark: !a ? 'missing' : !b ? 'extra' : g.m.isCardio ? null : _setMark(a, b), change: a && b ? _setChange(a, b) : null }))
@@ -1870,23 +1879,20 @@ function _sessionCompare(cur, prev) {
     const verdict = nowSets.length < thenSets.length ? 'fewer-sets' : ups && downs ? 'mixed' : ups ? 'improved' : downs ? 'down' : uncalled ? 'changed' : nowSets.length > thenSets.length ? 'more-sets' : 'same'
     return { ...row, verdict, sets }
   })
-  const seen = new Set(now.map(g => g.exercise_name))
-  then.filter(g => !seen.has(g.exercise_name)).forEach(g => exercises.push({
-    name: g.exercise_name, ei: null, isCardio: g.m.isCardio, nowKg: null, thenKg: g.m.volume, setDelta: 0, verdict: 'not-done', sets: g.workout_log_sets.map(x => ({ now: null, then: x, mark: null })),
-  }))
-  const both = exercises.filter(e => e.verdict && !['new', 'not-done', 'changed'].includes(e.verdict))
-  const total = groups => groups.reduce((t, g) => t + g.m.volume, 0)
-  return { nowTotalKg: total(now), thenTotalKg: total(then), hasKg: total(now) > 0 || total(then) > 0, upCount: both.filter(e => e.verdict === 'improved').length, bothCount: both.length, exercises }
+  const both = exercises.filter(e => e.verdict && !['new', 'changed'].includes(e.verdict))
+  const nowKg = matchedThen.reduce((t, [g]) => t + g.m.volume, 0), thenKg = matchedThen.reduce((t, [, p]) => t + p.m.volume, 0)
+  return { nowTotalKg: nowKg, thenTotalKg: thenKg, hasKg: nowKg > 0 || thenKg > 0, upCount: both.filter(e => e.verdict === 'improved').length, bothCount: both.length, matched: matchedThen.length, exercises }
 }
 
-// The line on a session's card. The change is the difference of the two totals as the tiles round them, in the person's unit, so it can be checked by subtracting them.
-function _sessionVsLine(cmp, prevDate) {
+// The line on a session's card. Each lift has its own last time, so no single date. The change is the difference of the two totals each rounded in the person's unit, so it
+// never reads "+1" for two totals that show the same.
+function _sessionVsLine(cmp) {
   const inUnit = kg => Math.round(Number(weightToPref(kg)))
   const change = inUnit(cmp.nowTotalKg) - inUnit(cmp.thenTotalKg)
-  const kg = !cmp.hasKg ? '' : change === 0 ? `same total ${_xsUnit()}` : `${change > 0 ? '+' : '−'}${Math.abs(change).toLocaleString()} ${_xsUnit()}`
-  const ups = cmp.bothCount ? `${cmp.upCount} of ${cmp.bothCount} exercise${cmp.bothCount === 1 ? '' : 's'} up` : ''
-  const parts = [kg, ups].filter(Boolean).join(' · ')
-  return `vs ${_dashFormatDate(prevDate)}${parts ? ': ' + parts : ''}`
+  const kg = !cmp.hasKg ? '' : `${change === 0 ? 'same' : `${change > 0 ? '+' : '−'}${Math.abs(change).toLocaleString()}`} ${_xsUnit()} on the lifts you've done before`
+  const ups = cmp.bothCount ? `${cmp.upCount} of ${cmp.bothCount} lift${cmp.bothCount === 1 ? '' : 's'} up` : ''
+  const parts = [ups, kg].filter(Boolean).join(' · ')
+  return `vs last time${parts ? ': ' + parts : ''}`
 }
 
 // The bars: `weeks` calendar weeks, oldest first, ending with this one, or `back` weeks before it (the bars' Previous / Next week, 2026-11-08). Working sets only
@@ -1958,7 +1964,7 @@ function _stepSessionVolume(step) {
 
 const _SESSION_VERDICTS = {
   improved: ['Improved', 'xs-up'], down: ['Down', 'xs-dn'], mixed: ['Mixed', 'xs-eq'], same: ['Same as last time', 'xs-eq'], changed: ['Changed', 'xs-eq'], 'more-sets': ['More sets', 'xs-up'],
-  'fewer-sets': ['Fewer sets', 'xs-dn'], new: ['New this time', 'xs-eq'], 'not-done': ['Not done this time', 'xs-eq'],
+  'fewer-sets': ['Fewer sets', 'xs-dn'], new: ['First time', 'xs-eq'],
 }
 // A set only one side has: there is nothing to subtract, so the column names it.
 const _SESSION_MARKS = { missing: ['not done', 'xs-dn'], extra: ['extra', 'xs-up'] }
@@ -1966,10 +1972,12 @@ const _SESSION_CHANGE_CLASS = { up: 'xs-up', down: 'xs-dn', even: 'xs-eq' }
 const _sessionTotal = v => Math.round(Number(weightToPref(v))).toLocaleString() + ' ' + _xsUnit()
 // One exercise's block, shared by the comparison and the first-time list so the two read as one design (Jake, 2026-11-08: "Why is the UI different on these 2?").
 // No total when there is nothing to weigh (bodyweight, holds, cardio), never "Total 0 kg → 0 kg".
-function _sessionExHtml(i, e, verdictHtml, sets, totals) {
+// `when`: the date of this lift's last time, under its name (each lift has its own, 2026-12-05).
+function _sessionExHtml(i, e, verdictHtml, sets, totals, when = '') {
   const open = e.ei != null ? ` onclick="_expandPerfSessionExercise(${i},${e.ei})"` : ''
   return `<div class="sc-ex" data-sc-ex="${escapeHtml(e.name)}"${open}>
       <div class="sc-head"><span>${escapeHtml(e.name)}</span>${verdictHtml}</div>
+      ${when ? `<div class="xs-sub" data-sc-when>Last time ${escapeHtml(_dashFormatDate(when))}</div>` : ''}
       ${sets}${totals}
       ${e.ei != null ? `<div id="perf-sess-${i}-ex-${e.ei}-chart" style="display:none;position:relative;height:80px;margin-top:8px"></div>` : ''}
     </div>`
@@ -1977,7 +1985,7 @@ function _sessionExHtml(i, e, verdictHtml, sets, totals) {
 
 // Set by set against last time. Every set's text is the diary's own (_setDetailsLine); the Change column says what moved (_setChange), and the heading adds how many sets
 // were added or dropped.
-function _sessionCompareHtml(i, cmp, prevDate) {
+function _sessionCompareHtml(i, cmp) {
   const rows = cmp.exercises.map(e => {
     const verdict = e.verdict ? _SESSION_VERDICTS[e.verdict] : null
     const d = e.setDelta || 0, count = d ? `${d > 0 ? '+' : '−'}${Math.abs(d)} set${Math.abs(d) === 1 ? '' : 's'}` : ''
@@ -1989,9 +1997,9 @@ function _sessionCompareHtml(i, cmp, prevDate) {
       return `<div class="sc-set" data-sc-set><span>${escapeHtml(x.then ? _setDetailsLine([x.then]) : '–')}</span><span>${escapeHtml(x.now ? _setDetailsLine([x.now]) : '–')}</span><span class="sc-mark" data-sc-mark="${x.mark || ''}">${change}</span></div>`
     }).join('')
     const totals = !e.isCardio && e.thenKg != null && e.nowKg != null && (e.thenKg || e.nowKg) ? `<div class="xs-sub" data-sc-total>Total ${escapeHtml(_sessionTotal(e.thenKg))} → ${escapeHtml(_sessionTotal(e.nowKg))}</div>` : ''
-    return _sessionExHtml(i, e, verdictHtml, sets, totals)
+    return _sessionExHtml(i, e, verdictHtml, sets, totals, e.thenDate)
   }).join('')
-  return `<div class="sc-set sc-cols"><span>${escapeHtml(_dashFormatDate(prevDate))}</span><span>This time</span><span>Change</span></div>${rows}`
+  return `<div class="sc-set sc-cols"><span>Last time</span><span>This time</span><span>Change</span></div>${rows}`
 }
 
 // A session with no last time: the same blocks, one column. "First time" is per exercise, the first time it was ever logged in any workout (`history`, oldest first,
@@ -2003,7 +2011,7 @@ function _sessionSoloHtml(i, s, history, whole) {
     // Cardio's set text shows time only, so its total carries the distance too.
     const totals = g.m.isCardio ? (g.workout_log_sets.length ? `<div class="xs-sub" data-sc-total>Total ${escapeHtml(g.m.main.fmt)}${g.m.sec ? ' · ' + escapeHtml(g.m.sec.fmt) : ''}</div>` : '')
       : g.m.volume ? `<div class="xs-sub" data-sc-total>Total ${escapeHtml(_sessionTotal(g.m.volume))}</div>` : ''
-    const first = whole && g.workout_log_sets.length && (history[g.exercise_name] || []).findIndex(h => h.id === s.id) === 0
+    const first = whole && g.workout_log_sets.length && (history[g.key] || []).findIndex(h => h.id === s.id) === 0
     return _sessionExHtml(i, e, first ? '<span class="xs-eq" data-sc-verdict="first">First time</span>' : '', sets, totals)
   }).join('')
   return `<div class="sc-solo"><div class="sc-set sc-cols"><span>This time</span></div>${rows}</div>`
@@ -2017,10 +2025,9 @@ async function renderProgressPerSession(clientId, el) {
   // Any chart expanded on the previous render is about to be detached — destroy it first so it doesn't leak.
   _destroyManagedCharts()
   // The whole history, paged (_fetchAllRows, app-core.js), though only ten cards show: "last time" can be months back, and eight weeks of bars can outrun ten sessions.
-  // workout_templates(family_id) is what ties a plan's weekly copies of one workout together; a template the reader cannot see, or a deleted one, comes back null, which falls back to the name.
   // unbounded-ok: both uses below bound it, _fetchAllRows by paging and the fallback with .limit()
   const read = () => db.from('workout_logs')
-    .select('id, name, date, created_at, workout_templates(family_id), workout_log_exercises(exercise_name, exercise_type, metric_type, workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, height_cm, side, avg_hr, avg_watts, phase, effort_type, effort_value))', { count: 'exact' })
+    .select('id, name, date, created_at, workout_log_exercises(exercise_name, exercise_type, metric_type, workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, height_cm, side, avg_hr, avg_watts, phase, effort_type, effort_value))', { count: 'exact' })
     .eq('client_id', clientId).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
   const paged = await _fetchAllRows(read)
   let all = paged.data
@@ -2036,14 +2043,14 @@ async function renderProgressPerSession(clientId, el) {
   if (!all) { el.innerHTML = _couldntLoadHtml('the sessions'); return }
   if (!all.length) { el.innerHTML = '<div class="empty-state"><p>No sessions logged yet. Recent workouts will show here.</p></div>'; return }
 
-  // Chronological per-exercise history so any occurrence can find its own immediately-prior one.
-  const history = {}
+  // Chronological per-lift history (keyed as the comparison matches, _sessionLiftKey) so any occurrence can find its own immediately-prior one.
+  const history = Object.create(null)   // no prototype: a lift called "constructor" is just a lift
   ;[...all].reverse().forEach(s => {
     ;(s.workout_log_exercises || []).forEach(ex => {
       if (!ex.exercise_name) return
       // A session with no working sets of this exercise is not a time it was done (_sessionSoloHtml's "First time").
       if (!_countableSets(ex.workout_log_sets).length) return
-      ;(history[ex.exercise_name] ||= []).push({ id: s.id, date: s.date, m: _diaryExMetrics(ex) })
+      ;(history[_sessionLiftKey(ex.exercise_name)] ||= []).push({ id: s.id, date: s.date, m: _diaryExMetrics(ex) })
     })
   })
   _sessionVolumeBack = 0
@@ -2051,7 +2058,7 @@ async function renderProgressPerSession(clientId, el) {
   // `all` only from the whole history: the bars' steps must never page through a partial one. `list` is what the cards page through (the latest few on a failed read).
   // The leading ; matters: without it this line is read as a call on the line above (`... : null(window)...`), so the data was only ever
   // set when the history read FAILED and the cards never drew (release gate, 2026-11-19).
-  ;/** @type {any} */ (window)._perfSessionData = { history, weeks, whole, all: whole ? all : null, list: all, sessions: [], lastTime: [] }
+  ;/** @type {any} */ (window)._perfSessionData = { history, weeks, whole, all: whole ? all : null, list: all, sessions: [], lastTime: [], groups: new Map() }
   _perfSessionsShown = _PERF_SESSIONS_SHOWN
 
   const top = whole
@@ -2077,9 +2084,10 @@ function _drawPerfSessionCards() {
   const older = list.slice(k).some(_sessionHasSets)
   const order = [...real, ...empty]
   data.sessions = order.map(j => list[j])
+  // Each lift against its own last time (_sessionCompare), from the whole history only: a partial one could call a lift new that is not.
   data.lastTime = order.map(j => {
-    const prev = data.whole && _sessionHasSets(list[j]) ? _previousSessionOf(list, j) : null
-    return prev ? { prev, cmp: _sessionCompare(list[j], prev) } : null
+    const cmp = data.whole && _sessionHasSets(list[j]) ? _sessionCompare(list[j], list.slice(j + 1), data.groups) : null
+    return cmp && cmp.matched ? { cmp } : null
   })
   const card = i => _perfSessionCardHtml(data.sessions[i], i, data.lastTime[i], data.whole)
   const n = empty.length
@@ -2105,9 +2113,8 @@ function _perfSessionCardHtml(s, i, vs, whole) {
     // ended early) -- the 4 tiles above would then read "0 · 0 · 0kg · N", which reads as broken data
     // rather than an accurate empty state. Show a plain note instead of the tile row in that case.
     const noSetsLogged = totals.sets === 0
-    const named = s.workout_templates?.family_id || _sessionName(s)
     // "First time" is a claim about the whole history, so it needs the whole history.
-    const vsLine = noSetsLogged ? '' : vs ? _sessionVsLine(vs.cmp, vs.prev.date) : whole && named ? 'First time doing this workout' : ''
+    const vsLine = noSetsLogged ? '' : vs ? _sessionVsLine(vs.cmp) : whole ? 'First time for every lift in it' : ''
     return `
     <div data-sess-card${noSetsLogged ? ' data-sess-empty-card' : ''} style="border:1px solid var(--border);border-radius:var(--radius-md, 12px);margin-bottom:10px;overflow:hidden">
       <button onclick="_togglePerfSession(${i})" style="width:100%;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
@@ -2146,7 +2153,7 @@ function _renderPerfSessionDetail(i) {
   if (!s || !panel) return
   // With a last time, the comparison IS this panel; without one, the same layout in one column (Jake, 2026-11-08).
   const vs = lastTime?.[i]
-  panel.innerHTML = vs ? _sessionCompareHtml(i, vs.cmp, vs.prev.date) : _sessionSoloHtml(i, s, history || {}, !!whole)
+  panel.innerHTML = vs ? _sessionCompareHtml(i, vs.cmp) : _sessionSoloHtml(i, s, history || {}, !!whole)
 }
 
 function _expandPerfSessionExercise(i, ei) {
@@ -2159,7 +2166,7 @@ function _expandPerfSessionExercise(i, ei) {
   container.dataset.rendered = '1'
   const { sessions, history } = window._perfSessionData || {}
   const ex = sessions?.[i]?.workout_log_exercises?.[ei]
-  const hist = ex ? (history[ex.exercise_name] || []) : []
+  const hist = ex ? (history[_sessionLiftKey(ex.exercise_name)] || []) : []
   if (hist.length < 2) { container.innerHTML = '<p style="font-size:11px;color:var(--text-muted);margin:0">Not enough history yet for a graph.</p>'; return }
   container.innerHTML = '<canvas></canvas>'
   const canvas = container.querySelector('canvas')
