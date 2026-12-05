@@ -416,10 +416,14 @@ test.describe('runner: backoff sets resolve against the live e1RM (Task 5, 2026-
       storedOneRM: 140,
       sets: [
         { repsMin: 3, effortType: 'rpe', effortMin: 8, isTopSet: true },
+        { repsMin: 8, intensityMin: 70, intensityBasis: 'topSet' },
+        { repsMin: 8, intensityMin: 70, intensityBasis: 'topSet' },
         { repsMin: 8, intensityMin: 70, intensityBasis: 'topSet' }
       ]
     })
     await expect(page.locator('#set-1-basis-note')).toContainText('Log the top set first')
+    // Said once, under the first back-off, not under every one (2026-12-05 audit A11).
+    await expect(page.locator('#set-2-basis-note, #set-3-basis-note'), 'the same note repeats under every back-off').toHaveCount(0)
     expect(await page.getAttribute('#set-1-weight', 'placeholder')).not.toContain('97.5')  // 70% of 140
   })
 

@@ -63,7 +63,8 @@ test.describe('runner — destructive edits on a strength table', () => {
     await expect(page.locator('#ex-e1rm-chip')).toContainText('115.9')
     await expect(page.locator('#set-1-weight'), 'the backoff resolves from the top set: 70% of 115.9').toHaveAttribute('placeholder', '80')
 
-    await page.locator('button[aria-label="Delete set 1"]').click()
+    await page.locator('#set-0-num').click()          // the set's number opens its sheet (the red × went 2026-12-05, audit A11)
+    await page.locator('#wr-delset-btn').click()
 
     await expect(page.locator('#ex-e1rm-chip'), 'the estimate came from the deleted set — it must go with it').toBeHidden()
     await expect(page.locator('#set-0-basis-note'), 'the old backoff is row 0 now; telling the lifter to "log the top set" would send them after a set that does not exist')

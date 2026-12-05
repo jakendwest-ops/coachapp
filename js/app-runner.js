@@ -1261,6 +1261,33 @@ function addTableRow() {
   renderRunner()
 }
 
+// The sheet a set's number opens (2026-12-05 audit A11, replacing the red × beside every ✓). Same shape as the runner's ⋯ menu.
+function openSetRowMenu(rowIdx) {
+  closeSetRowMenu()
+  const overlay = document.createElement('div')
+  overlay.id = 'set-row-menu'
+  overlay.className = 'modal-overlay'
+  overlay.style.zIndex = '1000'
+  overlay.dataset.row = String(rowIdx)
+  overlay.onclick = e => { if (e.target === overlay) closeSetRowMenu() }
+  const b = 'display:flex;align-items:center;width:100%;min-height:52px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-xl, 16px);font-weight:700;cursor:pointer;text-align:left'
+  overlay.innerHTML = `
+    <div class="modal" role="dialog" aria-label="Set ${rowIdx + 1}">
+      <div class="modal-header"><h2 class="modal-title">Set ${rowIdx + 1}</h2><button class="modal-close" onclick="closeSetRowMenu()" aria-label="Close">✕</button></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button id="wr-delset-btn" type="button" onclick="deleteSetFromMenu()" style="${b};color:var(--danger-text, #f87171)">Delete set ${rowIdx + 1}</button>
+        <button type="button" onclick="closeSetRowMenu()" style="${b};color:var(--text)">Cancel</button>
+      </div>
+    </div>`
+  mountModal(overlay)
+}
+function closeSetRowMenu() { document.getElementById('set-row-menu')?.remove() }
+function deleteSetFromMenu() {
+  const row = Number(document.getElementById('set-row-menu')?.dataset.row)
+  closeSetRowMenu()
+  if (_runner && Number.isInteger(row)) deleteTableRow(row)
+}
+
 function deleteTableRow(rowIdx) {
   const ex = _runner.exercises[_runner.exIdx]
   if (!ex.tableRows || ex.tableRows.length <= 1) return // always leave at least one row
@@ -1519,8 +1546,14 @@ function renderStrengthTable(ex) {
   // for screen readers, so the shrunk visual label costs nothing there.
   // margin-left stays >=8px — a separate Jake request from 2026-07-05 (deliberate spacing so the delete
   // is not mis-tapped) with its own regression test. Smaller AND spaced; the two are not in conflict.
-  const inDel = (i) => ex.tableRows.length > 1 ? `<button onclick="deleteTableRow(${i})" aria-label="Delete set ${i+1}" style="width:32px;height:32px;flex-shrink:0;margin-left:8px;border:none;border-radius:6px;cursor:pointer;background:var(--danger-light);color:var(--danger-text);font-size:var(--legacy-text-15, 15px);font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center">&times;</button>` : ''
-  const inSetNum = (i, isCurrent) => `<span style="width:22px;flex-shrink:0;font-size:13px;font-weight:700;color:${isCurrent?'var(--accent)':'var(--text-muted)'};text-align:center">${i+1}</span>`
+  // No red × beside every ✓ any more (2026-12-05 audit A11: one mis-tap deleted a set). The set's number opens a sheet that deletes it; with
+  // one row left there is nothing to delete, so it stays a plain number.
+  const setColW = ex.tableRows.length > 1 ? '30px' : '22px'   // the header's Set column uses the same width, so the labels stay over their columns
+  // A back-off's note ("Log the top set first") is said once, under the first row it applies to, not under every back-off (2026-12-05 audit A11).
+  const notesShown = new Set()
+  const inSetNum = (i, isCurrent) => ex.tableRows.length > 1
+    ? `<button type="button" id="set-${i}-num" onclick="openSetRowMenu(${i})" aria-label="Set ${i+1} options" aria-haspopup="dialog" style="width:${setColW};height:40px;flex-shrink:0;padding:0;border:none;background:none;font-family:inherit;font-size:13px;font-weight:700;color:${isCurrent?'var(--accent)':'var(--text-muted)'};text-align:center;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${i+1}</button>`
+    : `<span style="width:22px;flex-shrink:0;font-size:13px;font-weight:700;color:${isCurrent?'var(--accent)':'var(--text-muted)'};text-align:center">${i+1}</span>`
 
   // Hoisted above the row map (was computed only for the header, further down) so each row can also
   // consult it: whether THIS EXERCISE shows an effort column at all, vs. whether THIS ROW prescribes
@@ -1586,7 +1619,7 @@ function renderStrengthTable(ex) {
       return `${cardOpen}<div style="display:flex;align-items:flex-start;gap:6px">
         ${inSetNum(i, isCurrent)}
         <div style="flex:1;min-width:0">${side('L','leftWeight','leftReps')}${side('R','rightWeight','rightReps')}</div>
-        ${inDone(i, row, isCurrent)}${inDel(i)}
+        ${inDone(i, row, isCurrent)}
       </div></div>`
     }
 
@@ -1595,7 +1628,7 @@ function renderStrengthTable(ex) {
         ${inSetNum(i, isCurrent)}
         ${inCell(i, row, 'duration', { mode:'numeric', ph:'0:00', fmt:true })}
         ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--legacy-text-15, 15px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, 'weight', { mode:'decimal', step:'0.5', ph: plannedPh || window._unitPrefs.weight, unit:'weight' })}
-        ${inDone(i, row, isCurrent)}${inDel(i)}
+        ${inDone(i, row, isCurrent)}
       </div></div>`
     }
 
@@ -1618,7 +1651,7 @@ function renderStrengthTable(ex) {
         ${inSetNum(i, isCurrent)}
         ${inCell(i, row, f, { mode:'decimal', step:'0.01', ph, unit: mt === 'jump_height' ? 'jumpHeight' : null })}
         ${inCell(i, row, 'reps', { mode:'numeric', ph: jPh })}
-        ${inDone(i, row, isCurrent)}${inDel(i)}
+        ${inDone(i, row, isCurrent)}
       </div></div>`
     }
 
@@ -1695,7 +1728,7 @@ function renderStrengthTable(ex) {
     // 'lastBest' says nothing until last session's read has SETTLED (lastSessionDone): while it is in flight the entry is null exactly as
     // it is for "no history", and the note would flash a false "can't" on every first paint (multi-agent review, 2026-11-15).
     const lastBestPending = rowTgt0?.intensityBasis === 'lastBest' && !_runner?.lastSessionDone?.[ex.name]
-    const basisNote = (usesLiveBase && !basisRM && rowTgt0?.intensityMin && !lastBestPending)
+    const basisNote = (usesLiveBase && !basisRM && rowTgt0?.intensityMin && !lastBestPending && !notesShown.has(basisNoteText) && notesShown.add(basisNoteText))
       ? `<div id="set-${i}-basis-note" style="font-size:var(--text-sm, 11px);color:var(--text-muted);padding:2px 0 0 28px">${basisNoteText}</div>`
       : ''
     return `${cardOpen}<div style="display:flex;align-items:center;gap:6px">
@@ -1705,7 +1738,7 @@ function renderStrengthTable(ex) {
           : inCell(i, row, 'weight', { mode:'decimal', step:'0.5', ph:wPlaceholder, unit:'weight' })}
         ${inCell(i, row, 'reps', { mode:'numeric', ph:rPlaceholder })}
         ${wantsEffort ? inCell(i, row, 'effort', { mode:'decimal', step:'0.5', ph: ePlaceholder, min: 0, max: 10 }) : wantsPlaceholder ? '<span style="flex:1" aria-hidden="true"></span>' : ''}
-        ${inDone(i, row, isCurrent)}${inDel(i)}
+        ${inDone(i, row, isCurrent)}
       </div>${basisNote}</div>`
   }).join('')
 
@@ -1721,12 +1754,9 @@ function renderStrengthTable(ex) {
   let header
   const weightLabel = window._unitPrefs.weight === 'lb' ? 'Lb' : 'Kg'
   const jumpHeightLabel = window._unitPrefs.jumpHeight === 'in' ? 'Height (in)' : 'Height (cm)'
-  // The row's trailing ✓ (44px) always renders, but the × delete button (32px + 8px margin-left,
-  // see inDel above) only renders when there's more than one set — and the header never reserved a
-  // matching spot for it. With one delete button in play, every row had one more flex item than the
-  // header, so the two flex:1 cells sat narrower than the labels above them (2026-09-11 walkthrough:
-  // "column headers are not centre aligned to the columns they represent").
-  const delSpacer = ex.tableRows.length > 1 ? `<span style="width:40px;flex-shrink:0"></span>` : ''
+  // The header's cells match the row's exactly, or the flex:1 cells sit narrower than the labels above them (2026-09-11 walkthrough:
+  // "column headers are not centre aligned to the columns they represent"). The × column it once reserved went with the × (2026-12-05);
+  // the Set column is setColW, the width of the set number in the rows.
   // id="wr-table-header": a stable, narrow hook so a DOM-text scan (e.g.
   // runner-layout-2026-09-28.spec.js's "no stray prescription label" check) can exempt this ONE
   // legitimate column-header row by element, not by matching its text — the effort column below
@@ -1734,15 +1764,15 @@ function renderStrengthTable(ex) {
   // box that check exists to catch. Every metric-type branch gets the same id (mutually exclusive —
   // only one renders per call) so the exemption is not weight_reps-specific.
   if (mt === 'unilateral') {
-    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set','22px')}${th(`L / R · ${weightLabel.toLowerCase()} × reps`)}<span style="width:44px"></span>${delSpacer}</div>`
+    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set', setColW)}${th(`L / R · ${weightLabel.toLowerCase()} × reps`)}<span style="width:44px"></span></div>`
   } else if (mt === 'timed_hold') {
-    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set','22px')}${th('Time')}${th(ex.bodyweight ? 'BW' : weightLabel)}<span style="width:44px"></span>${delSpacer}</div>`
+    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set', setColW)}${th('Time')}${th(ex.bodyweight ? 'BW' : weightLabel)}<span style="width:44px"></span></div>`
   } else if (mt === 'jump_height') {
-    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set','22px')}${th(jumpHeightLabel)}${th('Jumps')}<span style="width:44px"></span>${delSpacer}</div>`
+    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set', setColW)}${th(jumpHeightLabel)}${th('Jumps')}<span style="width:44px"></span></div>`
   } else if (mt === 'jump_distance') {
-    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set','22px')}${th('Distance (m)')}${th('Jumps')}<span style="width:44px"></span>${delSpacer}</div>`
+    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set', setColW)}${th('Distance (m)')}${th('Jumps')}<span style="width:44px"></span></div>`
   } else {
-    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set','22px')}${th(weightLabel)}${th('Reps')}${effortRx ? th(effortRx.effortType === 'rir' ? 'RIR' : 'RPE') : ''}<span style="width:44px"></span>${delSpacer}</div>`
+    header = `<div id="wr-table-header" style="display:flex;gap:6px;padding:0 6px 6px">${th('Set', setColW)}${th(weightLabel)}${th('Reps')}${effortRx ? th(effortRx.effortType === 'rir' ? 'RIR' : 'RPE') : ''}<span style="width:44px"></span></div>`
   }
   // Fill from last time (2026-11-14, see _fillValues): only while some empty box has a grey number to take. The muted
   // list beside the label is the weights it would fill, so the tap is not a leap of faith.
@@ -3119,10 +3149,12 @@ function _restIsPaused() { return !!(_runner && _runner._restInterval && _runner
 
 function _restControlsHtml() {
   const paused = _restIsPaused()
-  const b = 'width:60px;flex-shrink:0;min-height:52px;padding:4px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);cursor:pointer;color:var(--text);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px'
-  const lbl = 'font-size:var(--text-xs, 10px);font-weight:700'
-  return `<button type="button" id="wr-rest-pause" onclick="toggleRestPause()" style="${b}"><span style="font-size:var(--text-xl, 16px)">${paused ? '▶' : '⏸'}</span><span style="${lbl}">${paused ? 'Resume' : 'Pause'}</span></button>`
-    + `<button type="button" id="wr-rest-reset" onclick="resetRestTimer()" style="${b}"><span style="font-size:var(--text-xl, 16px)">↺</span><span style="${lbl}">Reset</span></button>`
+  // The words say REST (2026-12-05 audit A11: "Pause" and "Reset" read as the workout's, and the workout clock ran on while "paused"). They stay
+  // beside the bottom button, not under the strip as the prototype drew them: Jake's 2026-11-13 rule is that nothing moves when a rest starts.
+  const b = 'width:64px;flex-shrink:0;min-height:52px;padding:4px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);cursor:pointer;color:var(--text);font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px'
+  const lbl = 'font-size:var(--text-xs, 10px);font-weight:700;line-height:1.15;text-align:center'
+  return `<button type="button" id="wr-rest-pause" onclick="toggleRestPause()" style="${b}"><span style="font-size:var(--text-xl, 16px)">${paused ? '▶' : '⏸'}</span><span style="${lbl}">${paused ? 'Resume rest' : 'Pause rest'}</span></button>`
+    + `<button type="button" id="wr-rest-reset" onclick="resetRestTimer()" style="${b}"><span style="font-size:var(--text-xl, 16px)">↺</span><span style="${lbl}">Restart rest</span></button>`
 }
 
 // One handler per button (scripts/check-inline-handlers accepts only literal names in onclick).

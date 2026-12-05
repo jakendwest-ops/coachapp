@@ -745,15 +745,21 @@ test.describe('Workout runner (client)', () => {
       delete ex.tableRows
       renderRunner()
     })
-    const deleteBtn = page.locator('button[aria-label^="Delete set"]').first()
-    if (!(await deleteBtn.isVisible().catch(() => false))) return // not table mode for this template — skip
+    // The set's number opens its sheet; Delete is in there (the red × beside the ✓ went 2026-12-05, audit A11).
+    const setNum = page.locator('#set-0-num')
+    await expect(setNum).toBeVisible()
     const before = await page.evaluate(() => _runner.exercises[_runner.exIdx].tableRows.length)
-    await deleteBtn.click()
+    await setNum.click()
+    await expect(page.locator('#set-row-menu')).toContainText('Delete set 1')
+    await page.locator('#wr-delset-btn').click()
+    await expect(page.locator('#set-row-menu')).toHaveCount(0)
     const after = await page.evaluate(() => _runner.exercises[_runner.exIdx].tableRows.length)
     expect(after).toBe(before - 1)
   })
 
-  test('delete-set button has deliberate spacing from the complete-set button (regression, 2026-07-05)', async ({ page }) => {
+  // Was "the × has 8px from the ✓" (2026-07-05): a mis-tap still deleted a set, so the × went (2026-12-05, audit A11). Now: nothing beside the
+  // ✓ deletes, and Cancel on the number's sheet deletes nothing.
+  test('no delete button beside the ✓; the number\'s sheet can be cancelled', async ({ page }) => {
     await wk.start()
     await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
 
@@ -764,10 +770,11 @@ test.describe('Workout runner (client)', () => {
       delete ex.tableRows
       renderRunner()
     })
-    const deleteBtn = page.locator('button[aria-label^="Delete set"]').first()
-    if (!(await deleteBtn.isVisible().catch(() => false))) return // not table mode for this template — skip
-    const marginLeft = await deleteBtn.evaluate(el => parseInt(getComputedStyle(el).marginLeft))
-    expect(marginLeft).toBeGreaterThanOrEqual(8)
+    await expect(page.locator('#set-0-num')).toBeVisible()
+    await expect(page.locator('#workout-runner button[aria-label^="Delete set"]'), 'a delete button still sits in the rows').toHaveCount(0)
+    await page.locator('#set-1-num').click()
+    await page.locator('#set-row-menu button', { hasText: 'Cancel' }).click()
+    expect(await page.evaluate(() => _runner.exercises[_runner.exIdx].tableRows.length)).toBe(2)
   })
 
   test('swap exercise with a specified rest time overwrites the original rest, not hardcoded 90s (regression, 2026-07-05)', async ({ page }) => {

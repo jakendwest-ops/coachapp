@@ -55,8 +55,12 @@ test.describe('runner timer controls', () => {
 
   test('REST: Pause freezes the rest (no ticks, no finish) and it is still a rest; Resume carries on from the same second', async ({ page, ownWorkout }) => {
     await resting(page, ownWorkout)
+    // The words say whose clock they stop (2026-12-05 audit A11: "Pause" and "Reset" read as the workout's).
+    await expect(page.locator('#wr-rest-pause')).toContainText('Pause rest')
+    await expect(page.locator('#wr-rest-reset')).toContainText('Restart rest')
     await page.clock.runFor(5000)
     await page.locator('#wr-rest-pause').click()
+    await expect(page.locator('#wr-rest-pause')).toContainText('Resume rest')
     const at = (await st(page)).rest
     await expect(page.locator('#rest-timer-overlay')).toContainText('Paused')
     await page.clock.fastForward(200000)                                  // far past the rest's end
