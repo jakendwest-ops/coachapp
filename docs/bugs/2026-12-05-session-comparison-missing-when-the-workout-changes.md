@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-session-comparison-missing-when-the-workout-changes
-status: open
+status: closed
 priority: medium
 reported: 2026-12-01
-status_detail: "Built 2026-12-05 (option A, Jake approved), not released. Open until Jake confirms it on his own history."
+status_detail: "closed 2026-12-05 under rule (a): Jake confirmed the per-lift grid on his own history (local build, c9fb979). NOT LIVE until the next release."
 ---
 
 # The session-to-session comparison is missing when the workout changes
