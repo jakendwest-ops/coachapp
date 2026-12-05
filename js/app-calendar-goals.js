@@ -956,6 +956,7 @@ function _toggleFinishedGoals(btn) {
 }
 
 // One goal in the list: its name, where it stands (the number, or the steps), the bar, the next step, and when it was last updated and is due.
+// The bar runs from the goal's START, so a goal still at its start draws empty beside "200 of 220": "· from 200" says why (2026-12-05 audit A3).
 function goalCard(g, clientId) {
   const n = _goalNums(g), steps = _goalSteps(g), done = steps.filter(m => _goalStepDone(g, m)).length, next = _goalFinished(g) ? null : _goalNextStep(g)
   const unit = g.metric_unit ? ' ' + escapeHtml(g.metric_unit) : ''
@@ -973,7 +974,7 @@ function goalCard(g, clientId) {
     <div class="card gl-card" role="button" tabindex="0" onclick="openGoal('${gid}','${cid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openGoal('${gid}','${cid}')}">
       <div class="gl-card-head"><span class="gl-name">${escapeHtml(g.title)}</span>${pill ? `<span class="pw-pill">${pill}</span>` : ''}</div>
       <div class="gl-nums">
-        ${n ? `<span><b>${_glFmt(n.cur)}</b> <span class="gl-muted">of ${_glFmt(n.target)}${unit}</span></span><span class="gl-muted">${_goalFinished(g) ? '' : `${_glFmt(_goalToGo(n))}${unit} to go`}</span>`
+        ${n ? `<span><b>${_glFmt(n.cur)}</b> <span class="gl-muted">of ${_glFmt(n.target)}${unit}</span></span><span class="gl-muted" data-goal-togo>${_goalFinished(g) ? '' : `${_glFmt(_goalToGo(n))}${unit} to go${_glNum(g.start_value) != null ? ` · from ${_glFmt(n.start)}` : ''}`}</span>`
             : steps.length ? `<span><b>${done}</b> <span class="gl-muted">of ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}</span></span>` : '<span class="gl-muted">No steps yet</span>'}
       </div>
       ${n || steps.length ? `<div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>` : ''}
