@@ -640,6 +640,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
     // shared across multiple slots. Wait for the button itself to detach (re-rendered away once the
     // draft is no longer dirty) rather than a fixed sleep, so this doesn't race the save.
     await page.waitForSelector('#save-template-draft-btn', { timeout: 8000 })
+    const histBefore = await page.evaluate(() => history.length)
     await page.click('#save-template-draft-btn')
     await page.waitForSelector('#save-template-draft-btn', { state: 'detached', timeout: 8000 })
 
@@ -651,6 +652,10 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
 
     expect(rows.tueTemplateId).toBe(setup.templateId) // Tuesday untouched — still the shared original
     expect(rows.monTemplateId).not.toBe(setup.templateId) // Monday forked to its own copy
+    // Review 2026-12-05: the copy takes the editor's own history entry, so the phone's Back goes to the plan, never to the shared original
+    // (whose next save would land on Tuesday's workout).
+    const hist = await page.evaluate(() => ({ sub: history.state?.sub, parentSub: history.state?.parentSub, len: history.length }))
+    expect([hist.sub, hist.parentSub, hist.len]).toEqual(['workout:' + rows.monTemplateId, 'plan:' + setup.programId, histBefore])
 
     // Cleanup
     await page.evaluate(async ({ programId, templateId, monTemplateId }) => {

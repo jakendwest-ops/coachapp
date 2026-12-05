@@ -92,7 +92,7 @@ async function renderClientPrograms(clientId, el) {
 
   if (error) {
     el.innerHTML = `<div class="card"><div class="card-body" style="padding:20px">
-      <p style="color:var(--danger-text);font-size:var(--text-base, 13px)">${error.message}</p>
+      <p style="color:var(--danger-text);font-size:var(--text-base, 13px)">${escapeHtml(error.message || "")}</p>
     </div></div>`
     return
   }
@@ -1125,7 +1125,7 @@ async function renderPrograms(el) {
     .eq('is_personal', personalView)
     .order('created_at', { ascending: false })
 
-  if (error) { log.error('renderPrograms', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('renderPrograms', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
 
   log.ok('renderPrograms', 'loaded', { count: programs?.length })
   const planStarts = await planStartsRead      // program_id -> start date, only for the Personal view; {} otherwise, so no chip is ever wrong
@@ -1356,7 +1356,7 @@ async function openProgram(programId) {
 
   // Back (or a nav tab) pressed while the plan loaded: whatever it drew owns the page now.
   if (!_subViewIsCurrent('plan:' + programId)) { log.warn('openProgram', 'stale paint refused — the app moved on while this was loading', { programId }); return }
-  if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
 
   const phases = (program.program_phases || []).sort((a, b) => a.order_index - b.order_index)
   const totalWeeks = phases.reduce((sum, p) => sum + p.duration_weeks, 0)

@@ -1943,14 +1943,15 @@ function navigate(page, _historyOp = 'push') {
   // (backFn/openClientProgramsTab/navigate) and leaves the draft clean before ever reaching here.
   if (_templateDraftIsDirty()) {
     _confirmLeaveTemplateDraft().then(async (choice) => {
-      if (choice === 'keep') return
+      // A one-shot "open on History" (openTrainHistory) must not outlive a navigation that did not happen (review 2026-12-05).
+      if (choice === 'keep') { /** @type {any} */ (window)._trainTab = null; return }
       if (choice === 'discard') {
         const d = window._templateDraft
         window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
       }
       if (choice === 'save') {
         const result = await saveTemplateDraft()
-        if (result !== 'ok') return
+        if (result !== 'ok') { /** @type {any} */ (window)._trainTab = null; return }
         await _waitForPropagationModalsToClear()
       }
       navigate(page, _historyOp)
@@ -1983,13 +1984,29 @@ _registerSubView('plan', id => openProgram(id))
 _registerSubView('workout', (id, ctx) => openTemplate(id, ctx || {}))
 // Call FIRST in the opener, before any await. Returns true when the caller must stop: history is stepping back to this very view and
 // popstate will open it.
+// Which view an entry was made in: a master account's PT and Personal views, and "View as" a client, each get their own. Back across a view
+// switch must not reopen the other view's plan or workout with its context (a client's name in Personal view; review 2026-12-05).
+function _subViewWho() { const w = /** @type {any} */ (window); return _navView() + (w._sudoClientId ? ':' + w._sudoClientId : '') }
+// The workout editor's Save repaints, and may have given this slot its own copy (_resolveEditableTemplateId). That repaint REPLACES the
+// entry it saved from instead of stacking a new one, or Back reopened the shared original and the next save wrote into another slot (review
+// 2026-12-05). If the user has left the editor while the save ran, the entry is not theirs any more: nothing changes and nothing paints.
+/** @type {string|null} */ let _subViewSwapFrom = null
+/** @param {string|null} fromKey */
+function _subViewSwapNext(fromKey) { _subViewSwapFrom = fromKey }
 function _subViewEnter(key, ctx) {
   if (ctx) _subViewCtx.set(key, ctx)
+  const swap = _subViewSwapFrom; _subViewSwapFrom = null
+  if (swap) {
+    const cur = history.state || {}
+    if (cur.sub !== swap) return true
+    if (swap !== key) { const state = { ...cur, sub: key }; history.replaceState(state, '', '#' + cur.page + '/' + key.replace(':', '-')); _subViewCurrent = state }
+    return false
+  }
   if (_subViewRestoring) { _subViewRestoring = false; _subViewCurrent = history.state; return false }
   const st = history.state || {}
   if (st.sub === key) return false
   if (st.sub && st.parentSub === key) { history.back(); return true }
-  const state = { page: currentPage, sub: key, parentSub: st.sub || null }
+  const state = { page: currentPage, sub: key, parentSub: st.sub || null, view: _subViewWho() }
   history.pushState(state, '', '#' + currentPage + '/' + key.replace(':', '-'))
   _subViewCurrent = state
   return false
@@ -2159,7 +2176,11 @@ window.addEventListener('popstate', e => {
     history.pushState(e.state, '', window.location.href)
     return
   }
-  if (e.state?.sub) { _reopenSubView(e.state); return }
+  if (e.state?.sub) {
+    // Made in another view (or another "View as"): draw that entry's page for the view you are in now, never its plan or workout.
+    if (e.state.view !== _subViewWho()) { navigate(_validPages().includes(e.state.page) ? e.state.page : _defaultPage(), 'none'); return }
+    _reopenSubView(e.state); return
+  }
   if (e.state?.page) navigate(e.state.page, 'none')
 })
 

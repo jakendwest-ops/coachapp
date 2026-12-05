@@ -1269,6 +1269,7 @@ function openSetRowMenu(rowIdx) {
   overlay.className = 'modal-overlay'
   overlay.style.zIndex = '1000'
   overlay.dataset.row = String(rowIdx)
+  overlay.dataset.ex = String(_runner?.exIdx)      // the exercise it was opened on: a rest ending under the sheet can move the runner on (review 2026-12-05)
   overlay.onclick = e => { if (e.target === overlay) closeSetRowMenu() }
   const b = 'display:flex;align-items:center;width:100%;min-height:52px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-xl, 16px);font-weight:700;cursor:pointer;text-align:left'
   overlay.innerHTML = `
@@ -1283,9 +1284,12 @@ function openSetRowMenu(rowIdx) {
 }
 function closeSetRowMenu() { document.getElementById('set-row-menu')?.remove() }
 function deleteSetFromMenu() {
-  const row = Number(document.getElementById('set-row-menu')?.dataset.row)
+  const menu = document.getElementById('set-row-menu'), row = Number(menu?.dataset.row), exAt = Number(menu?.dataset.ex)
   closeSetRowMenu()
-  if (_runner && Number.isInteger(row)) deleteTableRow(row)
+  if (!_runner || !Number.isInteger(row)) return
+  // The runner moved to another exercise while the sheet was open: deleting row N there would take the wrong set.
+  if (exAt !== _runner.exIdx || row >= (_runner.exercises[_runner.exIdx]?.tableRows?.length ?? 0)) { showToast('That exercise is no longer on screen; nothing was deleted.', 'warn'); return }
+  deleteTableRow(row)
 }
 
 function deleteTableRow(rowIdx) {
@@ -4127,7 +4131,7 @@ function backToRunnerFromFinish() {
   // That was harmless while the finish screen was terminal; back in the runner it would become the exercise's real name (and its history lookup key).
   _runner.exercises.forEach(e => { if (e._nameFallback) { e.name = ''; delete e._nameFallback } })
   _runner._finishToken = null      // a PR lookup still in flight for the screen being left must not repaint it over the runner
-  _runner._savedWorkoutId = null      // sets may change from here: the next finish offers "Save as a workout" afresh
+  _runner._savedWorkoutId = null      // the next finish shows no "Save as a workout": the save set templateId, so the session already is one (A10)
   _runner._wakeLockOff = false
   _startRunnerTimerTick()
   _startRunnerDraftSafetyNet()
@@ -5408,6 +5412,8 @@ async function openWorkoutLog(logId, clientId) {
 function backToClientWorkouts(clientId) {
   if (document.getElementById('tab-content')) {
     renderClientWorkouts(clientId, document.getElementById('tab-content'))
+  } else if (clientId === /** @type {any} */ (window)._soloClientId) {
+    openTrainHistory()      // your own sessions live under Train › History now (2026-12-05 audit A17); the Workouts tab no longer lists them
   } else {
     navigate('workouts')
   }

@@ -1092,7 +1092,7 @@ async function renderWorkoutTemplates(el) {
     .is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo')
     .order('updated_at', { ascending: false }).limit(100)
 
-  if (error) { log.error('renderWorkoutTemplates', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('renderWorkoutTemplates', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
   log.ok('renderWorkoutTemplates', `loaded ${templates.length} templates`)
 
   if (!templates.length) {
@@ -1182,10 +1182,13 @@ async function renderExerciseLibrary(el) {
   // Paged for the same reason as the picker's read: a plain read showed only the first 200 exercises.
   // Owner and view read ONCE: a coach/solo switch mid-read must not file one view's rows under the other's key (multi-agent review, 2026-11-15).
   const owner = currentUser.id, personal = currentProfile?.role === 'solo', gen = _exerciseLibGen
+  // The search belongs to one account in one view: another view's library, or the next account on this tab, starts unfiltered (review 2026-12-05).
+  const exlWho = owner + '|' + _subViewWho()
+  if (_exlSearchWho !== exlWho) { _exlSearchTerm = ''; _exlSearchWho = exlWho }
   const { data: exercises, error } = await _fetchAllRows(() => db.from('exercises').select('*', { count: 'exact' })
     .eq('coach_id', owner).eq('is_personal', personal).order('name').order('id'))
 
-  if (error) { log.error('renderExerciseLibrary', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('renderExerciseLibrary', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
   _keepExerciseLib(owner, personal, exercises, gen)   // same rows the picker reads: refresh its copy
 
   const active = exercises.filter(e => !e.is_archived)
@@ -1245,6 +1248,7 @@ async function renderExerciseLibrary(el) {
 // filterTemplates: every row is already drawn, so no query per keystroke. A group left with no row hides its heading too. The term
 // survives the re-render after an edit, which is the page's round trip (find one, Edit, save, back to the list).
 let _exlSearchTerm = ''
+let _exlSearchWho = ''
 
 function filterExerciseLibrary(term) {
   _exlSearchTerm = term || ''
@@ -1701,7 +1705,7 @@ async function openTemplate(id, ctx = {}) {
     return
   }
 
-  if (error) { log.error('openTemplate', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('openTemplate', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
 
   const exercises = (t.workout_template_exercises || []).sort((a, b) => a.order_index - b.order_index)
   const _ctx = window._templateCtx
@@ -4234,6 +4238,8 @@ async function saveTemplateDraft() {
   // which role's propagation rules apply. Threaded through to _checkClientPlanPropagation below
   // (found by the 2026-09-16 scoped re-review).
   const savedAsRole = currentProfile?.role
+  // The editor's history entry is keyed on the id it was OPENED with; d.templateId becomes the copy's id below when the save forks.
+  const openedKey = 'workout:' + d.templateId
 
   // Resolve the real write target EXACTLY ONCE for this whole batch. Calling
   // _resolveEditableTemplateId per queued change would risk forking a SECOND clone of a still-shared
@@ -4404,7 +4410,9 @@ async function saveTemplateDraft() {
   d.metaBaseline = { ...d.meta }
 
   window._lastExerciseChanges = changes
+  _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
   await openTemplate(targetId, d.ctx)
+  _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
   if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole)
   // The button just vanished before. Not over a propagation question (a toast hid the last line of one on a phone) and not over a propagation error's own message.
   if (!document.querySelector('.modal-overlay') && !document.getElementById('app-toast')) showToast('Workout saved', 'success')
@@ -5474,7 +5482,7 @@ async function renderClientWorkouts(clientId, el) {
     db.from('clients').select('full_name').eq('id', clientId).single()
   ])
 
-  if (error) { log.error('renderClientWorkouts', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('renderClientWorkouts', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
 
   let programWorkoutsHtml = ''
   // The CURRENT plan's workouts only, picked by date (_currentAssignment). Until 2026-10-29 this listed the workouts of EVERY assignment under the

@@ -388,6 +388,16 @@ describe('_dashWeekDays — the week strip', () => {
     // 2026-12-05 (audit A1): was 4 of 4, which matched no other screen; the Sessions tile caps at what was planned.
     assert.deepEqual([c2.done, c2.planned, c2.extra], [3, 3, 1], '"4 of 3" would read as a mistake; "3 of 3 · 1 extra" does not')
   })
+  // Review 2026-12-05: a workout scheduled the Monday before a Wednesday start, and trained that Monday, read "0 of 3 done · 1 extra".
+  test('a workout planned before the plan began is not one of the plan\'s either (the strip and the tile agree)', () => {
+    const plan = { '2026-11-30': [{ id: 's1' }], '2026-12-03': [{ id: 'p1' }], '2026-12-04': [{ id: 'p2' }] }
+    const logs = [{ id: 'l1', name: 'Mon', date: '2026-11-30', workout_log_exercises: [{ id: 'e' }] }]
+    const week = get('_dashWeekDays')('2026-12-05', plan, logs)
+    const c = get('_dashWeekCounts')(week, '2026-12-02')
+    const tile = get('_dashPlanAdherence')(plan, logs.map(l => l.date), '2026-12-05', '2026-12-02', 10)
+    assert.equal(c.planned, 2, 'only the two sessions from the start on are planned')
+    assert.deepEqual([c.done, c.planned], [tile.weekDone, tile.weekPlanned], 'the strip and the Sessions tile count the same')
+  })
   // Jake's week on 2026-12-05: plan started Wed 2 Dec, one session logged Tue 1 Dec, Thu and Fri planned and missed.
   // The strip said "1 of 2 sessions done" over one green and two red days while the Sessions tile said "0 of 2 planned so far".
   test('a session before the plan began is extra, not one of the plan\'s (the strip and the tile agree)', () => {

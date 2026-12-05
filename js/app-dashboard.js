@@ -332,7 +332,9 @@ function _dashWeekCounts(days, planStart = null) {
   const from = planStart ? String(planStart).slice(0, 10) : null
   const all = days.reduce((n, d) => n + d.done.length, 0)
   const inPlan = days.reduce((n, d) => n + (!from || d.ds >= from ? d.done.length : 0), 0)
-  const planned = days.reduce((n, d) => n + d.planned.length, 0)
+  // Planned items before the plan's start are left out too, as the Sessions tile does (_dashPlanAdherence): a workout scheduled the Monday
+  // before a Wednesday start is not a session missed (review 2026-12-05).
+  const planned = days.reduce((n, d) => n + (!from || d.ds >= from ? d.planned.length : 0), 0)
   const done = Math.min(inPlan, planned)
   return { done, planned, extra: all - done }
 }
