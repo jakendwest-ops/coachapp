@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-today-session-counts-disagree
-status: open
+status: fixed-awaiting-jake
 priority: critical
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A1), which Jake asked to have logged. Not fixed."
+status_detail: "FIXED 2026-12-05 (not released). Cause, from live data (read-only): the plan started Wed 2 Dec and the week's one session was Tue 1 Dec. The Sessions tile counts sessions from the plan's start, capped at what was planned (0 of 2); the strip counted every session in the week (1 of 2). _dashWeekCounts (js/app-dashboard.js) now uses the tile's rule and names the rest: '0 of 2 sessions done · 1 extra'. tests-node/dashboard-model.test.mjs red on the old code, green on the new; it also checks the strip equals the tile's weekDone. Behaviour change: a week with more sessions than planned reads '3 of 3 · 1 extra', no longer '4 of 4'. The PT dashboard's own strip (clients' sessions) is a different count and is unchanged."
 closing_conditions: "Today's week strip and its Sessions tile give the same done and planned numbers for the same week, from one shared function, with a spec that goes red on the current code."
 ---
 

@@ -378,14 +378,28 @@ describe('_dashWeekDays — the week strip', () => {
     const l = [...logs, { id: 'l2', name: 'Lower', date: '2026-09-30', workout_log_exercises: [{ id: 'e' }] }]
     assert.equal(get('_dashWeekDays')('2026-09-30', prog, l)[2].kind, 'done')
   })
-  test('the counts: done is what was logged, planned never reads lower than done', () => {
+  test('the counts: done is what was logged, never more than planned; the rest is "extra"', () => {
     const c = get('_dashWeekCounts')(days)
     assert.equal(c.done, 1)
     assert.equal(c.planned, 3)
+    assert.equal(c.extra, 0)
     const extra = [...logs, { id: 'x1', name: 'A', date: '2026-10-01', workout_log_exercises: [{ id: 'e' }] }, { id: 'x2', name: 'B', date: '2026-10-03', workout_log_exercises: [{ id: 'e' }] }, { id: 'x3', name: 'C', date: '2026-10-03', workout_log_exercises: [{ id: 'e' }] }]
     const c2 = get('_dashWeekCounts')(get('_dashWeekDays')('2026-10-03', prog, extra))
-    assert.equal(c2.done, 4)
-    assert.equal(c2.planned, 4, '4 of 3 would read as a mistake')
+    // 2026-12-05 (audit A1): was 4 of 4, which matched no other screen; the Sessions tile caps at what was planned.
+    assert.deepEqual([c2.done, c2.planned, c2.extra], [3, 3, 1], '"4 of 3" would read as a mistake; "3 of 3 · 1 extra" does not')
+  })
+  // Jake's week on 2026-12-05: plan started Wed 2 Dec, one session logged Tue 1 Dec, Thu and Fri planned and missed.
+  // The strip said "1 of 2 sessions done" over one green and two red days while the Sessions tile said "0 of 2 planned so far".
+  test('a session before the plan began is extra, not one of the plan\'s (the strip and the tile agree)', () => {
+    const plan = { '2026-12-03': [{ id: 'p1' }], '2026-12-04': [{ id: 'p2' }] }
+    const before = [{ id: 'l1', name: 'Tue', date: '2026-12-01', workout_log_exercises: [{ id: 'e' }] }]
+    const week = get('_dashWeekDays')('2026-12-05', plan, before)
+    const c = get('_dashWeekCounts')(week, '2026-12-02')
+    assert.deepEqual([c.done, c.planned, c.extra], [0, 2, 1], 'was "1 of 2 done"')
+    const tile = get('_dashPlanAdherence')(plan, before.map(l => l.date), '2026-12-05', '2026-12-02', 10)
+    assert.equal(c.done, tile.weekDone, 'the strip and the Sessions tile count the same sessions')
+    const html = get('_dashWeekHtml')(week, c, null)
+    assert.match(html, /<b>0 of 2<\/b> sessions done · 1 extra/)
   })
   test('a Sunday belongs to the week that began on the Monday before it', () => {
     const d = get('_dashWeekDays')('2026-10-04', prog, logs)

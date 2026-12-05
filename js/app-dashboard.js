@@ -324,11 +324,17 @@ function _dashWeekTitle(off, days) {
   return `${short(days[0].ds)} – ${short(days[6].ds)}`
 }
 
-// "2 of 3 sessions done". planned never reads lower than done: "4 of 3" would look like a mistake, and extra sessions are fine.
-function _dashWeekCounts(days) {
-  const done = days.reduce((n, d) => n + d.done.length, 0)
+// "2 of 3 sessions done · 1 extra". done counts the way the Sessions tile does (_dashPlanAdherence): sessions on or after the plan's
+// start, at most what was planned. Anything else - a session before the plan began, or more than were planned - is `extra`, said
+// beside it. Until 2026-12-05 the strip counted every session in the week, so a Tuesday session before a Wednesday start read
+// "1 of 2 done" over two missed days while the tile said "0 of 2" (audit A1, docs/bugs/2026-12-05-today-session-counts-disagree.md).
+function _dashWeekCounts(days, planStart = null) {
+  const from = planStart ? String(planStart).slice(0, 10) : null
+  const all = days.reduce((n, d) => n + d.done.length, 0)
+  const inPlan = days.reduce((n, d) => n + (!from || d.ds >= from ? d.done.length : 0), 0)
   const planned = days.reduce((n, d) => n + d.planned.length, 0)
-  return { done, planned: Math.max(planned, done) }
+  const done = Math.min(inPlan, planned)
+  return { done, planned, extra: all - done }
 }
 
 // Whole program weeks since the program began, counted the way the CALENDAR places sessions: _programWorkoutsByDate anchors week 1 to the
@@ -634,8 +640,9 @@ function _dashWeekHtml(days, counts, sel, calendar = false, nav = null) {
   const shown = sel || days.find(d => d.today)?.ds
   const plural = n => (n === 1 ? 'session' : 'sessions')
   // A week still to come has nothing done yet, so it says what is planned rather than "0 of 5 done".
-  const sub = !counts.planned ? (off === 0 ? 'Nothing planned this week' : 'Nothing planned')
-    : off > 0 ? `<b>${counts.planned}</b> ${plural(counts.planned)} planned` : `<b>${counts.done} of ${counts.planned}</b> ${plural(counts.planned)} done`
+  const extra = counts.extra ? (counts.planned ? ` · ${counts.extra} extra` : ` · ${counts.extra} ${plural(counts.extra)} logged`) : ''
+  const sub = (!counts.planned ? (off === 0 ? 'Nothing planned this week' : 'Nothing planned')
+    : off > 0 ? `<b>${counts.planned}</b> ${plural(counts.planned)} planned` : `<b>${counts.done} of ${counts.planned}</b> ${plural(counts.planned)} done`) + extra
   const calBtn = calendar ? '<button type="button" class="dash-link tap-link" data-open-calendar onclick="navigate(\'calendar\')">Calendar</button>' : ''
   const title = _dashWeekTitle(off, days)
   const arrow = (step, label, glyphText, edge) => `<button type="button" class="dash-wk-arrow" data-week-step="${step}" aria-label="${label}"${edge ? ' disabled' : ''} onclick="_dashStepWeek(${step})">${glyphText}</button>`
@@ -1308,7 +1315,7 @@ async function _dashRenderOwn(el, role) {
   const d = await _dashLoadOwn(clientId, todayStr, { checkIn: isClient })
 
   const days = _dashWeekDays(todayStr, d.progByDate, d.logs)
-  const counts = _dashWeekCounts(days)
+  const counts = _dashWeekCounts(days, d.cp0?.start_date || null)
   const program = _dashProgramInfo(d.cp0, todayStr)
   // The sudo view (an owner looking at a client's page) has no way to read that client's own weekly target, so it shows the default rather than the owner's.
   const streak = _dashStreakModel(d.currentByDate, d.logs.map(l => l.date), todayStr, { planStart: d.cp0?.start_date || null, totalWeeks: program?.totalWeeks || 0, target: isSudo ? null : window._weeklyTarget })
@@ -1324,7 +1331,7 @@ async function _dashRenderOwn(el, role) {
     const ds = sel || todayStr
     return _dashHeroHtml(byDs[ds] || weekAt(_dashWeeksBetween(_dashMonday(todayStr), _dashMonday(ds))).find(x => x.ds === ds), ctx)
   }
-  const weekFor = sel => { const wd = weekAt(view.off); return _dashWeekHtml(wd, view.off ? _dashWeekCounts(wd) : counts, sel, !isClient, { off: view.off, ...range }) }
+  const weekFor = sel => { const wd = weekAt(view.off); return _dashWeekHtml(wd, view.off ? _dashWeekCounts(wd, d.cp0?.start_date || null) : counts, sel, !isClient, { off: view.off, ...range }) }
 
   const biz = window._branding?.businessName
   const eyebrow = isClient ? (biz ? 'Coached by ' + escapeHtml(biz) : 'Coached by your PT') : 'My training'

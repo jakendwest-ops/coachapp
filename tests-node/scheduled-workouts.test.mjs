@@ -61,9 +61,9 @@ describe('scheduled workouts', () => {
     assert.equal(kind('2026-11-14', '2026-11-14', p, []), 'plan')
     assert.equal(kind('2026-11-14', '2026-11-10', p, []), 'later')
     const week = get('_dashWeekDays')('2026-11-16', m, [])
-    assert.deepEqual(json(get('_dashWeekCounts')(week)), { done: 0, planned: 0 }, 'the 14th is last week, not this one')
+    assert.deepEqual(json(get('_dashWeekCounts')(week)), { done: 0, planned: 0, extra: 0 }, 'the 14th is last week, not this one')
     const last = get('_dashWeekDays')('2026-11-16', m, [], '2026-11-09')
-    assert.deepEqual(json(get('_dashWeekCounts')(last)), { done: 0, planned: 1 }, 'it counts in its own week\'s "x of y"')
+    assert.deepEqual(json(get('_dashWeekCounts')(last)), { done: 0, planned: 1, extra: 0 }, 'it counts in its own week\'s "x of y"')
   })
 
   test('Today card: a day of added workouts only says so, starts the added workout, and offers View plan only with a plan', () => {

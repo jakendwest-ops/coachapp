@@ -3,7 +3,7 @@ id: 2026-12-05-up-next-week-number-differs-from-today
 status: open
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A2), which Jake asked to have logged. Not fixed."
+status_detail: "INVESTIGATED 2026-12-05, no code changed: both numbers are right. Today's tile names THIS week of the plan (week 1); Train's Up next names the week of the NEXT session, Mon 7 Dec, which is week 2. What misleads is the workout's own name, 'W1 Mon', which repeats every week of a non-periodised phase. Needs Jake's call: show the date beside 'Week 2' on Up next, or leave it."
 closing_conditions: "Up next and Today name the same week for the same date, with a spec that goes red on the current code."
 ---
 
