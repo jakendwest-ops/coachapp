@@ -87,3 +87,41 @@ test.describe('A7: Swap keeps the slot\'s prescription', () => {
     expect(src).toMatch(/runnerCtx\.mode === 'swap' \? _swapPrefillSets\(existingType\) : null/)
   })
 })
+
+// A12: no way to remove an exercise mid-session, only skip. docs/bugs/2026-12-05-runner-cannot-remove-an-exercise.md
+test.describe('A12: Remove this exercise', () => {
+  const openMenu = page => page.locator('#wr-menu-btn').click()
+
+  test('the menu removes the exercise on screen after asking, and lands on the next one', async ({ page }) => {
+    await startRunner(page)
+    await page.evaluate(() => runnerJumpTo(1))
+    await openMenu(page)
+    await page.locator('#wr-remove-btn').click()
+    await expect(page.locator('#confirm-dialog')).toContainText('Remove Audit B?')
+    await page.locator('#confirm-dialog .modal-footer [data-confirm="yes"]').click()
+    await expect.poll(() => page.evaluate(() => _runner.exercises.map(e => e.name).join(','))).toBe('Audit A,Audit C')
+    expect(await page.evaluate(() => _runner.exercises[_runner.exIdx].name)).toBe('Audit C')
+    await expect(page.locator('#wr-tabs button')).toHaveCount(2)
+  })
+
+  test('Cancel keeps it; logged sets are named in the question', async ({ page }) => {
+    await startRunner(page)
+    await oneSetDone(page)
+    await openMenu(page)
+    await page.locator('#wr-remove-btn').click()
+    await expect(page.locator('#confirm-dialog')).toContainText('1 set logged on it will not be saved')
+    await page.locator('#confirm-dialog .modal-footer [data-confirm="no"]').click()
+    expect(await page.evaluate(() => _runner.exercises.length)).toBe(3)
+  })
+
+  test('a rest running for a later exercise moves down with it; the last exercise cannot be removed', async ({ page }) => {
+    await startRunner(page)
+    await page.evaluate(() => { _runner.restRemaining = 60; _runner._restForExIdx = 2 })
+    await page.evaluate(() => { window.confirmDialog = async () => true; return removeRunnerExercise() })   // removes Audit A, on screen
+    await expect.poll(() => page.evaluate(() => _runner.exercises.length)).toBe(2)
+    expect(await page.evaluate(() => _runner._restForExIdx), 'the rest still belongs to Audit C, now number 2').toBe(1)
+    await page.evaluate(() => { _runner.exercises.splice(1); _runner.exIdx = 0; renderRunner() })
+    await openMenu(page)
+    await expect(page.locator('#wr-remove-btn'), 'the runner needs one exercise to stand on').toHaveCount(0)
+  })
+})

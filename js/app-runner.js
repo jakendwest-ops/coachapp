@@ -878,6 +878,7 @@ function openRunnerMenu() {
         ${row('wr-units-btn', 'prefs', '⚙ Units &amp; preferences')}
         ${row('wr-swap-btn', 'swap', '⇄ Swap exercise')}
         ${row('wr-add-btn', 'add', '+ Add exercise')}
+        ${_runner?.exercises?.length > 1 ? row('wr-remove-btn', 'remove', '✕ Remove this exercise') : ''}
       </div>
     </div>`
   mountModal(overlay)
@@ -886,8 +887,45 @@ function closeRunnerMenu() { document.getElementById('runner-menu-modal')?.remov
 function runnerMenuDo(kind) {
   closeRunnerMenu()
   if (kind === 'prefs') _openQuickPrefsPopover()
+  else if (kind === 'remove') removeRunnerExercise()
   else showExercisePicker(kind)
 }
+
+// Takes the exercise on screen out of TODAY's session (2026-12-05 audit A12: only Skip existed, so an exercise you were never going to do
+// sat on the finish screen as undone). The saved workout and plan are not touched, like Swap and Add. Asks first, and says what is lost
+// when sets were logged on it. Offered only while another exercise remains: the runner needs one to stand on.
+async function removeRunnerExercise() {
+  if (!_runner || _runner.exercises.length < 2) return
+  const i = _runner.exIdx, ex = _runner.exercises[i]
+  const logged = ex.tableRows?.length ? ex.tableRows.filter(r => r.done).length : (ex.loggedSets || []).length
+  const ok = await confirmDialog(
+    (logged ? `The ${logged} ${logged === 1 ? 'set' : 'sets'} logged on it will not be saved. ` : '') + 'It comes off today\'s workout only; the saved workout does not change.',
+    { title: `Remove ${ex.name || 'this exercise'}?`, confirmLabel: 'Remove', danger: true })
+  // Re-read after the question: the screen may have moved (a rest's move-on) or the runner closed while it was open.
+  if (!ok || !_runner) return
+  const at = _runner.exercises.indexOf(ex)
+  if (at === -1 || _runner.exercises.length < 2) return
+  stopRunnerCountIn()
+  stopIntervalTimer()
+  stopStrengthSetTimer()
+  // A rest is tied to an exercise by its POSITION. Its own rest ends with it; a later exercise's rest moves down one place. A queued
+  // move-on (a superset's "go to A2") names positions too, so it is dropped: the rest still counts, it just does not move the screen.
+  if (_runner._restForExIdx === at) {
+    _runner._restInterval = clearTimer(_runner._restInterval)
+    _runner.restRemaining = null
+    _runner._restForExIdx = null
+    _runner._restPendingFire = false
+    document.getElementById('rest-timer-overlay')?.remove()
+  } else if (_runner._restForExIdx != null && _runner._restForExIdx > at) {
+    _runner._restForExIdx--
+  }
+  _runner._afterRest = null
+  _runner.exercises.splice(at, 1)
+  _runner.exIdx = Math.min(at, _runner.exercises.length - 1)
+  _saveRunnerDraft()
+  renderRunner()
+}
+guardReentry('removeRunnerExercise')
 
 function _prevSetsByIndex(ex) {
   const sets = _runner?.lastSession?.[ex.name]?.sets
