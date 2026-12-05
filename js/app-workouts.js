@@ -788,6 +788,10 @@ function _selectReadWeek(panelId, week) {
 }
 
 async function renderClientWorkoutsPage(el) {
+  // Train's History tab (2026-12-05 audit A17): read once, before any await, so a later draw (Back, a nav tap) is the Workouts tab again.
+  const w = /** @type {any} */ (window)
+  const wantHistory = w._trainTab === 'history'
+  w._trainTab = null
   // Role-aware, and it MUST be. A master account holds TWO clients rows — a coached one (coach_id set)
   // and a personal/solo one (coach_id NULL). The old query was
   //   .from('clients').eq('user_id', currentUser.id).single()
@@ -800,7 +804,7 @@ async function renderClientWorkoutsPage(el) {
   // The solo account's OWN page gets the new layout (Jake, 2026-10-12, from the prototype): start buttons, Up next, its plan folded away, Your workouts, Recent
   // sessions. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
   const isOwn = !!window._soloClientId && clientId === window._soloClientId
-  const yourWorkoutsRead = isOwn ? _yourWorkoutsData(clientId) : null      // started with the reads below, awaited where it is drawn
+  const yourWorkoutsRead = isOwn && !wantHistory ? _yourWorkoutsData(clientId) : null      // started with the reads below, awaited where it is drawn
 
   const [{ data: logs }, { data: cpAssignments }] = await Promise.all([
     db.from('workout_logs').select('id, name, date, workout_log_exercises(id)').eq('client_id', clientId).order('date', { ascending: false }).limit(20),
@@ -811,6 +815,8 @@ async function renderClientWorkoutsPage(el) {
   // D3 (2026-09-07): drop 0-exercise logs (abandoned starts / test probes) from the history list,
   // same filter the client + solo dashboards apply to their "recent sessions".
   const loggedLogs = (logs || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+
+  if (isOwn && wantHistory) { el.innerHTML = _trainHistoryHtml(clientId, loggedLogs); return }
 
   let cpwMap = {}
   const activeAssignment = _currentAssignment(cpAssignments, _ymdLocal(new Date())).current
@@ -956,7 +962,8 @@ async function renderClientWorkoutsPage(el) {
 
     ${isOwn ? _runnerResumeBannerHtml(clientId) + _wkCreateHtml(clientId) + yourWorkouts : ''}
 
-    ${!loggedLogs.length ? `
+    ${/* Your own sessions are Train's History tab now (2026-12-05 audit A17: collapsed here under every workout card). A coached client keeps them here. */ ''}
+    ${isOwn ? '' : !loggedLogs.length ? `
       <div style="font-size:var(--text-sm, 11px);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:10px">Recent sessions</div>
       <div class="empty-state">
         <div class="empty-icon">📋</div>
@@ -983,6 +990,24 @@ async function renderClientWorkoutsPage(el) {
         <button type="button" class="wk-linkbtn tap-link" data-all-sessions onclick="_openAllSessions()">See every session</button>
       </div>`}
   `
+}
+
+// Train › History (2026-12-05 audit A17, the approved prototype): the newest sessions as plain rows, date, exercises and a chevron, each opening the
+// session. The page reads the newest 20; the whole history, with comparisons, stays Progress > Performance > Sessions.
+function _trainHistoryHtml(clientId, logs) {
+  const rows = logs.map(l => {
+    const n = l.workout_log_exercises?.length || 0
+    const date = new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep')
+    return `<div class="list-row" data-history-session style="cursor:pointer" onclick="openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
+        <div class="row-info"><div class="row-name">${escapeHtml(l.name || 'Workout')}</div><div class="row-meta">${date} · ${n} exercise${n !== 1 ? 's' : ''}</div></div>
+        <svg style="width:15px;height:15px;color:var(--border-strong);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+      </div>`
+  }).join('')
+  return `${_trainSwitchHtml('history')}
+    <div class="page-header"><h1 class="page-title">History</h1></div>
+    ${logs.length ? `<div class="list" id="train-history-list">${rows}</div>
+      <button type="button" class="wk-linkbtn tap-link" data-all-sessions onclick="_openAllSessions()">See every session in Progress</button>`
+      : `<div class="empty-state" data-history-empty><div class="empty-icon">📋</div><div class="empty-title">No sessions yet</div><div class="empty-text">Finish a workout and it will be here.</div></div>`}`
 }
 
 // The newest five live here; the whole history, with comparisons, is Progress > Performance > Sessions. One place to go rather than two lists to reconcile.
@@ -5582,7 +5607,8 @@ function toggleYourWorkout(id) {
 }
 
 // "Create a workout" and "Train now" (Jake, 2026-10-16: "Start an empty workout needs to be reworded to Create a workout"; the blank live session stays as a small link for the in-gym case).
-const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-primary" data-create-workout onclick="showCreateWorkoutSheet('${clientId}')">Create a workout</button><button type="button" class="wk-trainnow" data-train-now onclick="startEmptyWorkout('${clientId}')">Train now (a blank live session)</button></div>`
+// 2026-12-05 audit A18: one primary on the page (Up next's Start). These two sit side by side as equals underneath, in Jake's 2026-10-16 words.
+const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-secondary" data-train-now onclick="startEmptyWorkout('${clientId}')">Train now</button><button type="button" class="btn-secondary" data-create-workout onclick="showCreateWorkoutSheet('${clientId}')">Create a workout</button></div>`
 
 const _wkNoPlanHtml = hasPlan => hasPlan
   ? '<div class="wk-noplan" data-no-plan>Your plan has no sessions set up yet. You can train any time, or <a href="#" onclick="navigate(\'programs\');return false">open your plans</a>.</div>'
@@ -5718,15 +5744,16 @@ function _ywItemHtml({ t, src, u, locked }) {
   // generated_from_phase_id all null) - a plan's session already has its day, and the database guard refuses anything else.
   const schedBtn = _isPersonalView() && src === 'you'
     ? `<button type="button" class="btn-secondary" data-yw-schedule onclick="_openScheduleSheet('${t.id}')">Add to calendar</button>` : ''
+  // Start lives inside the workout, first and primary (2026-12-05 audit A18: a purple Start on every one of 20 cards made a wall of equal buttons).
+  const startBtn = `<button type="button" class="btn-primary wk-go" data-yw-start onclick="startWorkoutRunner('${clientId}','${t.id}')">▶ Start</button>`
   const acts = locked
-    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${programId}')">Open in Plans</button>` : ''}${copyBtn}</div>`
-    : `<div class="wk-acts"><button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${t.id}')">Edit</button>${copyBtn}${schedBtn}</div>`
+    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${startBtn}${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${programId}')">Open in Plans</button>` : ''}${copyBtn}</div>`
+    : `<div class="wk-acts">${startBtn}<button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${t.id}')">Edit</button>${copyBtn}${schedBtn}</div>`
+  // Only your own workouts carry a badge, "Mine" (the prototype); a plan's session needs none.
   return `<div class="wk-item">
       <div class="wk-row" data-your-workout>
-        <button type="button" class="wk-grow wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="yw-${t.id}" onclick="toggleYourWorkout('${t.id}')"><span class="wk-name">${escapeHtml(t.name)}</span><span class="wk-meta">${meta}</span></button>
+        <button type="button" class="wk-grow wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="yw-${t.id}" onclick="toggleYourWorkout('${t.id}')"><span class="wk-name">${escapeHtml(t.name)}${src === 'plan' ? '' : ' <span class="badge badge-inactive" data-yw-src>Mine</span>'}</span><span class="wk-meta">${meta}</span></button>
         <svg class="wk-chev" id="yw-${t.id}-chevron" aria-hidden="true" onclick="toggleYourWorkout('${t.id}')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-        <span class="badge ${src === 'plan' ? 'badge-active' : 'badge-inactive'}" data-yw-src>${src === 'plan' ? 'From a plan' : 'Made by you'}</span>
-        <button type="button" class="btn-primary wk-go" onclick="startWorkoutRunner('${clientId}','${t.id}')">▶ Start</button>
       </div>
       <div class="wk-detail" id="yw-${t.id}" data-yw-detail style="display:none">${exs.length ? _wkExerciseBlockHtml(exs) : '<p class="wk-sub">No exercises in this workout.</p>'}${acts}</div>
     </div>`

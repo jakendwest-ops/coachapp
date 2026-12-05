@@ -99,7 +99,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
     await expect(page.locator('#wk-host [data-no-plan]')).toContainText('No plan is running')
     await expect(page.locator('#wk-host #wk-hero'), 'no Up next while no plan is on').toHaveCount(0)
     await expect(page.locator('#wk-host [data-plan-fold]')).toHaveCount(0)
-    const ps = await positions(page, ['No plan is running', 'Create a workout', 'Your workouts', 'Recent sessions'])
+    const ps = await positions(page, ['No plan is running', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
     expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
   })
 
@@ -116,7 +116,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await expect(fold).toHaveCount(1)
       expect(await fold.evaluate(d => d.open), 'the plan list starts folded').toBe(false)
       await expect(fold.locator('summary')).toContainText(name)
-      const ps = await positions(page, ['Up next', 'Your plan', 'Create a workout', 'Your workouts', 'Recent sessions'])
+      const ps = await positions(page, ['Up next', 'Your plan', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
       expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
       await expect(page.locator('#wk-host [data-no-plan]')).toHaveCount(0)
 
@@ -127,7 +127,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await makeLog(page, fx, { templateId: clone, exercise: 'Bench' })
       await renderInto(page)
       await expect(yourRow(page, name)).toHaveCount(1)
-      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveText('From a plan')
+      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveCount(0)  // A18: a plan's session carries no badge; only your own say "Mine"
       await expect(yourRow(page, name)).toContainText('done 1 time')
     } finally { gone = await cleanup(page, fx?.soloId || (await page.evaluate(() => window._soloClientId)), name) }
     expect(gone.logs, 'the logged session was removed').toBe(1)
@@ -145,7 +145,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await renderInto(page, { noPlan: true })
       const row = yourRow(page, name)
       await expect(row).toHaveCount(1)
-      await expect(row.locator('[data-yw-src]')).toHaveText('Made by you')
+      await expect(row.locator('[data-yw-src]')).toHaveText('Mine')
       await expect(row).toContainText('2 exercises')
       await expect(row).toContainText('not done yet')
 
@@ -156,7 +156,8 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await expect(row).toContainText('last done')
 
       await page.evaluate(() => { window.startWorkoutRunner = (...a) => { window.__started = a } })
-      await row.locator('.wk-go').click({ timeout: 10000 })
+      await row.locator('[data-yw-toggle]').click()      // Start lives inside the workout (2026-12-05 audit A18)
+      await page.locator('#wk-host .wk-item', { hasText: name }).locator('.wk-go').click({ timeout: 10000 })
       expect(await page.evaluate(() => window.__started), 'Start launches this workout for this account').toEqual([fx.soloId, fx.id])
     } finally { gone = await cleanup(page, fx?.soloId || (await page.evaluate(() => window._soloClientId)), name) }
     expect(gone.logs).toBe(2)
@@ -239,8 +240,11 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await expect(detail).toBeHidden()
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await page.evaluate(() => { window.startWorkoutRunner = (...a) => { window.__started = a } })
+      await toggle.click()      // Start lives inside the workout (2026-12-05 audit A18)
       await item.locator('.wk-go').click({ timeout: 10000 })
-      expect(await page.evaluate(() => window.__started), 'the row\'s Start is not swallowed by the toggle').toEqual([fx.soloId, fx.id])
+      expect(await page.evaluate(() => window.__started), 'the Start inside the open row launches it').toEqual([fx.soloId, fx.id])
+      await toggle.click()
+      await expect(detail).toBeHidden()
       // the chevron is a second way to open the row
       await item.locator('.wk-chev').click({ timeout: 10000 })
       await expect(detail).toBeVisible()
@@ -316,7 +320,7 @@ test.describe('Solo: Save as a workout (2026-10-12)', () => {
       // and it shows up in Your workouts
       await page.evaluate(() => { document.getElementById('workout-runner')?.remove(); _runner = null })
       await renderInto(page, { noPlan: true })
-      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveText('Made by you')
+      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveText('Mine')
     } finally { gone = await cleanup(page, soloId, name) }
     expect(gone.templates).toBe(1)
   })

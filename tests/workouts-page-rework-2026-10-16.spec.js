@@ -96,7 +96,7 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
     await expect(page.locator('#wk-host [data-create-workout]')).toHaveText('Create a workout')
     await expect(page.locator('#wk-host [data-train-now]')).toContainText('Train now')
     await expect(page.locator('#wk-host').getByText(/Start an empty workout|Start from a past session/)).toHaveCount(0)
-    const ps = await positions(page, '#wk-host', ['No plan is running', 'Create a workout', 'Your workouts', 'Recent sessions'])
+    const ps = await positions(page, '#wk-host', ['No plan is running', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
     expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
   })
 
@@ -511,7 +511,7 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
       const card = await item.boundingBox()
       const acts = await item.locator('.wk-acts button').all()
       // Add to calendar joined Edit and Make a copy on 2026-11-16 (Personal view's own workouts; tests/schedule-workout-2026-11-16.spec.js).
-      expect(acts.length, 'Edit, Make a copy and Add to calendar are all there').toBe(3)
+      expect(acts.length, 'Start, Edit, Make a copy and Add to calendar are all there (Start moved in: 2026-12-05 audit A18)').toBe(4)
       for (const b of acts) {
         const r = await b.boundingBox()
         expect(r.x, 'inside the card').toBeGreaterThanOrEqual(card.x)

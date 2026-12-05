@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-train-page-is-a-wall-of-equal-cards
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A17, A18), which Jake asked to have logged. Not fixed."
+status_detail: "Built 2026-12-05 from the approved prototype (History chip, Recent sessions off the Workouts page, two equal buttons, one Start per row, a Mine badge on own rows only); tests/audit-train-page-2026-12-05.spec.js. Awaiting Jake on his phone."
 closing_conditions: "Jake approves a prototype, it ships with specs that go red on the current code, and Jake confirms on his phone."
 ---
 

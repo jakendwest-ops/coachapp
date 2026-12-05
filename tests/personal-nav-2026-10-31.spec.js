@@ -297,7 +297,7 @@ test.describe('Personal view: Train', () => {
     await page.evaluate(() => navigate('workouts'))
     const sw = page.locator('#train-switch')
     await expect(sw).toBeVisible()
-    await expect(sw.locator('button')).toHaveText(['Workouts', 'Plans'])
+    await expect(sw.locator('button')).toHaveText(['Workouts', 'Plans', 'History'])  // History joined in the 2026-12-05 audit (A17)
     await expect(sw.locator('button[aria-pressed="true"]')).toHaveText('Workouts')
     expect(await activeTab(page)).toBe('workouts')
     await sw.locator('button', { hasText: 'Plans' }).click()

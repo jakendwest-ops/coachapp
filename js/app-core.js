@@ -1598,12 +1598,17 @@ function _isPersonalView() { return currentProfile?.role === 'solo' }
 function _navView() { const r = currentProfile?.role; return r === 'client' ? 'client' : r === 'solo' ? 'solo' : 'coach' }
 
 // Train's two switches (Personal view): Workouts and Plans are the existing pages, so the switch is drawn at the top of each.
-/** @param {'workouts'|'programs'} active */
+// History (2026-12-05 audit A17, the approved prototype): the session list that sat collapsed under every workout card is Train's third tab. It
+// is drawn by the Workouts page (renderClientWorkouts), so Train stays lit and Back returns to Workouts; _trainTab says which, read once per draw.
+/** @param {'workouts'|'programs'|'history'} active */
 function _trainSwitchHtml(active) {
+  const on = k => `data-train-tab="${k}" aria-pressed="${active === k}" aria-selected="${active === k}"`
   return `<div class="chip-row" id="train-switch" role="group" aria-label="Train" style="margin-bottom:14px">` +
-    `<button type="button" class="chip" aria-pressed="${active === 'workouts'}" aria-selected="${active === 'workouts'}" onclick="navigate('workouts')">Workouts</button>` +
-    `<button type="button" class="chip" aria-pressed="${active === 'programs'}" aria-selected="${active === 'programs'}" onclick="navigate('programs')">Plans</button></div>`
+    `<button type="button" class="chip" ${on('workouts')} onclick="navigate('workouts')">Workouts</button>` +
+    `<button type="button" class="chip" ${on('programs')} onclick="navigate('programs')">Plans</button>` +
+    `<button type="button" class="chip" ${on('history')} onclick="openTrainHistory()">History</button></div>`
 }
+function openTrainHistory() { /** @type {any} */ (window)._trainTab = 'history'; navigate('workouts') }
 
 // Which phone-bar item a page lights, for a view ('solo' | 'coach' | 'client'): Personal view its parent tab, the coach's Workouts and
 // Settings More, everything else the page itself. Pure: tests-node/coach-nav.test.mjs.

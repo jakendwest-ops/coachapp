@@ -16,3 +16,5 @@ Seen in the database on 2026-12-05: "Drop to 85kg by end of summer", current 89.
 solo goal saved without a start has the same shape.
 
 Two definitions of goal progress exist (`_goalFrac` on the Goals page, `_goalPct` on Today); the fix should leave one.
+
+**Closes when:** a goal with no start value whose target is below its current number never draws a full bar or "0 to go" until the target is reached, on both the goal card and Today's goal tile, with a test that goes red on the current code.
