@@ -3308,7 +3308,10 @@ async function showAddExerciseToTemplateModal(templateId, runnerCtx = null, ssJo
 
   _openExercisePicker(ctxPromise.then(c => c.coachId), async picked => {
     const { targetId, coachId } = await ctxPromise
-    _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, existingType: picked.metric_type || 'weight_reps', ssJoin: isRunner ? null : ssJoin })
+    const existingType = picked.metric_type || 'weight_reps'
+    // A runner Swap keeps the slot's prescription (2026-12-05 audit A7); see _swapPrefillSets in app-runner.js.
+    const existingSets = isRunner && runnerCtx.mode === 'swap' ? _swapPrefillSets(existingType) : null
+    _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, existingType, existingSets, ssJoin: isRunner ? null : ssJoin })
   })
 }
 

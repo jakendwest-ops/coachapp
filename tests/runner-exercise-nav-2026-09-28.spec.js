@@ -126,11 +126,13 @@ test.describe('Runner exercise tabs and Next exercise (2026-09-28)', () => {
     await page.evaluate(() => runnerJumpTo(1))
     await partial(page, 1)
     await nextBtn(page).click()
-    expect(await at(page), 'skipping 2 goes on to 3, not back to the untouched 1').toBe(2)
+    await acceptConfirm(page)        // a half-done exercise asks "1 set left" first (2026-12-05 audit A8)
+    await expect.poll(() => at(page), 'skipping 2 goes on to 3, not back to the untouched 1').toBe(2)
 
     await partial(page, 2)
     await nextBtn(page).click()
-    expect(await at(page), 'skipping 3 goes on to 4').toBe(3)
+    await acceptConfirm(page)
+    await expect.poll(() => at(page), 'skipping 3 goes on to 4').toBe(3)
 
     await partial(page, 3)
     await expect(nextBtn(page), 'nothing lies ahead of the last exercise, so the button says so').toContainText('Finish')
@@ -145,7 +147,10 @@ test.describe('Runner exercise tabs and Next exercise (2026-09-28)', () => {
     const visited = [await at(page)]
     for (let i = 0; i < 2; i++) {
       await partial(page, await at(page))
+      const from = await at(page)
       await nextBtn(page).click()
+      await acceptConfirm(page)      // "1 set left" (2026-12-05 audit A8)
+      await expect.poll(() => at(page)).not.toBe(from)
       visited.push(await at(page))
     }
     expect(visited, 'each exercise once, in order').toEqual([0, 1, 2])

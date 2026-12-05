@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-next-exercise-leaves-sets-undone-without-a-word
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A8), which Jake asked to have logged. Not fixed."
+status_detail: "FIXED 2026-12-05 (not released): Next exercise on a started exercise with sets left asks \"N sets left\" (Stay / Move on); an untouched one still skips without a question. A part-done exercise's square gets a green base line and \"part done\" in its title. tests/audit-runner-next-and-swap-2026-12-05.spec.js red on the old code, green on the new; runner-exercise-nav specs updated to answer the question."
 closing_conditions: "Leaving an exercise with sets undone either says so first or is labelled for it, and a partly done exercise's square differs from an untouched one, with a spec that goes red on the current code."
 ---
 

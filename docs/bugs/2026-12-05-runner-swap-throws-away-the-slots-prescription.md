@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-runner-swap-throws-away-the-slots-prescription
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A7), which Jake asked to have logged. Not fixed."
+status_detail: "FIXED 2026-12-05 (not released): Swap opens the sheet with the slot's sets, reps, %, effort, rest and tempo (_swapPrefillSets, app-runner.js, passed by showAddExerciseToTemplateModal). The slot's planned kg is left out (it was a load for the old exercise); a new exercise logged a different way starts blank. tests/audit-runner-next-and-swap-2026-12-05.spec.js red on the old code, green on the new."
 closing_conditions: "A swap starts from the slot's sets, reps, effort and rest, with a spec that goes red on the current code."
 ---
 

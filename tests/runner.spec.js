@@ -662,6 +662,9 @@ test.describe('Workout runner (client)', () => {
     await wk.start()
     await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
 
+    // A swap now opens with the slot's own sets (2026-12-05 audit A7, pinned in audit-runner-next-and-swap-2026-12-05.spec.js). With no
+    // prescription on the slot there is nothing to carry, so both sheets start from the same blank and the markup can be compared.
+    await page.evaluate(() => { _runner.exercises[_runner.exIdx].sets_json = [] })
     await openRunnerMenuItem(page, 'Swap exercise')
     await pickOrCreateExercise(page, 'Playwright Identity Check')
     const swapHtml = await page.locator('#att-sets-container').innerHTML()

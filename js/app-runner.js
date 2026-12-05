@@ -1775,8 +1775,9 @@ function renderRunner() {
              the one on screen, plain = anything else. It used to be "a lower number than the current one" in
              light purple, so a skipped exercise looked done. The tabs are also the way back — the Back button
              is gone. A finished exercise you are ON keeps its green and gets a white inner ring, so "done"
-             and "here" both show. -->
-        ${_runner.exercises.length > 1 ? `<div id="wr-tabs" style="position:relative;display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px">${_runner.exercises.map((e,i)=>`<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':'none'}">${i+1}</button>`).join('')}</div>` : ''}
+             and "here" both show. 2026-12-05 (audit A8): one with SOME sets done gets a green base line, so a
+             half-done exercise no longer looks untouched. -->
+        ${_runner.exercises.length > 1 ? `<div id="wr-tabs" style="position:relative;display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px">${_runner.exercises.map((e,i)=>`<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':_rnDoneCount(e)?' — part done':''}" data-part="${!doneFlags[i]&&_rnDoneCount(e)?'1':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':!doneFlags[i]&&_rnDoneCount(e)?'inset 0 -6px 0 var(--success)':'none'}">${i+1}</button>`).join('')}</div>` : ''}
         <!-- MOVED 2026-09-30 (Jake: "these boxes should fill the width of the row... and move below
              the exercise number boxes"). Used to live inside the flex:1 title column above, which
              only gets the width left over after the ⋯/End buttons -- #wr-tabs is a sibling of that
@@ -3473,11 +3474,32 @@ function _restThen(secs, after) {
   if (after) Promise.resolve().then(() => { if (_runner) after() })
 }
 
-function skipToNextExercise() {
-  const next = _nextExerciseTarget()
+// Sets still to do on an exercise that has been STARTED in the set table (0 for one not started: its button says Skip, and means it).
+function _setsLeftOnStarted(ex) {
+  if (!_isPlainStrengthExercise(ex) || !ex?.tableRows?.some(r => r.done)) return 0
+  return ex.tableRows.filter(r => !r.done).length
+}
+
+async function skipToNextExercise() {
+  let next = _nextExerciseTarget()
   // Nothing left to go to: this is the green "Finish 🏁" button, and it asks first like End and the grey "Finish workout" do (Jake, 2026-10-11).
   // Asked BEFORE any timer is stopped, so answering Cancel leaves the exercise exactly as it was; showRunnerFinish stops them itself on a yes.
-  if (next === -1) { confirmEndRunner(); return }
+  // Awaited: both are guarded, and the button's disabled state must be released in the order it was taken, or Finish stays greyed out.
+  if (next === -1) { await confirmEndRunner(); return }
+  // "Next exercise" with sets still to do asks first (2026-12-05 audit A8: it moved on with 3 of 4 sets undone and said nothing).
+  const ex = _runner.exercises[_runner.exIdx], left = _setsLeftOnStarted(ex)
+  if (left) {
+    if (_rnAskingNext) return
+    _rnAskingNext = true
+    let ok = false
+    try {
+      ok = await confirmDialog(`${left} ${left === 1 ? 'set' : 'sets'} of ${ex.name} not done yet. They stay on the list if you come back.`,
+        { title: `${left} ${left === 1 ? 'set' : 'sets'} left`, confirmLabel: 'Move on', cancelLabel: 'Stay' })
+    } finally { _rnAskingNext = false }
+    if (!ok || !_runner) return
+    next = _nextExerciseTarget()   // the answer can come after a rest moved the screen; go from where it is now
+    if (next === -1) { await confirmEndRunner(); return }
+  }
   stopRunnerCountIn()
   stopIntervalTimer()
   // Through runnerJumpTo, not a bare index write: it already knows how to leave an exercise while a rest
@@ -3485,6 +3507,9 @@ function skipToNextExercise() {
   // a finished rest belongs to.
   runnerJumpTo(next)
 }
+// NOT guardReentry: the Finish path calls confirmEndRunner, which is guarded, on the SAME button, and _setBusy keeps one saved
+// disabled-state per button, so two nested guards left Finish greyed out after Cancel. _rnAskingNext swallows a second tap instead.
+let _rnAskingNext = false
 
 function runnerJumpTo(i) {
   if (!_runner || i < 0 || i >= _runner.exercises.length) return
@@ -3547,6 +3572,16 @@ function runnerJumpTo(i) {
 // a cut-down picker, per Jake's 2026-07-03 instruction that both buttons must open that modal.
 function showExercisePicker(mode) {
   showAddExerciseToTemplateModal(null, { mode })
+}
+
+// What the Swap sheet opens with: the slot's own prescription - its sets, reps, %, effort, rest and tempo - so swapping a 4 × 5 at 2:00
+// rest keeps a 4 × 5 at 2:00 (2026-12-05 audit A7: it opened at 1 set, no reps, 0:00). Not its planned kg, which was a load for the
+// exercise being swapped out. Only when the new exercise is logged the same way; a different type starts from a blank sheet as before.
+function _swapPrefillSets(pickedType) {
+  const slot = _runner?.exercises?.[_runner.exIdx]
+  if (!slot?.sets_json?.length || _isBlankRunnerEx(slot)) return null
+  if (_exMetricType(slot) !== (pickedType || 'weight_reps')) return null
+  return slot.sets_json.map(s => { const c = { ...s }; delete c.weight; return c })
 }
 
 // Looks up the client's most recent 1RM for an exercise — prefers exercise_id (survives a
