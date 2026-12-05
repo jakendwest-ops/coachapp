@@ -1671,7 +1671,7 @@ async function openTemplate(id, ctx = {}) {
   // whatever page the user had already reached. Refused loudly, matching _pageScopedContainer's own
   // reasoning -- a silent no-op here would be the same "reports success while doing nothing" shape in
   // the mechanism meant to stop it.
-  if (window._openTemplateId !== id || currentPage !== _pageAtOpen) {
+  if (window._openTemplateId !== id || currentPage !== _pageAtOpen || !_subViewIsCurrent('workout:' + id)) {
     log.warn('openTemplate', 'stale repaint refused — the app moved on while this was loading', { id, pageAtOpen: _pageAtOpen, now: currentPage })
     return
   }

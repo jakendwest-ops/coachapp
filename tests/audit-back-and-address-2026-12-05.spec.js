@@ -32,6 +32,8 @@ test.describe('A5: Back steps out of a plan one level at a time', () => {
 
     await page.evaluate(() => navigate('programs'))
     await expect.poll(() => where(page).then(w => w.hash)).toBe('#programs')
+    // The list must finish drawing first: a list still loading paints over a plan opened under it (a test-only race).
+    await expect(page.locator('#main-content')).toContainText(`${t} P`, { timeout: 15000 })
     await page.evaluate(id => openProgram(id), f.prog)
     await expect(page.locator('#main-content')).toContainText(`${t} P`)
     expect((await where(page)).hash, 'the plan has its own address').toBe(`#programs/plan-${f.prog}`)
@@ -57,8 +59,9 @@ test.describe('A5: Back steps out of a plan one level at a time', () => {
       return { prog: prog.id, tmpl: tmpl.id, pw: pw.id }
     }, t)
     await page.evaluate(() => navigate('programs'))
+    await expect(page.locator('#main-content')).toContainText(`${t} P`, { timeout: 15000 })   // the list drawn first (see above)
     await page.evaluate(id => openProgram(id), f.prog)
-    await expect(page.locator('#main-content')).toContainText(`${t} P`)
+    await expect.poll(() => where(page).then(w => w.hash)).toBe(`#programs/plan-${f.prog}`)
     await page.evaluate(({ tmpl, pw }) => _editPhaseWorkout(tmpl, pw), { tmpl: f.tmpl, pw: f.pw })
     await expect.poll(() => where(page).then(w => w.hash)).toBe(`#programs/workout-${f.tmpl}`)
     await page.evaluate(() => _templateGoBack())

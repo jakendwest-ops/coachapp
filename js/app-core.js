@@ -1989,6 +1989,12 @@ function _subViewEnter(key, ctx) {
   _subViewCurrent = state
   return false
 }
+// Is this plan / workout still the one the history entry says is open? Asked AFTER a load, before painting: Back pressed while the editor or a
+// plan was still loading leaves the page unchanged (Programs), so the old page/id checks let the late paint land over the plan or the list
+// Back had already drawn (found by the A5 spec run three times, 2026-12-05). After _subViewEnter returns false, history.state.sub IS the key,
+// so only a Back/Forward during the load can make this false.
+function _subViewIsCurrent(key) { return (history.state?.sub || null) === key }
+
 async function _reopenSubView(state) {
   const w = /** @type {any} */ (window)
   // Leaving the workout editor with unsaved changes asks first, as every other way out does. Kept: the entry just popped goes back.

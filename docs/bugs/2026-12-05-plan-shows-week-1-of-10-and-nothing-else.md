@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-plan-shows-week-1-of-10-and-nothing-else
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A14), which Jake asked to have logged. Not fixed."
+status_detail: "Fixed 2026-12-05: under the week row the plan says \"Week 1 repeats every week of this 10-week block.\" or names its empty weeks (\"Weeks 3–10 have no sessions.\"), by the rule _programWorkoutsByDate books with. tests/audit-plan-says-what-other-weeks-do-2026-12-05.spec.js and tests-node/plan-says-what-other-weeks-do.test.mjs: red on the old code, green on the new (the spec 3 of 3). Awaiting Jake."
 closing_conditions: "The plan says what happens in weeks 2-10 (shown, or stated), with a spec that goes red on the current code."
 ---
 

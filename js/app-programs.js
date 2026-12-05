@@ -1354,6 +1354,8 @@ async function openProgram(programId) {
   const mineP = window._soloClientId ? _existingAssignment(window._soloClientId, programId).catch(() => null) : null
   const [{ data: program, error }, mine] = await Promise.all([db.from('programs').select('id, name, description, created_at, is_personal, program_phases(id, name, duration_weeks, order_index, periodization_type, periodization_config)').eq('id', programId).single(), mineP])
 
+  // Back (or a nav tab) pressed while the plan loaded: whatever it drew owns the page now.
+  if (!_subViewIsCurrent('plan:' + programId)) { log.warn('openProgram', 'stale paint refused — the app moved on while this was loading', { programId }); return }
   if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
 
   const phases = (program.program_phases || []).sort((a, b) => a.order_index - b.order_index)
@@ -1652,6 +1654,27 @@ function _pgmRefreshSummaries() {
   if (all) { const t = _pgmSessionsLabel(counts); all.textContent = t ? ' · ' + t : '' }
 }
 
+// What the weeks the page does not show will do (2026-12-05 audit A14: "1 block · 10 weeks" over Week 1 alone, with nothing saying whether
+// weeks 2-10 repeat it or are empty). The rule is _programWorkoutsByDate's (app-calendar-goals.js), which decides what is actually booked:
+// a block with only Week 1 built repeats it every week; once more weeks exist, each week is its own and a week with no sessions is empty.
+// weekNums: the week_numbers that hold sessions. Returns '' when there is nothing worth saying.
+function _pgmWeeksNote(weekNums, durationWeeks) {
+  const total = Number(durationWeeks) || 1
+  if (!weekNums.length || total < 2) return ''
+  if (weekNums.length === 1 && weekNums[0] === 1) return `Week 1 repeats every week of this ${total}-week block.`
+  const have = new Set(weekNums)
+  const ranges = []
+  for (let w = 1; w <= total; w++) {
+    if (have.has(w)) continue
+    const last = ranges[ranges.length - 1]
+    if (last && last[1] === w - 1) last[1] = w; else ranges.push([w, w])
+  }
+  if (!ranges.length) return ''
+  const missing = ranges.reduce((n, [a, b]) => n + b - a + 1, 0)
+  const names = ranges.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(', ')
+  return `${missing === 1 ? 'Week' : 'Weeks'} ${names} ${missing === 1 ? 'has' : 'have'} no sessions.`
+}
+
 // The week row ("Week" and the active week's ⋯, then the tabs) and the active week's grid, from the cached sessions. Only an OPEN card has the container, so
 // a folded phase costs nothing; unfolding it paints it from the cache with no refetch.
 function _renderPhaseBody(phaseId) {
@@ -1671,7 +1694,8 @@ function _renderPhaseBody(phaseId) {
     : ''
   // Only the active week's grid is in the DOM at once — keeps the day/add/remove controls unambiguous
   // (one set on screen) and avoids duplicating a whole phase's grid per week.
-  el.innerHTML = `<div class="pgm-wk-head"><span class="pgm-wk-l">${tabsHtml ? 'Week' : 'Week 1'}</span><span class="pgm-wk-actions" id="pgm-wk-actions-${phaseId}">${_pgmWeekActionsHtml(phaseId, d, active)}</span></div>${tabsHtml ? `<div class="pgm-wk">${tabsHtml}</div>` : ''}<div class="bw-week" id="phase-week-${phaseId}" data-phase="${phaseId}">${renderPhaseWeekGrid(d.phase, active, d.byWeek[active] || [])}</div>`
+  const note = _pgmWeeksNote(Object.keys(d.byWeek).map(Number), d.phase?.duration_weeks)
+  el.innerHTML = `<div class="pgm-wk-head"><span class="pgm-wk-l">${tabsHtml ? 'Week' : 'Week 1'}</span><span class="pgm-wk-actions" id="pgm-wk-actions-${phaseId}">${_pgmWeekActionsHtml(phaseId, d, active)}</span></div>${tabsHtml ? `<div class="pgm-wk">${tabsHtml}</div>` : ''}${note ? `<p class="pgm-wk-note" data-weeks-note style="margin:4px 0 8px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(note)}</p>` : ''}<div class="bw-week" id="phase-week-${phaseId}" data-phase="${phaseId}">${renderPhaseWeekGrid(d.phase, active, d.byWeek[active] || [])}</div>`
 }
 
 // The description is clamped to two lines; "Show more" appears only when it really is cut off (checked after the paint).
