@@ -7,7 +7,8 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 ---
 
 **2026-12-05** — After the UX audit (Jake): a ✓ on an empty row copies the grey numbers shown into it, visibly, then ticks; typed values win
-and effort is never copied (reverses "a tick never takes a hint", 2026-07-11 / 11-24; rejected: a separate per-set "use target" tap). The
+and effort is never copied (reverses "a tick never takes a hint", 2026-07-11 / 11-24; rejected: a separate per-set "use target" tap).
+"Fill from last time" and copy-down (2026-11-14) both stay beside it (rejected: dropping Fill as redundant). The
 PT | Personal switch stays floating but no page may hide content under it (rejected: More only). A fresh open lands on Today; a reload keeps
 the page. Runner and Train look-and-feel changes go through a prototype first.
 
