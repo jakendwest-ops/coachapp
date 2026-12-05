@@ -752,7 +752,8 @@ const _canManageGoals = () => ['coach', 'solo'].includes(currentProfile?.role)
 // No DOM and no database in this block.
 const _GL_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // A goal's unit is typed by hand; kg and lb are shown one way however they were typed ("Kg", "KG", "kgs"), as the rest of the app writes them (A15).
-const _glUnit = u => { const t = String(u || '').trim(); return /^kgs?$/i.test(t) ? 'kg' : /^lbs?$/i.test(t) ? 'lb' : t }
+// function, not const (also below): Today's goal tile (app-dashboard.js, which loads first) names these three.
+function _glUnit(u) { const t = String(u || '').trim(); return /^kgs?$/i.test(t) ? 'kg' : /^lbs?$/i.test(t) ? 'lb' : t }
 // A calendar day (YYYY-MM-DD) as text, read as its own parts: new Date('2026-12-20') is UTC midnight and shows the day before west of UTC. (The month names are a copy of
 // app-progress.js's _PW_MONTHS on purpose: that file loads later, and reading its const from here would add a backward read to check-references' ratchet.)
 function _glDate(ymd, withYear = false) {
@@ -761,7 +762,7 @@ function _glDate(ymd, withYear = false) {
 }
 const _glNum = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null }
 // One decimal at most, no trailing zero: 130, 88.4, 117.5.
-const _glFmt = v => String(parseFloat(Number(v).toFixed(1)))
+function _glFmt(v) { return String(parseFloat(Number(v).toFixed(1))) }
 
 // The numbers a goal can be measured by, or null: a start AND a target that differ. cur falls back to the start (a goal made today has no check-in yet).
 // A goal from the old form can have a target and a current number but NO start; the dashboard's _goalPct reads that as current / target, so it runs from 0 here
@@ -786,7 +787,7 @@ function _goalBarPct(g) {
   const steps = g?.goal_milestones || []
   return steps.length ? Math.round(steps.filter(m => _goalStepDone(g, m)).length / steps.length * 100) : 0
 }
-const _goalToGo = n => Math.max(0, n.up ? n.target - n.cur : n.cur - n.target)
+function _goalToGo(n) { return Math.max(0, n.up ? n.target - n.cur : n.cur - n.target) }
 
 // The steps in the order they were made (the `order` column when it is set, then when they were created).
 function _goalSteps(g) {
