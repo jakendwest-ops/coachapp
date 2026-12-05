@@ -3,7 +3,7 @@ id: 2026-12-01-cardio-cannot-build-or-log-calories-for-time
 status: open
 priority: medium
 reported: 2026-12-01
-status_detail: "SCOPED 2026-12-01, not built; waiting for Jake's approval. Feature request. Needs one SQL column (calories). Planned after the timer rework (2026-12-01-runner-timers-need-pause-resume-and-reset), whose end-time clock and pause/reset the stopwatch reuses."
+status_detail: "C1 BUILT 2026-12-05 (builder, stopwatch, finish card, save; Jake approved and ran the SQL), not released. C2 (Progress: best time, history, calories in summaries) not started."
 closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike, sees the time and calories saved and his best time in Progress; and specs pin each of the four formats below from builder to saved row."
 ---
 
@@ -33,5 +33,21 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   The finish screen's PR badge covers weights only (`js/app-runner.js:3554`).
 - `isDistanceBased` is branched on 22 times (17 in `js/app-workouts.js`, 5 in `js/app-runner.js`); the set save path keeps a
   fixed list of known keys (`js/app-workouts.js:495-531`), so new keys must be added there or they vanish on the next edit.
+
+## C1, built 2026-12-05 (Jake: "approved")
+
+- SQL `scripts/add-calories-2026-12-05.sql`, run by Jake the same day: `calories smallint`, CHECK 0-5000 (both read back).
+- Builder: "Work measured by" Time | Distance | Calories (`setTsWorkMeasure`); block keys `isCalorieBased`, `workCalories`, read
+  through `_blockWorkMeasure` (`js/app-workouts.js`).
+- Runner: a distance or calorie round is a stopwatch counting up (`_startStopwatch`, from a start time, Pause/Reset); Done logs the time
+  and the target; the finish card lists each round's time and amount to correct, and a Calories chip adds a box per timed round
+  (8 x 1:00 max cal). Typed by hand: Time + Calories before Start. Saved to `calories`; the session detail and the manual Log
+  session form show it too (`js/app-runner.js`).
+- Tests: `tests-node/calories-for-time.test.mjs` (14), `tests/cardio-calories-for-time-2026-12-05.spec.js` (10: the four formats
+  builder to saved row, stopped short, typed, locked phone, pause/reset, 390 px, manual form).
+- Review (multi-agent, diff mode): nothing blocking. Fixed: "1e9" calories saved as 1 (now dropped), and a block with no calorie
+  target logged 0 cal (now logs none; the finish card takes it); two specs, each red before its fix. Filed, older than this build:
+  [the optional distance box](2026-12-05-interval-optional-distance-box-always-saves-empty.md).
+- Left: C2 (Progress), old-style steady "cardio" exercises (pre-August merge) keep their behaviour, coach screens parked.
 
 **Closes when:** Jake builds and logs "100 cal for time" on the assault bike and sees the time and calories saved and his best time in Progress; and specs pin each of the four formats from builder to saved row.

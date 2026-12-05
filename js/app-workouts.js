@@ -188,6 +188,14 @@ function _resolveMetricType(metricType, exerciseType, firstSet) {
 // Rest runs after EVERY work round and recovery after EVERY cycle, including the last of each. That
 // is not arbitrary: it reproduces the reference app's own 27:00 arithmetic (see the spec). Zero-valued
 // phases are omitted entirely rather than emitted as 0-second entries.
+// What an interval block's work round is measured by (2026-12-05, calories for time): 'time' counts DOWN from workSecs;
+// 'distance' and 'calories' have no fixed length, so the runner counts UP (a stopwatch) until Done. setTsWorkMeasure keeps the two
+// flags exclusive; should a hand-edited block carry both, calories wins (the newer key, and the one the builder shows).
+function _blockWorkMeasure(b) {
+  if (b?.isCalorieBased) return 'calories'
+  return b?.isDistanceBased ? 'distance' : 'time'
+}
+
 function _expandIntervalBlock(b) {
   const block = b || {}
   const n = v => Math.max(0, parseInt(v, 10) || 0)
@@ -200,8 +208,9 @@ function _expandIntervalBlock(b) {
   // Clamped so a blank/0 never collapses the block to nothing at all.
   const sets      = Math.max(1, n(block.sets))
   const cycles    = Math.max(1, n(block.cycles))
-  const isDist    = !!block.isDistanceBased
-  const workDist  = isDist ? (parseFloat(block.workDistanceM) || 0) : null
+  const measure   = _blockWorkMeasure(block)
+  const workDist  = measure === 'distance' ? (parseFloat(block.workDistanceM) || 0) : null
+  const workCal   = measure === 'calories' ? n(block.workCalories) : null
 
   const phases = []
   if (countdown) phases.push({ phase: 'countdown', secs: countdown })
@@ -210,8 +219,9 @@ function _expandIntervalBlock(b) {
     for (let set = 1; set <= sets; set++) {
       // secs:null marks a round that cannot auto-advance — there is no distance sensor, so the
       // athlete taps Done. The runner branches on exactly this.
-      phases.push(isDist
-        ? { phase: 'work', secs: null, distanceM: workDist, set, cycle }
+      // A calorie round is the same: no sensor, the athlete taps Done at the target (2026-12-05).
+      phases.push(measure === 'distance' ? { phase: 'work', secs: null, distanceM: workDist, set, cycle }
+        : measure === 'calories' ? { phase: 'work', secs: null, calories: workCal, set, cycle }
         : { phase: 'work', secs: work, set, cycle })
       if (rest) phases.push({ phase: 'rest', secs: rest, set, cycle })
     }
@@ -286,8 +296,9 @@ function _fmtSetDetail(s, { isCardio = false, isInterval = false, includeRest = 
   // exercise_type is 'cardio', see _deriveFromMetricType, so isCardio may ALSO be true here; isInterval
   // must win). Rest is already folded into this branch's own string, so includeRest is irrelevant to it.
   if (isInterval) {
-    const work = s.isDistanceBased
-      ? fmtDistanceM(s.workDistanceM)
+    const measure = _blockWorkMeasure(s)
+    const work = measure === 'calories' ? `${Math.max(0, parseInt(s.workCalories, 10) || 0)} cal`
+      : measure === 'distance' ? fmtDistanceM(s.workDistanceM)
       : fmtRestCountdown(Math.max(0, parseInt(s.workSecs, 10) || 0))
     const rest = fmtRestCountdown(Math.max(0, parseInt(s.restSecs, 10) || 0))
     const sets = Math.max(1, parseInt(s.sets, 10) || 0)
@@ -543,6 +554,8 @@ function _cleanTemplateSets(sets, derived, metricType) {
     // dropped on save, which is exactly how every cardio target was lost before les-036.
     countdownSecs: s.countdownSecs ?? null, warmupSecs: s.warmupSecs ?? null,
     workSecs: s.workSecs ?? null, workDistanceM: s.workDistanceM ?? null,
+    // Calories for time (2026-12-05): the block's work is a calorie target, counted up to on a stopwatch. See _blockWorkMeasure.
+    isCalorieBased: !!s.isCalorieBased, workCalories: s.workCalories ?? null,
     restSecs: s.restSecs ?? null, sets: s.sets ?? null,
     recoverySecs: s.recoverySecs ?? null, cycles: s.cycles ?? null,
     cooldownSecs: s.cooldownSecs ?? null
@@ -2033,7 +2046,7 @@ function flushTemplateSets(containerId) {
   // id the loop reads that ISN'T rendered for an interval is a no-op (`?? s.field` keeps the existing
   // value when the element is absent) — so running both is safe. Dropping those targets on save would
   // be the exact silent-loss shape (les-036/037) this file already guards against everywhere else.
-  const intervalBlock = document.getElementById('ts-worksecs-0') || document.getElementById('ts-workdist-0')
+  const intervalBlock = document.getElementById('ts-worksecs-0') || document.getElementById('ts-workdist-0') || document.getElementById('ts-workcal-0')
   if (intervalBlock && (window._templateSets || []).length === 1) {
     const s = window._templateSets[0]
     const num  = id => { const el = document.getElementById(id); return el ? (parseInt(el.value, 10) || 0) : undefined }
@@ -2048,6 +2061,7 @@ function flushTemplateSets(containerId) {
     set('cycles',        num('ts-cycles-0'))
     set('cooldownSecs',  mmss('ts-cooldown-0'))
     { const el = document.getElementById('ts-workdist-0'); if (el) s.workDistanceM = distanceFromPref(el.value) ?? null }
+    { const el = document.getElementById('ts-workcal-0'); if (el) { const c = parseInt(el.value, 10); s.workCalories = c > 0 ? c : null } }
   }
   ;(window._templateSets || []).forEach((s, i) => {
     s.repsMin      = document.getElementById(`ts-rmin-${i}`)?.value     ?? s.repsMin
@@ -2103,6 +2117,16 @@ function toggleTsSet(i, prop, containerId) {
   window._templateSets[i][prop] = !window._templateSets[i][prop]
   const tid = containerId === 'att-sets-container' ? 'att-type' : 'ett-type'
   renderTemplateSets(containerId, document.getElementById(tid)?.value || 'weight_reps')
+}
+
+// Interval block only: what the work is measured by, Time | Distance | Calories (2026-12-05). Two flags, kept exclusive here
+// (isDistanceBased predates calories and 22 places read it). Values typed for the other modes stay on the block, as they always have.
+function setTsWorkMeasure(mode, containerId) {
+  flushTemplateSets(containerId)
+  const s = window._templateSets[0]
+  s.isDistanceBased = mode === 'distance'
+  s.isCalorieBased  = mode === 'calories'
+  renderTemplateSets(containerId, 'interval')
 }
 
 // Interval block only — flips between a single steady round and a genuine repeating pattern.
@@ -2925,6 +2949,7 @@ function renderTemplateSets(containerId, type) {
     window._templateSets = [{ ...b,
       countdownSecs: b.countdownSecs ?? 5, warmupSecs: b.warmupSecs ?? 0,
       isDistanceBased: !!b.isDistanceBased, workSecs: b.workSecs ?? 30, workDistanceM: b.workDistanceM ?? null,
+      isCalorieBased: !!b.isCalorieBased, workCalories: b.workCalories ?? null,
       restSecs: b.restSecs ?? 0, sets: b.sets ?? 1, recoverySecs: b.recoverySecs ?? 0,
       cycles: b.cycles ?? 1, cooldownSecs: b.cooldownSecs ?? 0 }]
     const s = window._templateSets[0]
@@ -2937,6 +2962,7 @@ function renderTemplateSets(containerId, type) {
     // from plain Cardio OR hand-edited directly (_isSteadyIntervalBlock checks the same fields
     // _expandIntervalBlock would actually turn into phases, not just sets/cycles).
     const isSteady = _isSteadyIntervalBlock(s)
+    const measure = _blockWorkMeasure(s)
     container.innerHTML = `<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0 14px;margin-bottom:8px">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
         <span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">Effort</span>
@@ -2956,12 +2982,14 @@ function renderTemplateSets(containerId, type) {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
         <span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">Work measured by</span>
         <div style="display:flex;gap:4px">
-          ${tog('Time', !s.isDistanceBased, `toggleTsSet(0,'isDistanceBased','${containerId}')`)}
-          ${tog('Distance', s.isDistanceBased, `toggleTsSet(0,'isDistanceBased','${containerId}')`)}
+          ${tog('Time', measure === 'time', `setTsWorkMeasure('time','${containerId}')`)}
+          ${tog('Distance', measure === 'distance', `setTsWorkMeasure('distance','${containerId}')`)}
+          ${tog('Calories', measure === 'calories', `setTsWorkMeasure('calories','${containerId}')`)}
         </div>
       </div>
-      ${!s.isDistanceBased ? row('Work', mini('ts-worksecs-0', `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${fmtRestCountdown(s.workSecs||0)}"`)) : ''}
-      ${s.isDistanceBased ? row(`Work (${window._unitPrefs.cardioDistance === 'mi' ? 'mi' : 'm'})`, mini('ts-workdist-0', `type="number" step="${window._unitPrefs.cardioDistance === 'mi' ? '0.01' : '1'}" inputmode="decimal" placeholder="—"${s.workDistanceM ? ` value="${escapeHtml(String(distanceToPref(s.workDistanceM)))}"` : ''}`)) : ''}
+      ${measure === 'time' ? row('Work', mini('ts-worksecs-0', `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${fmtRestCountdown(s.workSecs||0)}"`)) : ''}
+      ${measure === 'calories' ? row('Work (cal)', mini('ts-workcal-0', 'type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 100"' + (s.workCalories ? ` value="${escapeHtml(String(s.workCalories))}"` : ''))) : ''}
+      ${measure === 'distance' ? row(`Work (${window._unitPrefs.cardioDistance === 'mi' ? 'mi' : 'm'})`, mini('ts-workdist-0', `type="number" step="${window._unitPrefs.cardioDistance === 'mi' ? '0.01' : '1'}" inputmode="decimal" placeholder="—"${s.workDistanceM ? ` value="${escapeHtml(String(distanceToPref(s.workDistanceM)))}"` : ''}`)) : ''}
       <div style="display:${isSteady ? 'none' : 'block'}">
         ${row('Rest', mini('ts-restsecs-0', `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${fmtRestCountdown(s.restSecs||0)}"`))}
         ${row('Sets', mini('ts-sets-0', 'type="number" min="1" placeholder="8"'+(s.sets ? ` value="${escapeHtml(String(s.sets))}"` : '')))}

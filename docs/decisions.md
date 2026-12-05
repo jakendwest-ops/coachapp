@@ -6,6 +6,10 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-05** — Calories for time: `workout_log_sets.calories` (smallint, 0-5000) and a second block flag `isCalorieBased` beside
+`isDistanceBased`, read through `_blockWorkMeasure` (rejected: one `workMeasure` key, which would rewrite 22 readers and every saved block).
+A distance or calorie round is a stopwatch counting up; the finish card is where a round's time and amount are corrected.
+
 **2026-11-17** — Operating-system health check (Jake approved the recommendations): the predictions ledger is retired (file archived to
 `docs/archive/`, `guardrails.mjs` Rule 6 and `os-lint`'s `stale-predictions` removed; rejected: grading 89 old predictions, hours for
 little); `os-lint`'s `masthead-drift` removed (no doc carries a masthead); `/deploy-check` is due at a beta invite, not per release tag;

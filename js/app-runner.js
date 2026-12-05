@@ -1798,7 +1798,7 @@ function renderRunner() {
               <span style="font-size:var(--text-base, 13px);color:var(--text-muted);font-weight:600;width:48px;flex-shrink:0">Set ${i+1}</span>
               <span style="flex:1;display:flex;gap:10px;align-items:center">
                 ${ex.type === 'cardio'
-                  ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${s.duration ? escapeHtml(String(s.duration)) : (_cardioDistanceM(s) > 0 ? fmtDistanceM(_cardioDistanceM(s)) : '—')}</span>`
+                  ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(_cardioRoundText(s))}</span>`
                   : s.distance_m
                     ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${_hasNumVal(s.weight)?fmtWeight(s.weight, { spaced: true }):'—'}</span><span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${s.distance_m} m</span>`
                     : s.duration
@@ -1894,11 +1894,18 @@ function renderRunner() {
           const isInterval = _isIntervalExercise(ex)
           const effDuration = isInterval ? fmtRestCountdown(tgt.workSecs || 0) : tgt.duration
           const effRestMin  = isInterval ? fmtRestCountdown(tgt.restSecs || 0) : tgt.restMin
+          // What the work is measured by (2026-12-05). A distance or calorie BLOCK is "for time": typed by hand it takes a time and
+          // the amount. Old-style steady cardio keeps its distance-only box.
+          const measure = isInterval ? _blockWorkMeasure(tgt) : (distBased ? 'distance' : 'time')
+          const forTime = isInterval && measure !== 'time'
+          const bigInput = 'width:100%;padding:12px;font-size:var(--text-4xl, 24px);font-weight:700;border:2px solid var(--accent);border-radius:var(--radius, 10px);text-align:center;background:var(--bg);color:var(--text)'
+          const inLabel = t => `<div style="font-size:var(--text-xs, 10px);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:4px">${t}</div>`
           return `
           <!-- Cardio targets -->
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
-            ${distBased && _cardioDistanceM(tgt) ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Target: ${fmtDistanceM(_cardioDistanceM(tgt))}</span>` : ''}
-            ${!distBased && effDuration && effDuration !== '0:00' ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Target: ${escapeHtml(normalizeDuration(effDuration))}</span>` : ''}
+            ${measure === 'calories' && tgt.workCalories ? `<span id="wr-cardio-target-cal" style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Target: ${escapeHtml(String(tgt.workCalories))} cal</span>` : ''}
+            ${measure === 'distance' && _cardioDistanceM(tgt) ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Target: ${fmtDistanceM(_cardioDistanceM(tgt))}</span>` : ''}
+            ${measure === 'time' && effDuration && effDuration !== '0:00' ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Target: ${escapeHtml(normalizeDuration(effDuration))}</span>` : ''}
             ${_hasTimeTarget(tgt.pace500Min) ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--accent);color:var(--on-accent);font-weight:600">${escapeHtml(String(tgt.pace500Min))}${tgt.pace500Max && tgt.pace500Max!==tgt.pace500Min?'–'+escapeHtml(String(tgt.pace500Max)):''} /500m</span>` : ''}
             ${_hasTimeTarget(tgt.paceKmMin) ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--accent);color:var(--on-accent);font-weight:600">${escapeHtml(String(tgt.paceKmMin))}${tgt.paceKmMax && tgt.paceKmMax!==tgt.paceKmMin?'–'+escapeHtml(String(tgt.paceKmMax)):''} /km</span>` : ''}
             ${tgt.wattsMin ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--accent);color:var(--on-accent);font-weight:600">${escapeHtml(String(tgt.wattsMin))}${tgt.wattsMax && tgt.wattsMax!==tgt.wattsMin?'–'+escapeHtml(String(tgt.wattsMax)):''} W</span>` : ''}
@@ -1911,7 +1918,13 @@ function renderRunner() {
           <div style="text-align:center;font-size:var(--text-base, 13px);font-weight:700;color:var(--text-muted);margin-bottom:8px">Set ${setNum}</div>
           <!-- Cardio input -->
           <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
-            ${distBased ? `
+            ${forTime ? `
+              <div style="display:flex;gap:8px">
+                <div style="flex:1;min-width:0">${inLabel('Time (MM:SS)')}<input id="wr-cardio-dur" type="text" inputmode="numeric" placeholder="0:00" value="${escapeHtml(normalizeDuration(lastCardio?.duration || ''))}" oninput="this.value=fmtRestInput(this.value)" style="${bigInput}"></div>
+                <div style="flex:1;min-width:0">${measure === 'calories'
+                  ? `${inLabel('Calories')}<input id="wr-cardio-cal" type="number" step="1" min="0" max="5000" inputmode="numeric" placeholder="${escapeHtml(String(tgt.workCalories || '0'))}" value="${escapeHtml(String(tgt.workCalories || ''))}" style="${bigInput}">`
+                  : `${inLabel('Distance (m)')}<input id="wr-cardio-dist" type="number" step="1" inputmode="numeric" placeholder="${_cardioDistanceM(tgt)||'0'}" value="${_cardioDistanceM(tgt)||''}" style="${bigInput}">`}</div>
+              </div>` : distBased ? `
               <div>
                 <div style="font-size:var(--text-xs, 10px);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:4px">Distance achieved (m)</div>
                 <input id="wr-cardio-dist" type="number" step="1" inputmode="numeric" placeholder="${_cardioDistanceM(tgt)||'0'}" value="${_cardioDistanceM(lastCardio)||_cardioDistanceM(tgt)||''}"
@@ -1981,7 +1994,16 @@ function logRunnerSet() {
   let setData
   if (ex.type === 'cardio') {
     const tgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
-    if (tgt.isDistanceBased) {
+    const measure = _isIntervalExercise(ex) ? _blockWorkMeasure(tgt) : (tgt.isDistanceBased ? 'distance' : 'time')
+    if (_isIntervalExercise(ex) && measure !== 'time') {
+      // Distance or calories FOR TIME, typed by hand (2026-12-05): the amount is required, the time is what it took. A time left
+      // blank still logs the amount, as a distance-only round always could.
+      const dur = document.getElementById('wr-cardio-dur')?.value?.trim()
+      const amt = document.getElementById(measure === 'calories' ? 'wr-cardio-cal' : 'wr-cardio-dist')?.value?.trim()
+      if (!amt) { showToast(measure === 'calories' ? 'Enter the calories first' : 'Enter a distance first', 'warn'); return }
+      const time = dur && dur !== '0:00' ? dur : null
+      setData = measure === 'calories' ? { duration: time, calories: amt } : { duration: time, distanceM: amt }
+    } else if (tgt.isDistanceBased) {
       const dist = document.getElementById('wr-cardio-dist')?.value?.trim()
       if (!dist) { showToast('Enter a distance first', 'warn'); return }
       // METRES, matching the input above. Persisted straight to distance_m with no conversion —
@@ -2052,7 +2074,7 @@ function logRunnerSet() {
     // effDuration already makes (2026-08-08 stale-duration fix). Reading .duration unconditionally
     // here would silently fall back to a hardcoded 300s for any interval-shaped next round.
     const nextDur = _isIntervalExercise(ex) ? fmtRestCountdown(nextTgt.workSecs || 0) : nextTgt.duration
-    if (!nextTgt.isDistanceBased) {
+    if (_blockWorkMeasure(nextTgt) === 'time') {   // a distance or calorie round has no countdown to start
       after = () => startIntervalTimer(parseRest(nextDur) || 300)
     }
   }
@@ -2460,7 +2482,7 @@ function _startPhaseAt(idx, startAt) {
     startRestTimer(p.secs, { startAt, phase: true })
     return true
   }
-  if (p.secs == null) { renderIntervalTimer(); return true }   // distance round — Done tap advances
+  if (p.secs == null) { _startStopwatch(startAt); return true }   // distance or calorie round: counts UP, the Done tap advances
   startIntervalPhaseTimer(p.secs, startAt)
   return true
 }
@@ -2489,17 +2511,21 @@ function _finishIntervalExercise() {
 // Records one phase as a logged set. Rest and recovery never reach here — they are timed only
 // (Jake's call: rest 2026-07-23, recovery 2026-07-25, both being rests between efforts). The phase
 // value is what lets the Progress page exclude warmup/cooldown from set counts and volume.
-function _logIntervalPhase(p) {
+// elapsedSecs: a stopwatch round's (distance or calories for time, 2026-12-05) time, taken before the clock was stopped. The amount
+// logged is the target; the finish card is where a round stopped short is corrected.
+function _logIntervalPhase(p, elapsedSecs) {
   const ex = _runner.exercises[_runner.exIdx]
   const g = id => document.getElementById(id)?.value?.trim() || null
   // avgHr/maxHr/avgWatts deliberately NOT read here (2026-08-08) — renderCardioCaptureCard is now the
   // sole writer of those fields, once at exercise-finish; reading them per-phase here as well would be
   // a second writer racing the first, and the DOM nodes this used to read no longer exist.
-  ex.loggedSets.push({
+  const set = {
     phase: p.phase,
-    duration: p.secs != null ? fmtRestCountdown(p.secs) : null,
+    duration: p.secs != null ? fmtRestCountdown(p.secs) : (elapsedSecs > 0 ? fmtRestCountdown(elapsedSecs) : null),
     distanceM: p.distanceM != null ? String(p.distanceM) : g('wr-cardio-dist-opt')
-  })
+  }
+  if (p.calories > 0) set.calories = String(p.calories)   // a block with no calorie target logs none: typed on the finish card
+  ex.loggedSets.push(set)
 }
 
 function startIntervalTimer(secs, startAt) {
@@ -2538,7 +2564,7 @@ function startIntervalTimer(secs, startAt) {
         // keeps its work duration in workSecs, not duration. Found by multi-agent-review as a sibling
         // occurrence of the same bug that fix already closed one call-depth up.
         const nextDur2 = _isIntervalExercise(ex) ? fmtRestCountdown(nextTgt2.workSecs || 0) : nextTgt2.duration
-        _restThen(restSecs, nextTgt2.isDistanceBased ? null : () => startIntervalTimer(parseRest(nextDur2) || 300))
+        _restThen(restSecs, _blockWorkMeasure(nextTgt2) !== 'time' ? null : () => startIntervalTimer(parseRest(nextDur2) || 300))
       }
       renderRunner()
   })
@@ -2595,12 +2621,46 @@ function _intervalTick() {
   }
 }
 
+// ─── THE STOPWATCH (2026-12-05, calories and distance for time) ──────────────────────────────────────────────────────────────────
+// A distance or calorie round has no fixed length, so it counts UP from its start until Done (Jake: "100 cal as fast as possible").
+// It uses the cardio clock's slot (_intervalInterval) so every teardown that stops the clock stops it too, and it is timed from a
+// start time, so a locked phone loses nothing. _intervalEndsAt stays null, so _intervalTick never acts on it. No sound: nothing ends.
+// startAt: when the previous phase ended (a block that ran on while locked), as for the countdown phases.
+function _startStopwatch(startAt) {
+  stopIntervalTimer()
+  _runner._swStartedAt = startAt ?? Date.now()
+  _runner._swPausedMs = null
+  _runner._swShown = null
+  renderIntervalTimer()
+  _runner._intervalInterval = setInterval(_swTick, 250)
+}
+
+function _swElapsedSecs() {
+  if (!_runner || _runner._swStartedAt == null) return 0
+  const ms = _runner._swPausedMs ?? (Date.now() - _runner._swStartedAt)
+  return Math.max(0, Math.floor(ms / 1000))
+}
+
+function _swTick() {
+  if (!_runner || _runner._swStartedAt == null) return
+  const secs = _swElapsedSecs()
+  if (secs === _runner._swShown) return
+  _runner._swShown = secs
+  const el = document.getElementById('wr-interval-countdown')
+  if (el) el.textContent = fmtRestCountdown(secs)
+}
+
 // ─── PAUSE / RESUME / RESET THE CARDIO TIMER (Jake, 2026-12-01) ─────────────────────────────────────────────────────────────────
 // Reset: steady cardio (and a one-round steady-effort block) goes back to before Start with nothing logged, because that is the
 // "started too soon" case; a repeating interval block restarts only the round it is in, and rounds already done stay logged.
-function toggleIntervalPause() { if (_runner?._intervalPausedLeft != null) resumeIntervalTimer(); else pauseIntervalTimer() }
+function _intervalIsPaused() { return _runner?._swStartedAt != null ? _runner._swPausedMs != null : _runner?._intervalPausedLeft != null }
+function toggleIntervalPause() { if (_intervalIsPaused()) resumeIntervalTimer(); else pauseIntervalTimer() }
 
 function pauseIntervalTimer() {
+  if (_runner?._swStartedAt != null) {   // the stopwatch holds what it has counted
+    if (_runner._swPausedMs == null) { _runner._swPausedMs = Date.now() - _runner._swStartedAt; _paintIntervalControls() }
+    return
+  }
   if (!_runner?._intervalInterval || _runner._intervalPausedLeft != null) return
   _intervalTick()
   if (!_runner?._intervalInterval) return
@@ -2609,6 +2669,10 @@ function pauseIntervalTimer() {
 }
 
 function resumeIntervalTimer() {
+  if (_runner?._swStartedAt != null) {
+    if (_runner._swPausedMs != null) { _runner._swStartedAt = Date.now() - _runner._swPausedMs; _runner._swPausedMs = null; _paintIntervalControls() }
+    return
+  }
   if (!_runner || _runner._intervalPausedLeft == null) return
   const left = _runner._intervalPausedLeft
   _runner._intervalPausedLeft = null
@@ -2629,13 +2693,14 @@ function resetIntervalTimer() {
 
 // In place, not a re-render: the overlay holds the optional distance box, and re-mounting it would lose what was typed.
 function _paintIntervalControls() {
-  const paused = _runner._intervalPausedLeft != null
+  const paused = _intervalIsPaused()
   const btn = document.getElementById('wr-int-pause')
   if (btn) btn.textContent = paused ? '▶ Resume' : '⏸ Pause'
   const note = document.getElementById('wr-int-paused')
   if (note) note.style.display = paused ? 'block' : 'none'
   const el = document.getElementById('wr-interval-countdown')
-  if (el) { el.textContent = fmtRestCountdown(_runner._intervalRemaining); el.style.color = paused ? 'var(--text-muted)' : (_runner._intervalRemaining <= 5 ? '#ef4444' : 'var(--accent)') }
+  if (el && _runner._swStartedAt != null) { el.textContent = fmtRestCountdown(_swElapsedSecs()); el.style.color = paused ? 'var(--text-muted)' : 'var(--accent)' }
+  else if (el) { el.textContent = fmtRestCountdown(_runner._intervalRemaining); el.style.color = paused ? 'var(--text-muted)' : (_runner._intervalRemaining <= 5 ? '#ef4444' : 'var(--accent)') }
 }
 
 // Interval-exercise counterpart to startIntervalTimer, for a single timed PHASE (work/warmup/cooldown)
@@ -2682,6 +2747,8 @@ function stopIntervalTimer() {
   _runner._intervalEndsAt = null
   _runner._intervalPausedLeft = null
   _runner._intervalOnEnd = null
+  _runner._swStartedAt = null
+  _runner._swPausedMs = null
   document.getElementById('wr-interval-overlay')?.remove()
 }
 
@@ -2705,9 +2772,12 @@ function renderIntervalTimer() {
   // countdown — the first thing an athlete sees when a distance round starts. Branch on it explicitly:
   // the ring shows no progress (an empty track — not a full circle, which would misleadingly read as
   // "complete") and the countdown number becomes the target distance instead.
+  // ...and since 2026-12-05 that round (distance OR calories for time) runs a stopwatch: the number is the time so far, counting up,
+  // and the target moves to the line under the ring.
   const isDistanceRound = isInterval && p.phase === 'work' && p.secs == null
+  const roundTarget = !isDistanceRound ? '' : p.calories != null ? (p.calories > 0 ? `${p.calories} cal` : '') : fmtDistanceM(p.distanceM)
   const pct = isDistanceRound ? 0 : (secs / total)
-  const countdownDisplay = isDistanceRound ? escapeHtml(fmtDistanceM(p.distanceM)) : fmtRestCountdown(secs)
+  const countdownDisplay = fmtRestCountdown(isDistanceRound ? _swElapsedSecs() : secs)
 
   // Non-interval (steady-state) cardio keeps its original top line and phase caption untouched —
   // out of scope for the whole interval redesign.
@@ -2733,7 +2803,7 @@ function renderIntervalTimer() {
     // cardio path and never touches the phase list. This matters most for a distance work round, where
     // there is no timer to reach zero and this tap is the athlete's ONLY way to end the round.
     doneOnclick = '_doneIntervalPhase()'
-    if (isDistanceRound) doneLabel = `Done — ${fmtDistanceM(p.distanceM)}`
+    if (isDistanceRound) { doneLabel = roundTarget ? `Done — ${roundTarget}` : 'Done'; if (roundTarget) phaseNameLabel = `${phaseNameLabel} · TARGET ${escapeHtml(roundTarget.toUpperCase())}` }
   } else {
     const setNum = ex.loggedSets.length + 1
     const roundLabel = ex.targetSets > 1 ? `Round ${setNum} of ${ex.targetSets}` : `Set ${setNum}`
@@ -2758,14 +2828,14 @@ function renderIntervalTimer() {
     </div>
     <div style="font-size:13px;color:var(--text-muted);margin-bottom:${isInterval ? '4px' : '24px'}">${phaseNameLabel}</div>
     ${isInterval ? `<div style="font-size:var(--text-md, 12px);color:var(--text-muted);margin-bottom:24px">${remainingLine}</div>` : ''}
-    <div style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px;margin-bottom:24px">
+    <div style="width:100%;max-width:340px;display:${isDistanceRound ? 'none' : 'flex'};flex-direction:column;gap:10px;margin-bottom:24px">
       <div>
         <div style="font-size:var(--text-xs, 10px);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:4px">Distance covered (m) — optional</div>
         <input id="wr-cardio-dist-opt" type="number" step="1" inputmode="numeric" placeholder="e.g. 1240"
           style="width:100%;padding:10px 12px;font-size:var(--text-2xl, 18px);font-weight:700;border:2px solid var(--border);border-radius:var(--radius, 10px);text-align:center;background:var(--surface);color:var(--text)">
       </div>
     </div>
-    ${isDistanceRound ? '' : `<div id="wr-int-paused" style="display:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--warning-text, #b45309);margin:-12px 0 12px">Paused · no beeps while paused</div>
+    ${`<div id="wr-int-paused" style="display:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--warning-text, #b45309);margin:-12px 0 12px">${isDistanceRound ? 'Paused' : 'Paused · no beeps while paused'}</div>
     <div style="width:100%;max-width:340px;display:flex;gap:10px;margin-bottom:10px">
       <button type="button" id="wr-int-pause" onclick="event.stopPropagation();toggleIntervalPause()" style="${_INT_CTRL_BTN}">⏸ Pause</button>
       <button type="button" id="wr-int-reset" onclick="event.stopPropagation();resetIntervalTimer()" style="${_INT_CTRL_BTN}">↺ Reset</button>
@@ -2792,8 +2862,9 @@ function _doneIntervalPhase() {
   const ex = _runner.exercises[_runner.exIdx]
   const p = (ex.phases || [])[_runner._phaseIdx]
   if (!p) return
+  const elapsed = _runner._swStartedAt != null ? _swElapsedSecs() : null   // read before stopIntervalTimer clears it
   stopIntervalTimer()
-  if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p)
+  if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p, elapsed)
   // Same guard as startIntervalPhaseTimer's zero-tick (this function deliberately mirrors it, per the
   // comment above): only renderRunner() when _advancePhase() didn't already render for itself, so a
   // manual "Done" tap on the LAST phase of the LAST exercise doesn't repaint over showRunnerFinish().
@@ -3058,9 +3129,29 @@ function _saveCardioCaptureToggles(t) {
 // onContinue is stashed on _runner so the toggle handler (which only knows the exercise index,
 // not the caller's own closure) can re-invoke this exact render after a chip flips, without losing
 // track of what "done" means for this particular call site (next exercise vs rest vs finish).
+// The rounds on the finish card (2026-12-05, calories / distance for time): each countable round's time and amount, correctable
+// before the session saves. A stopwatch round logged its target and its time on Done; this is where "stopped at 90 cal" becomes 90.
+// A timed round (8 x 1:00 max cal, 10:00 max cal) gets a Calories box per round when the Calories chip is on. Warm-up and
+// cool-down are never a result, so they get no row (the same rule as _countableSets).
+function _captureMeasure(ex) { return _isIntervalExercise(ex) ? _blockWorkMeasure(ex.sets_json?.[0]) : 'time' }
+function _captureRounds(ex) { return ex.loggedSets.map((s, i) => ({ s, i })).filter(({ s }) => !s.phase || s.phase === 'work') }
+function _captureRoundValues() {
+  const r = {}
+  document.querySelectorAll('[id^="wr-capture-r"]').forEach(el => {
+    const m = el.id.match(/^wr-capture-r(\d+)-(time|dist|cal)$/)
+    if (m) (r[m[1]] = r[m[1]] || {})[m[2]] = el.value
+  })
+  return r
+}
+
 function renderCardioCaptureCard(ex, onContinue, prefill = {}) {
   _runner._captureOnContinue = onContinue
   const t = _loadCardioCaptureToggles()
+  const measure = _captureMeasure(ex)
+  const showCal = measure === 'calories' || t.calories, showTime = measure !== 'time', showDist = measure === 'distance'
+  const rounds = (showCal || showTime) ? _captureRounds(ex) : []
+  const rp = prefill.rounds || {}
+  const rv = (i, k, v) => rp[i]?.[k] ?? String(v ?? '')
   // Same prescribed-target lookup the pre-Start card used — carries the hrZoneMin/wattsMin hint
   // through so the placeholder regression Agent C flagged (values shown while typing) doesn't reappear.
   const tgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
@@ -3082,13 +3173,20 @@ function renderCardioCaptureCard(ex, onContinue, prefill = {}) {
       </div>
       <div style="flex:1;overflow-y:auto;padding:16px 20px">
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
-          ${chip('HR', 'hr')}${chip('Watts', 'watts')}${chip('Pace', 'pace')}${chip('Stroke rate', 'strokeRate')}
+          ${chip('HR', 'hr')}${chip('Watts', 'watts')}${chip('Pace', 'pace')}${chip('Stroke rate', 'strokeRate')}${measure === 'calories' ? '' : chip('Calories', 'calories')}
         </div>
+        ${rounds.length ? `<div id="wr-capture-rounds" style="margin-bottom:6px">${rounds.map(({ s, i }, n) => `
+          <div style="display:flex;gap:8px;align-items:flex-end">
+            ${rounds.length > 1 ? `<div style="width:44px;flex-shrink:0;font-size:var(--text-base, 13px);font-weight:700;color:var(--text-muted);padding-bottom:24px">R${n + 1}</div>` : ''}
+            ${showTime ? field('Time', `wr-capture-r${i}-time`, rv(i, 'time', s.duration), 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"', 'flex:1;min-width:0;margin-bottom:10px') : ''}
+            ${showDist ? field('Distance (m)', `wr-capture-r${i}-dist`, rv(i, 'dist', s.distanceM), 'type="number" inputmode="numeric" step="1" min="0"', 'flex:1;min-width:0;margin-bottom:10px') : ''}
+            ${showCal ? field('Calories', `wr-capture-r${i}-cal`, rv(i, 'cal', s.calories), 'type="number" inputmode="numeric" step="1" min="0" max="5000"', 'flex:1;min-width:0;margin-bottom:10px') : ''}
+          </div>`).join('')}</div>` : ''}
         ${t.hr ? `<div style="display:flex;gap:8px;margin-bottom:10px">${field('Avg HR (bpm)', 'wr-capture-avg-hr', prefill.avgHr, `type="number" inputmode="numeric" step="1" min="20" max="250" placeholder="${escapeHtml(String(tgt.hrZoneMin||''))}"`, 'flex:1')}${field('Max HR (bpm)', 'wr-capture-max-hr', prefill.maxHr, `type="number" inputmode="numeric" step="1" min="20" max="250" placeholder="${escapeHtml(String(tgt.hrZoneMax||''))}"`, 'flex:1')}</div>` : ''}
         ${t.watts ? field('Avg watts', 'wr-capture-watts', prefill.watts, `type="number" inputmode="numeric" step="1" min="0" max="2000" placeholder="${escapeHtml(String(tgt.wattsMin||''))}"`) : ''}
         ${t.pace ? field('Pace /500m', 'wr-capture-pace', prefill.pace, 'type="text" inputmode="numeric" placeholder="e.g. 2:07" oninput="this.value=fmtRestInput(this.value)"') : ''}
         ${t.strokeRate ? field('Stroke rate (spm)', 'wr-capture-stroke-rate', prefill.strokeRate, 'type="number" inputmode="numeric" step="1" min="0" max="100"') : ''}
-        ${!t.hr && !t.watts && !t.pace && !t.strokeRate ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px);text-align:center;padding:24px 0">Nothing toggled on — tap a chip above, or just continue.</p>` : ''}
+        ${!t.hr && !t.watts && !t.pace && !t.strokeRate && !rounds.length ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px);text-align:center;padding:24px 0">Nothing toggled on — tap a chip above, or just continue.</p>` : ''}
       </div>
       <div style="padding:16px 20px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px">
         <button onclick="_applyCardioCapture(_runner.exercises[_runner.exIdx]);_runner._captureOnContinue()" style="width:100%;padding:16px;border:none;border-radius:var(--radius-md, 12px);background:var(--accent);color:var(--on-accent);font-size:var(--text-xl, 16px);font-weight:800;cursor:pointer">Continue</button>
@@ -3107,7 +3205,8 @@ function _toggleCardioCaptureMetric(key) {
     maxHr: document.getElementById('wr-capture-max-hr')?.value || '',
     watts: document.getElementById('wr-capture-watts')?.value || '',
     pace:  document.getElementById('wr-capture-pace')?.value || '',
-    strokeRate: document.getElementById('wr-capture-stroke-rate')?.value || ''
+    strokeRate: document.getElementById('wr-capture-stroke-rate')?.value || '',
+    rounds: _captureRoundValues()
   }
   const t = _loadCardioCaptureToggles()
   t[key] = !t[key]
@@ -3130,6 +3229,14 @@ function _applyCardioCapture(ex) {
   //
   // Fall back to the literal last row when there is no countable one (an exercise that was only ever
   // warmup + cool-down), since keeping the number somewhere beats dropping it outright.
+  // Each round's time / distance / calories, where the card showed a box for it (2026-12-05). A cleared box means "not recorded".
+  ex.loggedSets.forEach((set, i) => {
+    const v = k => { const el = document.getElementById(`wr-capture-r${i}-${k}`); return el ? el.value.trim() : undefined }
+    const time = v('time'), dist = v('dist'), cal = v('cal')
+    if (time !== undefined) set.duration = time && time !== '0:00' ? time : null
+    if (dist !== undefined) set.distanceM = dist || null
+    if (cal !== undefined)  set.calories = cal || null
+  })
   const countable = _countableSets(ex.loggedSets)
   const last = countable[countable.length - 1] || ex.loggedSets[ex.loggedSets.length - 1]
   if (!last) return
@@ -3149,12 +3256,20 @@ function _applyCardioCapture(ex) {
 function _isCardioSetShape(s) {
   if (!s) return false
   if (s.reps != null && s.reps !== '') return false
-  return (s.duration != null && s.duration !== '') || (s.distanceM != null && s.distanceM !== '') || s.phase != null
+  return (s.duration != null && s.duration !== '') || (s.distanceM != null && s.distanceM !== '') || _hasNumVal(s.calories) || s.phase != null
+}
+
+// One logged cardio round as a line: its time (or, with none, its distance), then its calories (2026-12-05).
+function _cardioRoundText(s) {
+  const main = s?.duration ? String(s.duration) : (_cardioDistanceM(s) > 0 ? fmtDistanceM(_cardioDistanceM(s)) : null)
+  const parts = [main, _hasNumVal(s?.calories) ? `${s.calories} cal` : null].filter(Boolean)
+  return parts.length ? parts.join(' · ') : '—'
 }
 
 function editRunnerSet(exIdx, setIdx) {
   const s = _runner.exercises[exIdx].loggedSets[setIdx]
   if (!s) return
+  const withCal = _hasNumVal(s.calories) || _captureMeasure(_runner.exercises[exIdx]) === 'calories'
   // Re-entrancy guard. Without it a double-tap on ✎ appended TWO overlays sharing the same input ids.
   // The user sees and types into the second (painted on top); saveEditRunnerSet then calls
   // getElementById, which resolves to the FIRST, buried one — still holding the original pre-filled
@@ -3176,7 +3291,11 @@ function editRunnerSet(exIdx, setIdx) {
         <div style="flex:1">
           <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">Distance (m)</label>
           <input id="wr-edit-distance" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${escapeHtml(s.distanceM == null ? '' : String(s.distanceM))}" placeholder="—" type="number">
-        </div>` : `
+        </div>${withCal ? `
+        <div style="flex:1">
+          <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">Calories</label>
+          <input id="wr-edit-calories" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${escapeHtml(s.calories == null ? '' : String(s.calories))}" placeholder="—" type="number" min="0" max="5000">
+        </div>` : ''}` : `
         <div style="flex:1">
           <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">${window._unitPrefs.weight}</label>
           <input id="wr-edit-weight" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" ${s.weight === 'BW' ? 'value="BW"' : (_hasNumVal(s.weight) ? weightInputAttrs(s.weight) : 'value=""')} placeholder="—">
@@ -3206,16 +3325,18 @@ function saveEditRunnerSet(exIdx, setIdx) {
     // Save did nothing, every time, with no message. Found by the weekly full-file review.
     const duration = document.getElementById('wr-edit-duration')?.value.trim()
     const distance = document.getElementById('wr-edit-distance')?.value.trim()
+    const calEl = document.getElementById('wr-edit-calories'), calories = calEl?.value.trim()
     // A distance-only round (isDistanceBased) legitimately has no duration, so require ONE of the two
     // rather than duration outright — demanding a time here would refuse a legitimate Skierg round.
-    if ((!duration || duration === '0:00') && !distance) {
-      showToast('Enter a time or a distance', 'warn')
+    if ((!duration || duration === '0:00') && !distance && !calories) {
+      showToast(calEl ? 'Enter a time, a distance or calories' : 'Enter a time or a distance', 'warn')
       return
     }
     // null, not '', when a field is cleared: _cardioDistanceM treats '' and null alike, but `duration`
     // is read as a display string elsewhere and an empty string would render as a blank time rather
     // than falling back. Keeps the shape identical to what logRunnerSet writes.
     patch = { duration: duration || null, distanceM: distance || null }
+    if (calEl) patch.calories = calories || null
   } else {
     const weight = weightFromInput(document.getElementById('wr-edit-weight')) ?? ''
     const reps   = document.getElementById('wr-edit-reps')?.value.trim()
@@ -4107,6 +4228,9 @@ async function saveRunnerSession() {
         // or an in-flight session started before this change still saves the right number.
         if (s.distanceM)     row.distance_m = Math.round(parseFloat(s.distanceM))
         else if (s.distance) row.distance_m = Math.round(parseFloat(s.distance) * 1000)
+        // Calories (2026-12-05). Out of the column's 0-5000 CHECK the value is dropped, not sent: one bad number must not fail the
+        // batched insert for the whole session (the pace_500m_secs rule above). Number, not parseInt: "1e9" is not 1 cal, "12.9" not 12.
+        if (_hasNumVal(s.calories)) { const c = Number(s.calories); if (Number.isInteger(c) && c >= 0 && c <= 5000) row.calories = c }
         // Interval phase (warmup/work/cooldown only — _logIntervalPhase's own guard is the sole
         // producer of this key; rest/recovery/countdown never reach it). Ordinary strength sets and
         // steady-state cardio sets never carry `phase`, so the column stays null for them — matching
@@ -4295,6 +4419,7 @@ function flushLogState() {
       if (block.type === 'cardio') {
         set.duration = g(`ls-dur-${bi}-${si}`)
         set.distanceM = distanceFromPref(g(`ls-dist-${bi}-${si}`)) ?? ''   // METRES (2026-07-22) — see _cardioDistanceM
+        set.calories  = g(`ls-cal-${bi}-${si}`)   // 2026-12-05
       } else {
         set.repsMin = g(`ls-rmin-${bi}-${si}`)
         set.repsMax = g(`ls-rmax-${bi}-${si}`) || set.repsMin
@@ -4453,13 +4578,14 @@ function renderLogExercises() {
     // Mobile: Set | Reps | Weight | RPE | ×
     // Desktop: Set | RepsMin | RepsMax | Weight | PctMin | PctMax | Effort | Rest | ×
     const GRID = isCardio
-      ? (isMobile ? '24px 1fr 1fr 28px' : '28px 1fr 1fr 22px')
+      ? (isMobile ? '24px 1fr 1fr 1fr 28px' : '28px 1fr 1fr 1fr 22px')   // Duration | Distance | Calories (2026-12-05)
       : (isMobile ? '24px 1fr 1fr 56px 28px' : '28px 42px 42px 58px 42px 42px 52px 54px 22px')
 
     const colHeaders = isCardio ? `
       ${hdr('')}
       ${hdr('Duration')}
       ${hdr(`Distance (${window._unitPrefs.cardioDistance === 'mi' ? 'mi' : 'm'})`)}
+      ${hdr('Cal')}
       <span></span>
     ` : isMobile ? `
       ${hdr('#')}
@@ -4503,6 +4629,7 @@ function renderLogExercises() {
           ${isCardio ? `
             <input id="ls-dur-${bi}-${si}" ${si_style} type="text" placeholder="0:00" value="${escapeHtml(String(s.duration || '0:00'))}" oninput="this.value=fmtRestInput(this.value)">
             <input id="ls-dist-${bi}-${si}" ${si_style} type="number" step="${window._unitPrefs.cardioDistance === 'mi' ? '0.01' : '1'}" inputmode="decimal" placeholder="${window._unitPrefs.cardioDistance === 'mi' ? 'mi' : 'm'}" value="${_cardioDistanceM(s) ? distanceToPref(_cardioDistanceM(s)) : ''}">
+            <input id="ls-cal-${bi}-${si}" ${si_style} type="number" step="1" min="0" max="5000" inputmode="numeric" placeholder="cal" value="${escapeHtml(String(s.calories ?? ''))}">
           ` : isMobile ? `
             <input id="ls-rmin-${bi}-${si}" ${si_style} inputmode="numeric" placeholder="reps" value="${escapeHtml(String(s.repsMin || ''))}">
             <input id="ls-weight-${bi}-${si}" ${si_style} inputmode="decimal" step="0.5" placeholder="${window._unitPrefs.weight}" ${_hasNumVal(s.weight) ? weightInputAttrs(s.weight) : 'value=""'}>
@@ -4748,6 +4875,7 @@ async function saveWorkoutSession(clientId) {
         // half-filled modal from before this change still saves the right number.
         if (s.distanceM)     row.distance_m = Math.round(parseFloat(s.distanceM))
         else if (s.distance) row.distance_m = Math.round(parseFloat(s.distance) * 1000)
+        if (_hasNumVal(s.calories)) { const c = Number(s.calories); if (Number.isInteger(c) && c >= 0 && c <= 5000) row.calories = c }   // as saveRunnerSession
       } else {
         const rMin = parseInt(s.repsMin)
         if (!isNaN(rMin)) row.reps_achieved = rMin
@@ -5023,6 +5151,7 @@ async function openWorkoutLog(logId, clientId) {
         const mt = _resolveMetricType(ex.metric_type, ex.exercise_type, sets[0])
         const isJumpHeight = mt === 'jump_height'
         const isJumpDistance = mt === 'jump_distance'
+        const hasCal   = isCardio && sets.some(s => _hasNumVal(s.calories))   // a Calories column only where one was recorded (2026-12-05)
         const hasRpe   = !isCardio && !isJumpHeight && !isJumpDistance && sets.some(s => s.effort_value != null)
         // Effort is stored WITH its scale (`effort_type`: 'rpe' | 'rir'), and the two run in OPPOSITE
         // directions — RIR 2 means two reps left in the tank (near-maximal), RPE 2 is a warmup. So
@@ -5079,7 +5208,7 @@ async function openWorkoutLog(logId, clientId) {
                       <th style="${thStyle}">Set</th>
                       ${hasTarget ? '<th class="sr-th">Target</th>' : ''}
                       ${isCardio
-                        ? `<th style="${thStyle}">Duration</th><th style="${thStyle}">Distance</th>`
+                        ? `<th style="${thStyle}">Duration</th><th style="${thStyle}">Distance</th>${hasCal ? `<th style="${thStyle}">Calories</th>` : ''}`
                         : isJumpHeight
                         ? `<th style="${thStyle}">Height (${window._unitPrefs.jumpHeight === 'in' ? 'in' : 'cm'})</th><th style="${thStyle}">Jumps</th>`
                         : isJumpDistance
@@ -5094,7 +5223,7 @@ async function openWorkoutLog(logId, clientId) {
                         <td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px);color:var(--text-muted);font-weight:600">${setLabels[si]}</td>
                         ${hasTarget ? `<td class="sr-td" data-sr-target>${escapeHtml(targetFor(s, si) || '—')}</td>` : ''}
                         ${isCardio
-                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${s.duration_seconds ? fmtDuration(s.duration_seconds) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.distance_m) ? fmtDistanceM(s.distance_m) : '—'}</td>`
+                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${s.duration_seconds ? fmtDuration(s.duration_seconds) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.distance_m) ? fmtDistanceM(s.distance_m) : '—'}</td>${hasCal ? `<td style="padding:8px 0 8px 12px;font-size:var(--text-base, 13px)" data-cal>${_hasNumVal(s.calories) ? escapeHtml(String(s.calories)) : '—'}</td>` : ''}`
                           : isJumpHeight
                           ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.height_cm) ? fmtJumpHeight(s.height_cm, { spaced: true }) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${s.reps_achieved || '—'}</td>`
                           : isJumpDistance

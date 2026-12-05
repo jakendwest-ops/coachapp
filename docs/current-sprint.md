@@ -12,8 +12,8 @@ Tag-gated releases (`docs/releases/*.md`, `scripts/release.mjs`), not sprints; t
 
 ## In flight
 
-Jake's order (2026-12-01): calories-for-time cardio ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md), one SQL
-column), then its Progress view, then supersets in three pieces ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)).
+Jake's order (2026-12-01): calories-for-time cardio ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md); C1 built
+2026-12-05, column added, not released), then its Progress view (C2), then supersets in three pieces ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)).
 Each needs his "approved". Coach screens parked (2026-11-17). Waiting on Jake: a real-workout check of the beeps and timers, and the
 `fixed-awaiting-jake` rows in [bugs/](bugs/).
 

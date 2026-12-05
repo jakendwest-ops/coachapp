@@ -1322,6 +1322,7 @@ export type Database = {
           amrap: boolean | null
           avg_hr: number | null
           avg_watts: number | null
+          calories: number | null
           countdown_seconds: number | null
           created_at: string | null
           distance_m: number | null
@@ -1356,6 +1357,7 @@ export type Database = {
           amrap?: boolean | null
           avg_hr?: number | null
           avg_watts?: number | null
+          calories?: number | null
           countdown_seconds?: number | null
           created_at?: string | null
           distance_m?: number | null
@@ -1390,6 +1392,7 @@ export type Database = {
           amrap?: boolean | null
           avg_hr?: number | null
           avg_watts?: number | null
+          calories?: number | null
           countdown_seconds?: number | null
           created_at?: string | null
           distance_m?: number | null
