@@ -4,7 +4,7 @@ status: open
 priority: medium
 reported: 2026-12-05
 status_detail: "Found by Claude 2026-12-05 while checking A3 against live data (read-only). Not fixed: it needs a call on what a goal with no start should show."
-closing_conditions: "A goal with no start value whose target is below its current number never draws a full bar or '0 to go' until the target is reached, on both the goal card (_goalNums/_goalFrac) and Today's goal tile (_goalPct), with a test that goes red on the current code."
+closing_conditions: "Closes when: a goal with no start value whose target is below its current number never draws a full bar or '0 to go' until the target is reached, on both the goal card (_goalNums/_goalFrac) and Today's goal tile (_goalPct), with a test that goes red on the current code."
 ---
 
 # A downward goal saved without a start reads as reached

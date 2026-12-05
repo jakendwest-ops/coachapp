@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-hash-routing-start-tab-and-scroll-position
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A6), which Jake asked to have logged. Not fixed."
+status_detail: "Fixed 2026-12-05 (uncommitted at writing). A typed #page opens, and a fresh open lands on Today while a reload keeps the page: both tests red on the old code, green on the new. The scroll reset is in, but its test passes on the old code too (each page swaps to a short Loading screen first, which already pulls the scroll to 0), so that part is UNPROVEN: it needs Jake to say whether a tab still opens part-way down."
 closing_conditions: "Each of the three has a spec that goes red on the current code: a typed hash shows its page, a fresh open lands on Today (unless Jake decides otherwise), and a tab switch starts at the top."
 ---
 

@@ -1174,7 +1174,7 @@ async function renderExerciseLibrary(el) {
       groups[g].push(e)
     })
     return Object.entries(groups).sort().map(([group, exs]) => `
-      <div style="margin-bottom:24px">
+      <div class="exl-group" style="margin-bottom:24px">
         <div class="section-header"><h3 class="section-title">${escapeHtml(group)}</h3></div>
         <div class="list">
           ${exs.map(e => `
@@ -1192,9 +1192,12 @@ async function renderExerciseLibrary(el) {
   }
 
   el.innerHTML = `
-    <div style="display:flex;justify-content:flex-end;margin-bottom:16px">
-      <button class="btn-primary" onclick="showAddExerciseModal()">+ Add exercise</button>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
+      ${exercises.length ? `<input id="exl-search" type="search" class="field-input" style="flex:1;min-width:0;margin:0" placeholder="Search exercises" aria-label="Search exercises"
+        value="${escapeHtml(_exlSearchTerm)}" oninput="filterExerciseLibrary(this.value)" autocomplete="off">` : '<div style="flex:1"></div>'}
+      <button class="btn-primary" style="flex-shrink:0" onclick="showAddExerciseModal()">+ Add exercise</button>
     </div>
+    <div id="exl-no-matches" style="display:none;padding:24px;text-align:center;color:var(--text-muted)">No exercises match that search.</div>
     ${exercises.length === 0 ? `
       <div class="empty-state">
         <div class="empty-icon">🏋️</div>
@@ -1210,6 +1213,33 @@ async function renderExerciseLibrary(el) {
       </div>
     ` : ''}
   `
+  if (_exlSearchTerm) filterExerciseLibrary(_exlSearchTerm)   // an edit or add re-renders the list: keep it filtered
+}
+
+// The Exercise library's search (2026-12-05 audit A13: ~150 exercises and no way to find one). The same show/hide pass as
+// filterTemplates: every row is already drawn, so no query per keystroke. A group left with no row hides its heading too. The term
+// survives the re-render after an edit, which is the page's round trip (find one, Edit, save, back to the list).
+let _exlSearchTerm = ''
+
+function filterExerciseLibrary(term) {
+  _exlSearchTerm = term || ''
+  const q = _exlSearchTerm.trim().toLowerCase()
+  const host = document.getElementById('workout-tab-content')
+  if (!host) return
+  let shown = 0
+  for (const group of host.querySelectorAll('.exl-group')) {
+    let inGroup = 0
+    for (const row of /** @type {NodeListOf<HTMLElement>} */ (group.querySelectorAll('.list-row'))) {
+      const hit = !q || (row.querySelector('.row-name')?.textContent || '').toLowerCase().includes(q)
+      row.style.display = hit ? '' : 'none'
+      if (hit) inGroup++
+    }
+    const groupEl = /** @type {HTMLElement} */ (group)
+    groupEl.style.display = inGroup ? '' : 'none'
+    if (!group.closest('#exl-archived-list')) shown += inGroup
+  }
+  const none = document.getElementById('exl-no-matches')
+  if (none) none.style.display = shown || !q ? 'none' : ''
 }
 
 function _toggleArchivedExerciseLibrary() {
@@ -1596,6 +1626,7 @@ async function openTemplate(id, ctx = {}) {
     log.warn('openTemplate', 'repaint suppressed -- dirty draft for this id', { id })
     return
   }
+  if (_subViewEnter('workout:' + id, ctx)) return   // its own history entry, so the phone's Back returns here (2026-12-05 audit A5)
 
   // Which template the editor is CURRENTLY showing. A queued reorder compares against this to notice
   // that the ground moved under it — see moveTemplateExercise's stale-capture guard.
@@ -2064,7 +2095,7 @@ function flushTemplateSets(containerId) {
     set('cycles',        num('ts-cycles-0'))
     set('cooldownSecs',  mmss('ts-cooldown-0'))
     { const el = document.getElementById('ts-workdist-0'); if (el) s.workDistanceM = distanceFromPref(el.value) ?? null }
-    { const el = document.getElementById('ts-workcal-0'); if (el) { const c = parseInt(el.value, 10); s.workCalories = c > 0 ? c : null } }
+    { const el = /** @type {HTMLInputElement|null} */ (document.getElementById('ts-workcal-0')); if (el) { const c = parseInt(el.value, 10); s.workCalories = c > 0 ? c : null } }
   }
   ;(window._templateSets || []).forEach((s, i) => {
     s.repsMin      = document.getElementById(`ts-rmin-${i}`)?.value     ?? s.repsMin
@@ -2126,7 +2157,7 @@ function toggleTsSet(i, prop, containerId) {
 // (isDistanceBased predates calories and 22 places read it). Values typed for the other modes stay on the block, as they always have.
 function setTsWorkMeasure(mode, containerId) {
   flushTemplateSets(containerId)
-  const s = window._templateSets[0]
+  const s = /** @type {any} */ (window)._templateSets[0]
   s.isDistanceBased = mode === 'distance'
   s.isCalorieBased  = mode === 'calories'
   renderTemplateSets(containerId, 'interval')

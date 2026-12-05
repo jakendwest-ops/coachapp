@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-page-behind-the-runner-is-not-inert
-status: open
+status: fixed-awaiting-jake
 priority: low
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A16), which Jake asked to have logged. Not fixed."
+status_detail: "Fixed 2026-12-05 (uncommitted at writing): #app-shell is inert and aria-hidden while #workout-runner exists, watched on <body> so every open and close path is covered. tests/audit-runner-page-behind-is-inert-2026-12-05.spec.js: red on the old code, green on the new."
 closing_conditions: "The page behind an open runner is inert or aria-hidden, with a spec that goes red on the current code."
 ---
 

@@ -171,6 +171,8 @@ Archived verbatim on 2026-11-10: [archive/schema-changes-2026-07-12-to-2026-08-2
 
 **goals.linked_metric, goals.linked_exercise_id** (2026-11-08): a goal that follows body weight or a lift. Progress is derived when read, never stored; see scripts/add-goal-links-2026-11-08.sql.
 
+**workout_log_sets.calories** (2026-12-05, smallint 0-5000, nullable): calories the machine showed on a calories-for-time effort. The prescribed side is `sets_json.workCalories` (jsonb, no migration); see scripts/add-calories-2026-12-05.sql.
+
 ## Requires Validation
 
 - This file was reconciled against migrations through 2026-08-24 in its original Vault form; this

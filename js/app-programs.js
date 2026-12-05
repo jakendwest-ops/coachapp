@@ -1341,6 +1341,7 @@ function _periodizationLabel(ph) {
 }
 
 async function openProgram(programId) {
+  if (_subViewEnter('plan:' + programId)) return   // its own history entry, so the phone's Back returns here (2026-12-05 audit A5)
   const el = document.getElementById('main-content')
   log.info('openProgram', 'loading', { programId })
   el.innerHTML = '<div class="loading-state">Loading…</div>'

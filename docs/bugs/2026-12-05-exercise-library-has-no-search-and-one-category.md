@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-exercise-library-has-no-search-and-one-category
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A13), which Jake asked to have logged. Not fixed."
+status_detail: "Search fixed 2026-12-05 (uncommitted at writing): a box above the list filters as you type, hides an emptied group, says when nothing matches and keeps the term across an edit. tests/audit-library-search-2026-12-05.spec.js: red on the old code, green on the new. The categories (nearly all Other) are untouched: Jake's call."
 closing_conditions: "The library can be searched, with a spec that goes red on the current code; categories by Jake's decision."
 ---
 

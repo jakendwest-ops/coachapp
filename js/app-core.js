@@ -1374,25 +1374,21 @@ async function showApp() {
   if (currentUser?.id === _bootUid) _errorReportingUid = _bootUid
 
   applyRoleUI()
+  // The page in the address (#progress; a reload keeps it), otherwise the role's home. A fresh open lands on Today (Jake, 2026-12-05,
+  // after the UX audit's A6): it used to fall back to the last page in localStorage, so opening the app showed whatever tab was left.
+  const hashPage = _hashPage()
+  navigate(hashPage && _validPages().includes(hashPage) ? hashPage : _defaultPage(), 'replace')
+}
+
+// The page part of the address: '#workouts/plan-<id>' -> 'workouts'.
+function _hashPage() { return window.location.hash.replace(/^#/, '').split('/')[0] }
+function _defaultPage() { const role = currentProfile?.role; return role === 'client' ? 'client-dashboard' : role === 'solo' ? 'solo-dashboard' : 'dashboard' }
+// The pages an address may open, per role. 'goals' added 2026-08-30 (a route to renderClientGoals for solo, which had no way to CREATE a goal).
+function _validPages() {
   const role = currentProfile?.role
-  const defaultPage = role === 'client' ? 'client-dashboard' : role === 'solo' ? 'solo-dashboard' : 'dashboard'
-  const clientPages = ['client-dashboard', 'workouts', 'calendar', 'progress', 'settings']
-  // 'goals' added 2026-08-30. renderClientGoals -- the full goals UI with add/open/edit/delete,
-  // milestones and progress updates -- already existed but was reachable ONLY from the coach's
-  // client-profile tab (app-clients.js:338). A solo user's only goals surface was the dashboard
-  // card, which could list them and tick milestones but could not CREATE one. This is a route, not
-  // a feature: the UI is scoped purely by .eq('client_id', ...) and is solo-safe as written.
-  const soloPages   = ['solo-dashboard', 'workouts', 'library', 'programs', 'calendar', 'progress', 'goals', 'settings']
-  const coachPages  = ['dashboard', 'clients', 'workouts', 'calendar', 'programs', 'settings']
-  const validPages  = role === 'client' ? clientPages : role === 'solo' ? soloPages : coachPages
-
-  // Read page from hash (e.g. #dashboard → 'dashboard')
-  const hashPage = window.location.hash.replace(/^#/, '').split('/')[0]
-  if (hashPage && validPages.includes(hashPage)) { navigate(hashPage, 'replace'); return }
-
-  // Fall back to localStorage then role default
-  const stored = localStorage.getItem('_activePage')
-  navigate(stored && validPages.includes(stored) ? stored : defaultPage, 'replace')
+  if (role === 'client') return ['client-dashboard', 'workouts', 'calendar', 'progress', 'settings']
+  if (role === 'solo') return ['solo-dashboard', 'workouts', 'library', 'programs', 'calendar', 'progress', 'goals', 'settings']
+  return ['dashboard', 'clients', 'workouts', 'calendar', 'programs', 'settings']
 }
 
 async function loadUserInfo() {
@@ -1840,6 +1836,14 @@ function _pageScopedContainer(el, page) {
   })
 }
 
+// The sidebar and the phone bar light the tab a page lives under, each by its own rule.
+function _lightNav(page) {
+  const lit = _navLit(page)
+  const barLit = _navLitFor(_navView(), page)
+  document.querySelectorAll('.nav-item').forEach(el => { el.classList.toggle('active', el.getAttribute('data-page') === lit) })
+  document.querySelectorAll('.bottom-nav-item').forEach(el => { el.classList.toggle('active', el.getAttribute('data-page') === barLit) })
+}
+
 function _navigateNow(page, _historyOp = 'push') {
   // The consent gate is a GATE, not a dialog — it is the one overlay this must not clear.
   // Guarded HERE rather than in each caller because every route into the app funnels through
@@ -1853,18 +1857,19 @@ function _navigateNow(page, _historyOp = 'push') {
   document.querySelectorAll('.modal-overlay').forEach(m => m.remove())
   // Personal view's Goals live in Progress (2026-10-31): an old link, a saved page or the dashboard card that names 'goals' lands there.
   if (page === 'goals' && _isPersonalView()) { /** @type {any} */ (window)._progressTab = 'Goals'; page = 'progress' }
-  if (currentPage && currentPage !== page) window._prevPage = currentPage
+  const changed = currentPage !== page
+  if (currentPage && changed) window._prevPage = currentPage
   currentPage = page
-  localStorage.setItem('_activePage', page)
+  _subViewCurrent = null   // a page, not a plan or a workout opened inside it
+  localStorage.removeItem('_activePage')   // the old "reopen the last page" key; nothing reads it since the 2026-12-05 audit (A6)
   if (_historyOp === 'push')    history.pushState({ page }, '', '#' + page)
   else if (_historyOp === 'replace') history.replaceState({ page }, '', '#' + page)
+  // A different page opens at its top (2026-12-05 audit A6: Train opened mid-list, where the last page had been scrolled to).
+  if (changed) { const mc = document.getElementById('main-content'); if (mc) mc.scrollTop = 0; window.scrollTo(0, 0) }
 
   // In Personal view a page that is no longer a destination lights the tab it lives under (Calendar → Today, Library → More…); on the
   // coach's phone bar Workouts and Settings light More (MVP 8). The sidebar and the bar each light by their own rule.
-  const lit = _navLit(page)
-  const barLit = _navLitFor(_navView(), page)
-  document.querySelectorAll('.nav-item').forEach(el => { el.classList.toggle('active', el.getAttribute('data-page') === lit) })
-  document.querySelectorAll('.bottom-nav-item').forEach(el => { el.classList.toggle('active', el.getAttribute('data-page') === barLit) })
+  _lightNav(page)
   // A workout that failed to save stays on the phone; its "not saved" bar is re-drawn on every page (R4a, app-runner.js).
   _refreshPendingSaveBar()
 
@@ -1948,7 +1953,58 @@ function navigate(page, _historyOp = 'push') {
     return
   }
   window._templateDraft = null
+  // Going from a plan or workout back to the page it was opened from ("‹ All plans", "Back to workouts", or that page's own tab) steps
+  // BACK through history instead of stacking a new entry, so the phone's Back button afterwards leaves the page rather than reopening
+  // the plan (2026-12-05 audit A5). popstate draws the page.
+  const st = history.state
+  if (_historyOp === 'push' && st?.sub && !st.parentSub && st.page === page) { history.back(); return }
   _navigateNow(page, _historyOp)
+}
+
+// ─── A plan or a workout opened inside a page has its own history entry (2026-12-05 audit A5) ──────────────────────────────────────────
+// Plan detail and the workout editor used to change nothing in the address, so the phone's Back from a workout three levels into a plan
+// left Plans entirely. Now: opening one pushes { page, sub: 'plan:<id>', parentSub }, the phone's Back steps editor -> plan -> list, and an
+// in-app "Back to plan" steps back through the same entry rather than adding one. A view repainting itself (same key) adds nothing.
+// The opener is looked up by the key's prefix and given back the ctx it was first opened with (its backFn, its label), for this tab only;
+// a reload keeps the page and drops the plan or workout (the address's '/plan-<id>' part is ignored, as before).
+let _subViewRestoring = false
+/** @type {any} */ let _subViewCurrent = null
+/** @type {Record<string, (id: string, ctx: any) => any>} */ const _SUB_VIEW_OPENERS = {}
+const _subViewCtx = new Map()
+/** @param {string} prefix  @param {(id: string, ctx: any) => any} open */
+function _registerSubView(prefix, open) { _SUB_VIEW_OPENERS[prefix] = open }
+// What Back reopens: a plan (app-programs.js) and a workout with the ctx it was opened with (app-workouts.js). Looked up when called.
+_registerSubView('plan', id => openProgram(id))
+_registerSubView('workout', (id, ctx) => openTemplate(id, ctx || {}))
+// Call FIRST in the opener, before any await. Returns true when the caller must stop: history is stepping back to this very view and
+// popstate will open it.
+function _subViewEnter(key, ctx) {
+  if (ctx) _subViewCtx.set(key, ctx)
+  if (_subViewRestoring) { _subViewRestoring = false; _subViewCurrent = history.state; return false }
+  const st = history.state || {}
+  if (st.sub === key) return false
+  if (st.sub && st.parentSub === key) { history.back(); return true }
+  const state = { page: currentPage, sub: key, parentSub: st.sub || null }
+  history.pushState(state, '', '#' + currentPage + '/' + key.replace(':', '-'))
+  _subViewCurrent = state
+  return false
+}
+async function _reopenSubView(state) {
+  const w = /** @type {any} */ (window)
+  // Leaving the workout editor with unsaved changes asks first, as every other way out does. Kept: the entry just popped goes back.
+  if (_templateDraftIsDirty()) {
+    const choice = await _confirmLeaveTemplateDraft()
+    if (choice === 'keep') { if (_subViewCurrent) history.pushState(_subViewCurrent, '', '#' + _subViewCurrent.page + '/' + _subViewCurrent.sub.replace(':', '-')); return }
+    if (choice === 'discard') { const d = w._templateDraft; w._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } } }
+    if (choice === 'save') { if (await saveTemplateDraft() !== 'ok') return; await _waitForPropagationModalsToClear() }
+  }
+  const at = state.sub.indexOf(':'), open = _SUB_VIEW_OPENERS[state.sub.slice(0, at)]
+  if (!open) { navigate(state.page, 'none'); return }
+  w._templateDraft = null
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove())
+  if (state.page !== currentPage) { currentPage = state.page; _lightNav(state.page) }
+  _subViewRestoring = true
+  open(state.sub.slice(at + 1), _subViewCtx.get(state.sub))
 }
 
 // Repaints whichever self-view dashboard the user is ACTUALLY on.
@@ -2092,8 +2148,31 @@ window.addEventListener('popstate', e => {
     history.pushState(e.state, '', window.location.href)
     return
   }
+  if (e.state?.sub) { _reopenSubView(e.state); return }
   if (e.state?.page) navigate(e.state.page, 'none')
 })
+
+// A page typed into the address bar (#settings, #progress) opens it (2026-12-05 audit A6: it did nothing until a reload). Only for an
+// entry the app did not make: every entry it makes carries a state, and popstate has already drawn those.
+window.addEventListener('hashchange', () => {
+  if (history.state || !currentUser || !currentProfile) return
+  const p = _hashPage()
+  if (p && p !== currentPage && _validPages().includes(p)) navigate(p, 'replace')
+})
+
+// The page behind an open runner is inert: no taps, no focus, nothing for a screen reader (2026-12-05 audit A16: it listed the
+// whole Train page under the runner). Watched on <body> rather than set by each opener, because the runner opens from renderRunner
+// and the finish screen and closes only through discardRunner, and a missed path would leave the app dead. The runner, its
+// overlays and every modal mount on <body>, outside #app-shell, so they stay live.
+// typeof: the unit-test loader (tests-node/load-app.mjs) runs this file with no DOM observer.
+if (typeof MutationObserver === 'function') new MutationObserver(() => {
+  const shell = document.getElementById('app-shell')
+  const up = !!document.getElementById('workout-runner')
+  if (!shell || shell.inert === up) return
+  shell.inert = up
+  // aria-hidden as well: inert alone is not honoured by every reader (Playwright's accessibility snapshot still listed the nav).
+  if (up) shell.setAttribute('aria-hidden', 'true'); else shell.removeAttribute('aria-hidden')
+}).observe(document.body, { childList: true })
 
 // Single delegated listener on each nav container — survives any re-render, never stacks
 ;['sidebar-nav', 'bottom-nav'].forEach(id => {

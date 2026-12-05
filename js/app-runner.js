@@ -2047,8 +2047,8 @@ function logRunnerSet() {
     if (_isIntervalExercise(ex) && measure !== 'time') {
       // Distance or calories FOR TIME, typed by hand (2026-12-05): the amount is required, the time is what it took. A time left
       // blank still logs the amount, as a distance-only round always could.
-      const dur = document.getElementById('wr-cardio-dur')?.value?.trim()
-      const amt = document.getElementById(measure === 'calories' ? 'wr-cardio-cal' : 'wr-cardio-dist')?.value?.trim()
+      const dur = /** @type {HTMLInputElement|null} */ (document.getElementById('wr-cardio-dur'))?.value?.trim()
+      const amt = /** @type {HTMLInputElement|null} */ (document.getElementById(measure === 'calories' ? 'wr-cardio-cal' : 'wr-cardio-dist'))?.value?.trim()
       if (!amt) { showToast(measure === 'calories' ? 'Enter the calories first' : 'Enter a distance first', 'warn'); return }
       const time = dur && dur !== '0:00' ? dur : null
       setData = measure === 'calories' ? { duration: time, calories: amt } : { duration: time, distanceM: amt }
@@ -3188,7 +3188,7 @@ function _captureRoundValues() {
   const r = {}
   document.querySelectorAll('[id^="wr-capture-r"]').forEach(el => {
     const m = el.id.match(/^wr-capture-r(\d+)-(time|dist|cal)$/)
-    if (m) (r[m[1]] = r[m[1]] || {})[m[2]] = el.value
+    if (m) (r[m[1]] = r[m[1]] || {})[m[2]] = /** @type {HTMLInputElement} */ (el).value
   })
   return r
 }
@@ -3254,7 +3254,7 @@ function _toggleCardioCaptureMetric(key) {
     maxHr: document.getElementById('wr-capture-max-hr')?.value || '',
     watts: document.getElementById('wr-capture-watts')?.value || '',
     pace:  document.getElementById('wr-capture-pace')?.value || '',
-    strokeRate: document.getElementById('wr-capture-stroke-rate')?.value || '',
+    strokeRate: /** @type {HTMLInputElement|null} */ (document.getElementById('wr-capture-stroke-rate'))?.value || '',
     rounds: _captureRoundValues()
   }
   const t = _loadCardioCaptureToggles()
@@ -3280,7 +3280,7 @@ function _applyCardioCapture(ex) {
   // warmup + cool-down), since keeping the number somewhere beats dropping it outright.
   // Each round's time / distance / calories, where the card showed a box for it (2026-12-05). A cleared box means "not recorded".
   ex.loggedSets.forEach((set, i) => {
-    const v = k => { const el = document.getElementById(`wr-capture-r${i}-${k}`); return el ? el.value.trim() : undefined }
+    const v = k => { const el = /** @type {HTMLInputElement|null} */ (document.getElementById(`wr-capture-r${i}-${k}`)); return el ? el.value.trim() : undefined }
     const time = v('time'), dist = v('dist'), cal = v('cal')
     if (time !== undefined) set.duration = time && time !== '0:00' ? time : null
     if (dist !== undefined) set.distanceM = dist || null
@@ -3374,7 +3374,7 @@ function saveEditRunnerSet(exIdx, setIdx) {
     // Save did nothing, every time, with no message. Found by the weekly full-file review.
     const duration = document.getElementById('wr-edit-duration')?.value.trim()
     const distance = document.getElementById('wr-edit-distance')?.value.trim()
-    const calEl = document.getElementById('wr-edit-calories'), calories = calEl?.value.trim()
+    const calEl = /** @type {HTMLInputElement|null} */ (document.getElementById('wr-edit-calories')), calories = calEl?.value.trim()
     // A distance-only round (isDistanceBased) legitimately has no duration, so require ONE of the two
     // rather than duration outright — demanding a time here would refuse a legitimate Skierg round.
     if ((!duration || duration === '0:00') && !distance && !calories) {

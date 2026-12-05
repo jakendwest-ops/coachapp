@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-back-leaves-the-plan-builder-entirely
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A5), which Jake asked to have logged. Not fixed."
+status_detail: "Fixed 2026-12-05 (uncommitted at writing): the plan and the workout editor each get their own history entry (#programs/plan-<id>, #programs/workout-<id>), so Back steps editor -> plan -> list. tests/audit-back-and-address-2026-12-05.spec.js, both A5 tests: red on the old code, green on the new. Awaiting Jake on his phone."
 closing_conditions: "Back from the workout editor returns to the plan, and Back from the plan returns to the Plans list, with a spec that goes red on the current code."
 ---
 

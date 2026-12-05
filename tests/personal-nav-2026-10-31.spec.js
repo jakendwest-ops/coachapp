@@ -239,10 +239,12 @@ test.describe('Personal view: old links, saved pages and switching view', () => 
     expect(await lands(page, '#goals'), 'Goals live in Progress').toMatchObject({ page: 'progress', lit: 'progress', tab: 'Goals' })
   })
 
-  test('a saved page of goals (from before) reopens on Progress > Goals', async ({ page }) => {
+  // Until 2026-12-05 a saved last page reopened here. Jake chose Today for a fresh open (the UX audit, A6), so a page saved
+  // before that must not decide where the app opens.
+  test('a saved page from before no longer decides where a fresh open lands: Today does', async ({ page }) => {
     await soloReady(page)
     await page.evaluate(() => localStorage.setItem('_activePage', 'goals'))
-    expect(await lands(page, '')).toMatchObject({ page: 'progress', lit: 'progress', tab: 'Goals' })
+    expect(await lands(page, '')).toMatchObject({ page: 'solo-dashboard', lit: 'solo-dashboard' })
   })
 
   test('the master account: Calendar in Personal view, switch to PT, then back - the nav follows the view each time', async ({ page }) => {
