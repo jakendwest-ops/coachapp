@@ -3649,10 +3649,12 @@ function _renderExercisePickerResults(query) {
   // No Create row when an exact match (any case) is already in the list, active OR archived: it sat directly
   // above the match it duplicated. _createExerciseFromPicker also checks, so this is the UI half of a pair.
   const exactExists = !!q && all.some(e => (e.name || '').trim().toLowerCase() === q)
-  const createRow = (query.trim() && !exactExists) ? `<div onclick="_createExerciseFromPicker('${jsArg(query.trim())}')" style="padding:12px;border:1.5px dashed var(--accent);border-radius:var(--radius, 10px);background:rgba(99,102,241,.06);color:var(--accent);font-weight:600;font-size:var(--text-lg, 14px);cursor:pointer;margin-bottom:12px">+ Create new exercise: "${escapeHtml(query.trim())}"</div>` : ''
+  // The Create row comes LAST and plain (2026-12-05 audit, A4). It used to be the first row, dashed and in the accent colour, above the
+  // real matches: typing "front squ" put "Create" exactly where the thumb was, which is how half-typed names ("lu", "Neu") got saved.
+  const createRow = (query.trim() && !exactExists) ? `<div id="exp-create" onclick="_createExerciseFromPicker('${jsArg(query.trim())}')" style="padding:12px 4px;margin-top:${activeMatches.length ? '6px' : '0'};color:var(--text-muted);font-weight:600;font-size:var(--text-lg, 14px);cursor:pointer">+ Create new exercise: "${escapeHtml(query.trim())}"</div>` : ''
   resultsEl.innerHTML = `
-    ${createRow}
     ${activeMatches.length ? activeMatches.map(rowHtml).join('') : (!q ? '<div class="empty-state" style="padding:20px 0"><div class="empty-text">No exercises yet — search above to create your first one.</div></div>' : '')}
+    ${createRow}
     ${archivedMatches.length ? `
     <div style="margin-top:10px">
       <button type="button" onclick="_toggleArchivedExercisePicks()" style="width:100%;text-align:left;padding:8px 4px;background:none;border:none;color:var(--text-muted);font-size:var(--text-md, 12px);font-weight:600;cursor:pointer">Archived Exercises (${archivedMatches.length}) ▾</button>

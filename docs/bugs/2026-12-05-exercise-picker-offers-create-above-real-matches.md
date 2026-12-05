@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-exercise-picker-offers-create-above-real-matches
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A4), which Jake asked to have logged. Not fixed."
+status_detail: "FIXED 2026-12-05 (not released): the Create row is last and plain in _renderExercisePickerResults (js/app-workouts.js), the one picker every entry point uses. tests/audit-picker-order-2026-12-05.spec.js red on the old code, green on the new. Still open: the clean-up of the junk already in Jake's library (SQL Jake runs) and his confirmation."
 closing_conditions: "Real matches are listed before any Create row in every picker entry point, with a spec that goes red on the current code; then Jake confirms his library after the clean-up."
 ---
 
