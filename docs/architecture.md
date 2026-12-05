@@ -32,7 +32,7 @@ auth, escaping, and role/client-id resolution. The four largest modules (workout
 programs) are also where open-bug themes concentrate — see
 [technical-debt.md](technical-debt.md).
 
-**Navigation (2026-12-05):** an opened plan or workout pushes `#page/plan-<id>` (`_subViewEnter`), so Back steps out one level; a late
+**Navigation (2026-12-05):** an opened plan or workout, Train's History and a session opened from it push `#page/plan-<id>` (`_subViewEnter`), so Back steps out one level; a late
 paint checks `_subViewIsCurrent`. `#app-shell` is `inert` while the runner is up.
 
 ## Data layer

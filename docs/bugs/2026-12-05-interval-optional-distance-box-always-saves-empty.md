@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-interval-optional-distance-box-always-saves-empty
-status: open
+status: closed
 priority: low
 reported: 2026-12-05
-status_detail: "Found by multi-agent-review of the calories-for-time build (C1); older than it. Not fixed: outside the approved plan. Needs Jake's go-ahead."
+status_detail: "Fixed 2026-12-05 (Jake approved): the box is read before stopIntervalTimer() removes it, at all three ends of a round: an interval round's countdown, its Done, and a steady-state cardio round's countdown (the same fault, found by the sweep). tests/interval-distance-box-2026-12-05.spec.js: 3 tests, red on the old code, green on the new."
 closing_conditions: "A spec types a distance into the timed round's optional box, lets the round end (and, separately, taps Done), and reads that distance back from the saved row; red before the fix."
 ---
 
@@ -20,3 +20,7 @@ So whatever is typed there is saved as nothing. The likely fix: read the box bef
 stopwatch's elapsed time already is.
 
 **Closes when:** a spec types a distance into the box, ends the round both ways, and reads it back from the saved row (red before the fix).
+
+## Fix (2026-12-05)
+
+`_intervalTypedDistance()` reads the box; `startIntervalTimer`'s and `startIntervalPhaseTimer`'s end callbacks and `_doneIntervalPhase` call it before `stopIntervalTimer()` and pass the value to `_logIntervalPhase` (or the steady-state set). The spec types 1240 and reads it back from `loggedSets` for each way a round ends.

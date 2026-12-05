@@ -60,3 +60,23 @@ test('an empty-start session still offers Save as a workout; nothing undone, no 
   await expect(page.locator('#workout-runner h2')).toHaveText('Finish workout')
   await expect(page.locator('#rf-not-done')).toHaveCount(0)
 })
+
+// The prototype's last A10 line, built afterwards: under a top-set exercise, today's top set against last time's.
+test('a top-set exercise compares its top set with last time; a plain one and a first session say nothing', async ({ page }) => {
+  await soloReady(page)
+  const lines = await page.evaluate(() => {
+    const ex = (name, i, top) => ({ name, type: 'strength', metricType: 'weight_reps', targetSets: 2, restSecs: 60, loggedSets: [], exerciseId: null, order_index: i,
+      sets_json: [{ repsMin: '5', isTopSet: top, effortType: 'rpe', effortMin: 8 }, { repsMin: '5', weight: 95 }] })
+    const last = kg => ({ date: '2026-11-02', sets: [{ set_number: 1, weight_kg: kg, reps_achieved: 5 }, { set_number: 2, weight_kg: 95, reps_achieved: 5 }] })
+    _runner = {
+      clientId: window._soloClientId, name: 'Top Day', templateId: null, startTime: Date.now() - 60000, exIdx: 0,
+      lastSession: { 'Top Up': last(120), 'Top Same': last(122.5), 'Top First': null, 'Plain': last(120) },
+      exercises: [ex('Top Up', 0, true), ex('Top Same', 1, true), ex('Top First', 2, true), ex('Plain', 3, false)],
+    }
+    renderRunner()
+    _runner.exercises.forEach(e => { _ensureTableRows(e); Object.assign(e.tableRows[0], { weight: '122.5', reps: '5', done: true }); _syncLoggedSetsFromTable(e) })
+    showRunnerFinish()
+    return [...document.querySelectorAll('#workout-runner [data-rf-vs-last]')].map(d => d.closest('div[style*="margin-bottom:14px"]').querySelector('span').textContent + ' | ' + d.textContent.trim())
+  })
+  expect(lines).toEqual(['Top Up | vs 2 Nov: top set +2.5 kg', 'Top Same | vs 2 Nov: top set same as last time'])
+})

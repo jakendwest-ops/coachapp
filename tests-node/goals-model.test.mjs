@@ -274,3 +274,37 @@ describe('goalCard - the list card', () => {
     assert.match(card({ id: 'g', title: 't', start_value: 0, current_value: 5, target_value: 100 }), /style="width:5%"/)
   })
 })
+
+// docs/bugs/2026-12-05-downward-goal-with-no-start-reads-as-reached.md: "Drop to 85kg by end of summer", now 89.8, saved with no start. A start of 0 made it
+// an upward goal already past its target: a full bar and "0 kg to go" on the card, the goal page and Today's tile.
+describe('a goal with no start whose number is above its target (a downward goal from the old form)', () => {
+  const g = { title: 'Drop to 85kg', target_value: 85, current_value: 89.8, metric_unit: 'kg', status: 'active', goal_milestones: [] }
+  test('it runs down, is not reached, and has no line to draw a bar along', () => {
+    const n = nums(g)
+    assert.equal(n.up, false)
+    assert.equal(n.start, null)
+    assert.equal(Math.round(toGo(n) * 10) / 10, 4.8, '4.8 kg to go, not 0')
+    assert.equal(frac(n), null, 'no fraction: never a full bar')
+    assert.equal(get('_goalPct')(g), null, "Today's tile: the same answer as the card")
+  })
+  test('the card says how far is left and draws no bar', () => {
+    const html = get('goalCard')(g, 'c1')
+    assert.match(html, /4\.8 kg to go/)
+    assert.doesNotMatch(html, /gl-bar/)
+  })
+  test("Today's goal tile says how far is left and draws no meter", () => {
+    const html = get('_dashGoalsHtml')([g], '2026-12-05', false)
+    assert.match(html, /4\.8 kg to go/)
+    assert.doesNotMatch(html, /dash-meter/)
+  })
+  test('a step between the number and the target still ticks itself once passed', () => {
+    const n = nums({ ...g, current_value: 87.5 })
+    assert.equal(reached(n, { target_value: 88 }), true)
+    assert.equal(reached(n, { target_value: 86 }), false)
+    assert.equal(reached(n, { target_value: 84 }), false, 'beyond the target never ticks itself')
+  })
+  test('unchanged: a start of 0 still serves a goal BELOW its target, and a real start still draws its line', () => {
+    assert.equal(frac(nums({ target_value: 100, current_value: 80 })), 0.8)
+    assert.equal(get('_goalPct')({ start_value: 92, current_value: 88.4, target_value: 85, goal_milestones: [] }), 51)
+  })
+})

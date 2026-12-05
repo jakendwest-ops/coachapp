@@ -721,12 +721,14 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
   const today = todayStr || _ymdLocal(new Date())
   // One card for every way a session can be found. `row` is the program_phase_workouts row to start; `when` is 'Today', a date or ''; `more`
   // is how many other sessions share its day. The name comes from the client's copy (cpwMap), the same name the list below shows.
-  const card = (row, when, phaseName, week, more) => {
+  // planWeek ("Week 2 of 10"): the plan's week for a DATED session, said beside its date and counted as Today's plan tile counts it
+  // (_dashProgramInfo), so the two cannot name different weeks for one date (2026-12-05 audit A2: "Week 2" here under a "W1 Mon" title read as a contradiction).
+  const card = (row, when, phaseName, week, more, planWeek = '') => {
     const cpw = row ? cpwMap[row.id] : null
     const name = (cpw?.name || '').replace(/ — W\d+/, '')   // a periodised week's copy is named "Upper Body — W2"
     const where = [phaseName, week ? 'Week ' + week : ''].filter(Boolean).join(' · ') || (prog.description || '')
     return {
-      eyebrow: 'Up next' + (when ? ' · ' + when : ''),
+      eyebrow: 'Up next' + (when ? ' · ' + when : '') + (planWeek ? ' · ' + planWeek : ''),
       title: name || prog.name || 'Your plan',
       meta: (name ? [prog.name, where].filter(Boolean).join(' · ') : where) + (more ? ` · +${more} more ${when === 'Today' ? 'today' : 'that day'}` : ''),
       action: cpw?.templateId ? `startWorkoutRunner('${clientId}','${cpw.templateId}')` : freeform,
@@ -747,7 +749,9 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
       return { eyebrow: 'Plan complete', title: prog.name || 'Your plan', meta: 'Start a freeform session, or move on to your next plan.', action: freeform, btnLabel: 'Start a session' }
     }
     const first = next.sessions[0]
-    return card(first, next.ds === today ? 'Today' : _dashFormatDate(next.ds), first._phaseName, first._weekInPhase, next.sessions.length - 1)
+    const info = _dashProgramInfo(activeAssignment, next.ds)
+    const planWeek = info ? `Week ${info.week}${info.totalWeeks ? ' of ' + info.totalWeeks : ''}` : ''
+    return card(first, next.ds === today ? 'Today' : _dashFormatDate(next.ds), first._phaseName, planWeek ? null : first._weekInPhase, next.sessions.length - 1, planWeek)
   }
 
   // No dated plan (no start date, or no sessions): the first session of the program week the start date puts us in, as before. start_date
@@ -792,6 +796,8 @@ async function renderClientWorkoutsPage(el) {
   const w = /** @type {any} */ (window)
   const wantHistory = w._trainTab === 'history'
   w._trainTab = null
+  // History's own history entry, before any await (_subViewEnter's rule), so the phone's Back from History, or from a session opened in it, lands right.
+  if (wantHistory && _subViewEnter('train:history')) return
   // Role-aware, and it MUST be. A master account holds TWO clients rows — a coached one (coach_id set)
   // and a personal/solo one (coach_id NULL). The old query was
   //   .from('clients').eq('user_id', currentUser.id).single()
@@ -816,7 +822,7 @@ async function renderClientWorkoutsPage(el) {
   // same filter the client + solo dashboards apply to their "recent sessions".
   const loggedLogs = (logs || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
 
-  if (isOwn && wantHistory) { el.innerHTML = _trainHistoryHtml(clientId, loggedLogs); return }
+  if (isOwn && wantHistory) { if (_subViewIsCurrent('train:history')) el.innerHTML = _trainHistoryHtml(clientId, loggedLogs); return }   // Back during the reads: leave what Back drew
 
   let cpwMap = {}
   const activeAssignment = _currentAssignment(cpAssignments, _ymdLocal(new Date())).current

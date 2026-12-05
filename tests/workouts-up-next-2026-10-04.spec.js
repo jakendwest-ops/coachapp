@@ -48,7 +48,7 @@ test.describe('The Workouts page Up next card (2026-10-04)', () => {
 
   test('it names the workout, and says when and which week it belongs to', async ({ page }) => {
     await showWorkouts(page, { today: '2026-10-03', logs: [log('2026-09-28'), log('2026-10-01')] })   // Saturday; both of week 1 done
-    expect(await card(page)).toEqual({ eyebrow: 'Up next · Mon 5 Oct', title: 'Upper Body', meta: 'Operation 240 · Accumulation 1 · Week 2', button: '▶ Start →' })
+    expect(await card(page)).toEqual({ eyebrow: 'Up next · Mon 5 Oct · Week 2 of 4', title: 'Upper Body', meta: 'Operation 240 · Accumulation 1', button: '▶ Start →' })
   })
 
   test('Start launches the session the card names - the CLIENT\'s own copy of it', async ({ page }) => {
@@ -59,16 +59,16 @@ test.describe('The Workouts page Up next card (2026-10-04)', () => {
 
   test('Jake\'s case: after Monday\'s workout is logged the card moves on to Thursday\'s - it used to keep pointing at Monday\'s', async ({ page }) => {
     await showWorkouts(page, { today: '2026-09-28' })                                    // Monday morning: nothing logged
-    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Today', title: 'Upper Body' })
+    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Today · Week 1 of 4', title: 'Upper Body' })
     await showWorkouts(page, { today: '2026-09-28', logs: [log('2026-09-28')] })         // Monday evening: Upper Body is done
-    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Thu 1 Oct', title: 'Lower Body' })
+    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Thu 1 Oct · Week 1 of 4', title: 'Lower Body' })
     await page.locator('#wk-hero [data-hero-start]').click()
     expect(await started(page), 'and Start launches the one now named').toEqual([CLIENT, 'clone-b'])
   })
 
   test('a rest day shows the next planned day by its date', async ({ page }) => {
     await showWorkouts(page, { today: '2026-09-29', logs: [log('2026-09-28')] })         // Tuesday
-    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Thu 1 Oct', title: 'Lower Body', meta: 'Operation 240 · Accumulation 1 · Week 1' })
+    expect(await card(page)).toMatchObject({ eyebrow: 'Up next · Thu 1 Oct · Week 1 of 4', title: 'Lower Body', meta: 'Operation 240 · Accumulation 1' })
   })
 
   test('when the whole program is done the card says so and offers a freeform session - it does not point at an old one', async ({ page }) => {

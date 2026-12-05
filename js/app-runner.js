@@ -752,6 +752,20 @@ function _lastTimeSummary(sets) {
   return { count: m.sets, top: _xsSetWithUnit(row) }
 }
 
+// The finish screen's "vs 2 Nov: top set +2.5 kg" line (2026-12-05 audit A10, the approved prototype): today's heaviest set against last time's top
+// set as the Last time panel names it (_lastTimeSummary / _xsSessionMetrics: the heaviest working set). '' when either side has no weight, so a
+// first session, a bodyweight day or a failed read says nothing rather than something wrong. Both weights are kg; the difference is shown in the
+// account's unit.
+function _topSetVsLast(todayKg, last) {
+  const lastKg = last?.sets?.length ? _xsSessionMetrics(last.sets).top : 0
+  if (!(todayKg > 0) || !(lastKg > 0)) return ''
+  const head = `vs ${_runnerShortDate(last.date)}: top set `
+  const diff = Math.round((todayKg - lastKg) * 100) / 100
+  if (diff === 0) return head + 'same as last time'
+  const shown = fmtWeight(Math.abs(diff), { spaced: true })
+  return head + (diff > 0 ? '+' : '−') + shown
+}
+
 function _renderLastTimeCard(ex) {
   const last = _runnerLastTime(ex)
   const sum = last && _lastTimeSummary(last.sets)
@@ -2604,33 +2618,37 @@ function _finishIntervalExercise() {
 // value is what lets the Progress page exclude warmup/cooldown from set counts and volume.
 // elapsedSecs: a stopwatch round's (distance or calories for time, 2026-12-05) time, taken before the clock was stopped. The amount
 // logged is the target; the finish card is where a round stopped short is corrected.
-function _logIntervalPhase(p, elapsedSecs) {
+// typedDist: the timer screen's optional distance box, read by the caller BEFORE stopIntervalTimer removed it (2026-12-05: read here, after, it was always empty).
+function _logIntervalPhase(p, elapsedSecs, typedDist = null) {
   const ex = _runner.exercises[_runner.exIdx]
-  const g = id => document.getElementById(id)?.value?.trim() || null
   // avgHr/maxHr/avgWatts deliberately NOT read here (2026-08-08) — renderCardioCaptureCard is now the
   // sole writer of those fields, once at exercise-finish; reading them per-phase here as well would be
   // a second writer racing the first, and the DOM nodes this used to read no longer exist.
   const set = {
     phase: p.phase,
     duration: p.secs != null ? fmtRestCountdown(p.secs) : (elapsedSecs > 0 ? fmtRestCountdown(elapsedSecs) : null),
-    distanceM: p.distanceM != null ? String(p.distanceM) : g('wr-cardio-dist-opt')
+    distanceM: p.distanceM != null ? String(p.distanceM) : typedDist
   }
   if (p.calories > 0) set.calories = String(p.calories)   // a block with no calorie target logs none: typed on the finish card
   ex.loggedSets.push(set)
 }
 
+// What is typed in the full-screen timer's optional "Distance covered" box, or null. Read it before stopIntervalTimer(), which removes the box.
+function _intervalTypedDistance() { return /** @type {HTMLInputElement|null} */ (document.getElementById('wr-cardio-dist-opt'))?.value?.trim() || null }
+
 function startIntervalTimer(secs, startAt) {
   stopIntervalTimer()
   _startIntervalClock(secs, startAt, () => {
+      // The optional distance box lives in the overlay stopIntervalTimer removes: read it first (2026-12-05, it always saved empty).
+      const typedDist = _intervalTypedDistance()
       stopIntervalTimer()
       playBeep(1046, 0.5, 0.95)
       // auto-log with the target duration
       const ex = _runner.exercises[_runner.exIdx]
       const tgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
-      const distEl = document.getElementById('wr-cardio-dist-opt')
       // HR/watts/pace/stroke rate are captured once, on the exercise-finish card
       // (renderCardioCaptureCard) — not per round here (2026-08-08).
-      const setData = { duration: tgt.duration || fmtRestCountdown(secs), distanceM: distEl?.value?.trim() || null }
+      const setData = { duration: tgt.duration || fmtRestCountdown(secs), distanceM: typedDist }
       ex.loggedSets.push(setData)
       const restSecs = _exRestSecs(ex)
       const hitTarget = ex.targetSets > 0 && ex.loggedSets.length >= ex.targetSets
@@ -2817,10 +2835,11 @@ function startIntervalPhaseTimer(secs, startAt) {
   }
   stopIntervalTimer()
   _startIntervalClock(secs, startAt, (endedAt, late) => {
+      const typedDist = _intervalTypedDistance()   // before stopIntervalTimer removes the box
       stopIntervalTimer()
       if (!late) playBeep(1046, 0.5, 0.95)   // a round that ended while the phone was locked: no burst of finish beeps on return
       const p = (_runner.exercises[_runner.exIdx].phases || [])[_runner._phaseIdx] || {}
-      if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p)
+      if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p, null, typedDist)
       // _advancePhase() already rendered whatever the walk needed (next phase's overlay, the next
       // exercise, or showRunnerFinish()) — see _startPhaseAt's comment. renderRunner() here ONLY when
       // it did NOT (there is no such branch today, but this must not silently regress): on the last
@@ -2954,8 +2973,9 @@ function _doneIntervalPhase() {
   const p = (ex.phases || [])[_runner._phaseIdx]
   if (!p) return
   const elapsed = _runner._swStartedAt != null ? _swElapsedSecs() : null   // read before stopIntervalTimer clears it
+  const typedDist = _intervalTypedDistance()                                // so is the distance box, which it removes
   stopIntervalTimer()
-  if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p, elapsed)
+  if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p, elapsed, typedDist)
   // Same guard as startIntervalPhaseTimer's zero-tick (this function deliberately mirrors it, per the
   // comment above): only renderRunner() when _advancePhase() didn't already render for itself, so a
   // manual "Done" tap on the LAST phase of the LAST exercise doesn't repaint over showRunnerFinish().
@@ -4032,6 +4052,7 @@ async function showRunnerFinish() {
                   </span>
                 </div>`
               }).join('')}
+              ${(() => { const vs = _isTopSetExercise(e) ? _topSetVsLast(bestWeight, _runnerLastTime(e)) : ''; return vs ? `<div data-rf-vs-last style="padding:8px 14px;font-size:var(--text-base, 13px);color:var(--text-muted)">${escapeHtml(vs)}</div>` : '' })()}
             </div>`
           }).join('')}
 
@@ -5166,6 +5187,11 @@ async function openWorkoutLog(logId, clientId) {
   // the very person the notes are written about. A client could overwrite their coach's feedback, or
   // delete the session. Solo is its own coach, so solo keeps the coach controls.
   const _isCoachView = currentProfile?.role !== 'client'
+  // Opened from Train's History (or reopened by Back/Forward to its entry): its own history entry, so the phone's Back returns to History
+  // (2026-12-05). Opened anywhere else, nothing changes. Before any await, as _subViewEnter asks.
+  const subKey = 'session:' + logId, hs = history.state?.sub
+  const keyed = hs === 'train:history' || hs === subKey
+  if (keyed && _subViewEnter(subKey, { clientId })) return
   const el = document.getElementById('tab-content') || document.getElementById('main-content')
   el.innerHTML = '<div class="loading-state">Loading…</div>'
 
@@ -5176,7 +5202,7 @@ async function openWorkoutLog(logId, clientId) {
     .select('*, workout_log_exercises(*)')
     .eq('id', logId)
     .single()
-  if (logErr) { log.error('openWorkoutLog', 'fetch failed', logErr); el.innerHTML = `<div class="empty-state"><div class="empty-text">Error loading session: ${logErr.message}</div></div>`; return }
+  if (logErr) { log.error('openWorkoutLog', 'fetch failed', logErr); if (keyed && !_subViewIsCurrent(subKey)) return; el.innerHTML = `<div class="empty-state"><div class="empty-text">Error loading session: ${escapeHtml(logErr.message || '')}</div></div>`; return }
 
   // The two ids must agree. Added 2026-08-29 by the weekly full-file review: this function takes
   // logId AND clientId independently and never compared them, yet `clientId` drives the "Last time"
@@ -5191,6 +5217,8 @@ async function openWorkoutLog(logId, clientId) {
   // Deliberately does not refuse: it re-derives from the row we actually fetched, so a mismatched
   // caller gets the CORRECT client rather than an error. Refusing would risk breaking a legitimate
   // caller for no gain — the row is already the authority on whose session this is.
+  // Reopened by Back/Forward after a reload, the entry's ctx (with the client id) is gone: the row says whose session it is (review 2026-12-05).
+  if (!clientId && logRow?.client_id) clientId = logRow.client_id
   if (logRow && logRow.client_id && clientId && logRow.client_id !== clientId) {
     log.error('openWorkoutLog', 'clientId did not match the log — using the log\'s own client_id', { logId })
     clientId = logRow.client_id
@@ -5262,6 +5290,7 @@ async function openWorkoutLog(logId, clientId) {
 
   const thStyle = `text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);padding:0 12px 8px 0`
 
+  if (keyed && !_subViewIsCurrent(subKey)) return   // Back was pressed while it loaded: History is already drawn
   el.innerHTML = `
     <a class="back-btn" href="#" onclick="backToClientWorkouts('${clientId}');return false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>

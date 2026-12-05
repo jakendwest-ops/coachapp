@@ -766,14 +766,26 @@ const _glFmt = v => String(parseFloat(Number(v).toFixed(1)))
 // The numbers a goal can be measured by, or null: a start AND a target that differ. cur falls back to the start (a goal made today has no check-in yet).
 // A goal from the old form can have a target and a current number but NO start; the dashboard's _goalPct reads that as current / target, so it runs from 0 here
 // too - the list, the goal page and the dashboard card then give the same percentage.
+// Unless its number is ABOVE the target: then it can only be a goal going down ("Drop to 85kg" at 89.8), and a start of 0 read it as reached (a full bar,
+// "0 kg to go"; 2026-12-05). With no start there is no line to measure along, so start is null: no bar, no percentage, only the distance left (_goalFrac null).
+// The cost: an upward goal already past its target with no start reads as a downward one still to go. Neither can be told apart without a start.
 function _goalNums(g) {
   const target = _glNum(g?.target_value), cur = _glNum(g?.current_value)
+  if (_glNum(g?.start_value) == null && target != null && target !== 0 && cur != null && cur > target) return { start: null, target, cur, up: false }
   const start = _glNum(g?.start_value) ?? (target != null && target !== 0 && cur != null ? 0 : null)
   if (start == null || target == null || start === target) return null
   return { start, target, cur: cur ?? start, up: target > start }
 }
-// 0 to 1 along start -> target. Clamped: past the target is "there", the wrong way is 0.
-const _goalFrac = n => Math.max(0, Math.min(1, (n.cur - n.start) / (n.target - n.start)))
+// 0 to 1 along start -> target. Clamped: past the target is "there", the wrong way is 0. Null when there is no start to measure from (no bar is drawn).
+/** @param {{start: number|null, target: number, cur: number}} n */
+const _goalFrac = n => n.start == null ? null : Math.max(0, Math.min(1, (n.cur - n.start) / (n.target - n.start)))
+// The percentage a bar draws, or null for no bar: the goal's own line, else its steps done, else 0. The ONE answer for the goal card, the goal page and Today's tile.
+function _goalBarPct(g) {
+  const n = _goalNums(g)
+  if (n) { const f = _goalFrac(n); return f == null ? null : Math.round(f * 100) }
+  const steps = g?.goal_milestones || []
+  return steps.length ? Math.round(steps.filter(m => _goalStepDone(g, m)).length / steps.length * 100) : 0
+}
 const _goalToGo = n => Math.max(0, n.up ? n.target - n.cur : n.cur - n.target)
 
 // The steps in the order they were made (the `order` column when it is set, then when they were created).
@@ -785,7 +797,7 @@ function _goalSteps(g) {
 // written: completed_at stays what a person ticked.
 function _goalStepReached(n, m) {
   const v = _glNum(m?.target_value)
-  if (!n || v == null || v < Math.min(n.start, n.target) || v > Math.max(n.start, n.target)) return false
+  if (!n || v == null || (n.start == null ? v < n.target : v < Math.min(n.start, n.target) || v > Math.max(n.start, n.target))) return false
   return n.up ? n.cur >= v : n.cur <= v
 }
 const _goalStepDone = (g, m) => !!m?.completed_at || _goalStepReached(_goalNums(g), m)
@@ -962,7 +974,7 @@ function _toggleFinishedGoals(btn) {
 function goalCard(g, clientId) {
   const n = _goalNums(g), steps = _goalSteps(g), done = steps.filter(m => _goalStepDone(g, m)).length, next = _goalFinished(g) ? null : _goalNextStep(g)
   const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
-  const pct = n ? Math.round(_goalFrac(n) * 100) : steps.length ? Math.round(done / steps.length * 100) : 0
+  const pct = _goalBarPct(g)
   const last = _goalLastUpdate(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
   // Gone quiet (2026-11-18, audit backlog #14): an active, hand-updated goal with numbers and no update for 2 weeks or more (counted from the goal's start when it has none).
@@ -979,7 +991,7 @@ function goalCard(g, clientId) {
         ${n ? `<span><b>${_glFmt(n.cur)}</b> <span class="gl-muted">of ${_glFmt(n.target)}${unit}</span></span><span class="gl-muted" data-goal-togo>${_goalFinished(g) ? '' : `${_glFmt(_goalToGo(n))}${unit} to go${_glNum(g.start_value) != null ? ` · from ${_glFmt(n.start)}` : ''}`}</span>`
             : steps.length ? `<span><b>${done}</b> <span class="gl-muted">of ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}</span></span>` : '<span class="gl-muted">No steps yet</span>'}
       </div>
-      ${n || steps.length ? `<div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>` : ''}
+      ${pct != null && (n || steps.length) ? `<div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>` : ''}
       <div class="gl-meta">
         ${next ? `<div class="gl-next"><span class="gl-muted">Next</span> ${escapeHtml(next.title)}</div>` : steps.length && !_goalFinished(g) ? '<div class="gl-muted">All steps done</div>' : ''}
         <div class="gl-meta-row"><span>${n && steps.length ? `${done} of ${steps.length} steps · ` : ''}${g._liveFailed ? 'Could not read the latest number' : g.linked_metric && !_goalFinished(g) ? 'Updates automatically' : stale ? `<span class="gl-stale" data-goal-stale>Not updated for ${stale} weeks</span>` : last ? 'Updated ' + _glDate(last) : 'No updates yet'}</span><span class="${left?.late ? 'gl-late' : ''}">${when}</span></div>
@@ -1188,13 +1200,13 @@ async function openGoal(goalId, clientId) {
   const nDone = steps.filter(s => s.on).length
   const checkIns = [...(g.goal_check_ins || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
   const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
-  const pct = n ? Math.round(_goalFrac(n) * 100) : steps.length ? Math.round(nDone / steps.length * 100) : 0
+  const pct = _goalBarPct(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
   const sub = g.target_date ? `${_goalFinished(g) ? 'Target' : 'Due'} ${_glDate(g.target_date, true)}${left ? ' · ' + left.text : ''}` : 'No date set'
   const pill = _GOAL_STATUS_PILL[g.status] ? `<span class="pw-pill">${_GOAL_STATUS_PILL[g.status]}</span>` : ''
   const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
   // A mark on the bar for every step that has a number inside the goal's range.
-  const marks = n ? steps.map(({ m, on }) => {
+  const marks = n && n.start != null ? steps.map(({ m, on }) => {
     const v = _glNum(m.target_value), x = v == null ? null : (v - n.start) / (n.target - n.start)
     return x != null && x > 0 && x < 1 ? `<b class="gl-mark${on ? ' is-hit' : ''}" style="left:${(x * 100).toFixed(1)}%"></b>` : ''
   }).join('') : ''
@@ -1219,9 +1231,9 @@ async function openGoal(goalId, clientId) {
       ${g.metric_label ? `<div class="pw-label">${escapeHtml(g.metric_label)}</div>` : ''}
       ${n ? `
         <div class="pw-card-row"><div class="pw-big">${_glFmt(n.cur)}<span class="pw-big-unit">${unit}</span></div>${pill}</div>
-        <div class="gl-sub">${g.status === 'completed' ? (pct >= 100 ? 'Goal reached' : `Marked as done · ${pct}% of the way`) : `${_glFmt(_goalToGo(n))}${unit} to go · ${pct}% there`}</div>
-        <div class="gl-barwrap"><div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>${marks}</div>
-        <div class="pw-legend"><span><strong>${_glFmt(n.start)}${unit}</strong><br>${started ? 'Started ' + started : 'Start'}</span><span class="gl-end"><strong>${_glFmt(n.target)}${unit}</strong><br>Target</span></div>
+        <div class="gl-sub">${g.status === 'completed' ? (pct == null ? 'Marked as done' : pct >= 100 ? 'Goal reached' : `Marked as done · ${pct}% of the way`) : `${_glFmt(_goalToGo(n))}${unit} to go${pct == null ? '' : ` · ${pct}% there`}`}</div>
+        ${pct == null ? `<div class="gl-sub" data-goal-no-start>Target ${_glFmt(n.target)}${unit}. Add a starting number (Edit) to see a bar.</div>` : `<div class="gl-barwrap"><div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>${marks}</div>
+        <div class="pw-legend"><span><strong>${_glFmt(n.start)}${unit}</strong><br>${started ? 'Started ' + started : 'Start'}</span><span class="gl-end"><strong>${_glFmt(n.target)}${unit}</strong><br>Target</span></div>`}
         ${_goalFinished(g) ? '' : '<div class="pb-note" id="gl-projection" hidden></div>'}
         ${canManage && !_goalFinished(g) && (n.up ? n.cur >= n.target : n.cur <= n.target) ? `<div class="pb-note" data-goal-reached>You have reached your target. <button type="button" class="pw-link gl-link" onclick="showEditGoalModal('${gid}','${cid}')">Finish this goal…</button></div>` : ''}`
       : `
@@ -1535,7 +1547,7 @@ function showAddCheckInModal(goalId, clientId) {
   const n = g ? _goalNums(g) : null
   const unit = g?.metric_unit ? escapeHtml(_glUnit(g.metric_unit)) : ''
   // A 30+ goal moves in 2.5s, reps in whole reps, anything else in halves.
-  const step = !n ? 0.5 : Math.abs(n.target - n.start) >= 30 ? 2.5 : /^reps?$/i.test(String(g.metric_unit || '').trim()) ? 1 : 0.5
+  const step = !n ? 0.5 : Math.abs(n.target - (n.start ?? n.cur)) >= 30 ? 2.5 : /^reps?$/i.test(String(g.metric_unit || '').trim()) ? 1 : 0.5
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
   overlay.id = 'add-checkin-modal'

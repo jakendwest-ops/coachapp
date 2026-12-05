@@ -146,29 +146,29 @@ const logged = (...dates) => dates.map(date => ({ date }))
 describe('the Up next card names the session you would do next', () => {
   test('Saturday, both sessions done: next is Monday\'s Upper Body, with the date and the week it belongs to', () => {
     const h = hero(PROGRAM, CLONES, { todayStr: '2026-10-03', logs: logged('2026-09-28', '2026-10-01') })
-    assert.equal(h.eyebrow, 'Up next · Mon 5 Oct')
+    assert.equal(h.eyebrow, 'Up next · Mon 5 Oct · Week 2 of 4')
     assert.equal(h.title, 'Upper Body')
-    assert.equal(h.meta, 'Operation 240 · Accumulation 1 · Week 2')
+    assert.equal(h.meta, 'Operation 240 · Accumulation 1')
     assert.equal(h.action, "startWorkoutRunner('c1','clone-a')")
   })
 
   test('a session planned today and not logged: it says Today', () => {
     const h = hero(PROGRAM, CLONES, { todayStr: '2026-10-01', logs: logged('2026-09-28') })
-    assert.equal(h.eyebrow, 'Up next · Today')
+    assert.equal(h.eyebrow, 'Up next · Today · Week 1 of 4')
     assert.equal(h.title, 'Lower Body')
-    assert.equal(h.meta, 'Operation 240 · Accumulation 1 · Week 1')
+    assert.equal(h.meta, 'Operation 240 · Accumulation 1')
     assert.equal(h.action, "startWorkoutRunner('c1','clone-b')")
   })
 
   test('once today\'s is logged the card moves on - it no longer points at the session already done', () => {
     const h = hero(PROGRAM, CLONES, { todayStr: '2026-10-01', logs: logged('2026-09-28', '2026-10-01') })
     assert.equal(h.title, 'Upper Body')
-    assert.equal(h.eyebrow, 'Up next · Mon 5 Oct')
+    assert.equal(h.eyebrow, 'Up next · Mon 5 Oct · Week 2 of 4')
   })
 
   test('a rest day: the next planned day', () => {
     const h = hero(PROGRAM, CLONES, { todayStr: '2026-09-29', logs: logged('2026-09-28') })
-    assert.equal(h.eyebrow, 'Up next · Thu 1 Oct')
+    assert.equal(h.eyebrow, 'Up next · Thu 1 Oct · Week 1 of 4')
     assert.equal(h.title, 'Lower Body')
   })
 
@@ -182,7 +182,8 @@ describe('the Up next card names the session you would do next', () => {
     const clones = { a: { templateId: 'w1', name: 'Squat heavy' }, a2: { templateId: 'w2', name: 'Squat light' } }
     const h = hero(periodised, clones, { todayStr: '2026-10-03', logs: [] })
     assert.equal(h.title, 'Squat light')
-    assert.equal(h.meta, 'Operation 240 · Peak · Week 2')
+    assert.equal(h.meta, 'Operation 240 · Peak')
+    assert.match(h.eyebrow, / · Week 2 of 2$/)
     assert.equal(h.action, "startWorkoutRunner('c1','w2')")
   })
 
@@ -199,8 +200,18 @@ describe('the Up next card names the session you would do next', () => {
     const thursdayStart = assign('2026-10-01', [phase('p1', 'Accumulation 1', 4, [row('a', 1), row('b', 4)])])
     // Tuesday 6 Oct: the calendar is in week 2, and the next session is Thursday's, which belongs to week 2.
     const h = hero(thursdayStart, CLONES, { todayStr: '2026-10-06', logs: [] })
-    assert.match(h.meta, /Week 2$/)
+    assert.match(h.eyebrow, /Week 2 of 4$/)
     assert.equal(get('_dashProgramInfo')(thursdayStart, '2026-10-06').week, 2)
+  })
+
+  // docs/bugs/2026-12-05-up-next-week-number-differs-from-today.md: Up next's week must be the week Today's tile names for that same date, beside the date.
+  test("the week sits beside the session's date and is the week Today's plan tile names for that date", () => {
+    const twoBlocks = assign('2026-09-28', [phase('p1', 'Block 1', 2, [row('a', 1), row('b', 4)]), phase('p2', 'Block 2', 2, [row('a', 1), row('b', 4)], 2)])
+    const h = hero(twoBlocks, CLONES, { todayStr: '2026-10-10', logs: [] })   // Saturday of week 2; next is Monday 12 Oct, week 3 (Block 2's first)
+    const info = get('_dashProgramInfo')(twoBlocks, '2026-10-12')
+    assert.equal(h.eyebrow, `Up next · Mon 12 Oct · Week ${info.week} of ${info.totalWeeks}`)
+    assert.equal(h.eyebrow, 'Up next · Mon 12 Oct · Week 3 of 4', 'the plan week, not the block week ("Week 1")')
+    assert.equal(h.meta, 'Operation 240 · Block 2')
   })
 })
 

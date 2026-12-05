@@ -1608,7 +1608,16 @@ function _trainSwitchHtml(active) {
     `<button type="button" class="chip" ${on('programs')} onclick="navigate('programs')">Plans</button>` +
     `<button type="button" class="chip" ${on('history')} onclick="openTrainHistory()">History</button></div>`
 }
-function openTrainHistory() { /** @type {any} */ (window)._trainTab = 'history'; navigate('workouts') }
+// History has its own history entry ('train:history', drawn by renderClientWorkoutsPage), and so does a session opened from it ('session:<id>',
+// openWorkoutLog), so the phone's Back steps session -> History -> Workouts (2026-12-05). From such a session, "All sessions" steps back through
+// the same entry rather than stacking another.
+function openTrainHistory() {
+  if (currentPage === 'workouts' && history.state?.parentSub === 'train:history') { history.back(); return }
+  /** @type {any} */ (window)._trainTab = 'history'
+  // Already on Workouts (or History): History's entry goes on top of this one, not on a second copy of the Workouts entry.
+  const sub = history.state?.sub
+  navigate('workouts', currentPage === 'workouts' && (!sub || sub === 'train:history') ? 'none' : 'push')
+}
 
 // Which phone-bar item a page lights, for a view ('solo' | 'coach' | 'client'): Personal view its parent tab, the coach's Workouts and
 // Settings More, everything else the page itself. Pure: tests-node/coach-nav.test.mjs.
@@ -1982,6 +1991,9 @@ function _registerSubView(prefix, open) { _SUB_VIEW_OPENERS[prefix] = open }
 // What Back reopens: a plan (app-programs.js) and a workout with the ctx it was opened with (app-workouts.js). Looked up when called.
 _registerSubView('plan', id => openProgram(id))
 _registerSubView('workout', (id, ctx) => openTemplate(id, ctx || {}))
+// Train's History (the Workouts page drawn on its History tab) and a session opened from it (app-workouts.js, app-runner.js).
+_registerSubView('train', () => { /** @type {any} */ (window)._trainTab = 'history'; navigate('workouts', 'none') })
+_registerSubView('session', (id, ctx) => openWorkoutLog(id, ctx?.clientId))
 // Call FIRST in the opener, before any await. Returns true when the caller must stop: history is stepping back to this very view and
 // popstate will open it.
 // Which view an entry was made in: a master account's PT and Personal views, and "View as" a client, each get their own. Back across a view

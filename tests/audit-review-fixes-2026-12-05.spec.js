@@ -104,4 +104,65 @@ test.describe('Review fixes 2026-12-05', () => {
     }
     expect(gone, 'the session was removed').toBe(1)
   })
+
+  // Review of the History build: after a reload the entry's ctx (the client id) is gone, so Back/Forward reopens the session with none.
+  test('a session reopened without its client id takes it from the session itself', async ({ page }) => {
+    test.setTimeout(120_000)
+    await soloReady(page)
+    const name = `${TAG} noctx ${Date.now()}`
+    let gone
+    try {
+      const onclick = await page.evaluate(async (name) => {
+        const { data: l, error } = await db.from('workout_logs').insert({ coach_id: currentUser.id, client_id: window._soloClientId, name, date: new Date().toLocaleDateString('en-CA') }).select('id').single()
+        if (error || !l) throw new Error('fixture log failed: ' + error?.code)
+        await openWorkoutLog(l.id, undefined)
+        return document.querySelector('.back-btn')?.getAttribute('onclick') || ''
+      }, name)
+      expect(onclick).toContain(await page.evaluate(() => window._soloClientId))
+    } finally {
+      gone = await page.evaluate(async (name) => (await db.from('workout_logs').delete().eq('client_id', window._soloClientId).eq('name', name).select('id')).data?.length ?? 0, name)
+    }
+    expect(gone, 'the session was removed').toBe(1)
+  })
+
+  // The phone's Back, not the in-app link: History and a session opened from it each have a history entry of their own (2026-12-05).
+  test("the phone's Back steps from a History session to History, then to Workouts", async ({ page }) => {
+    test.setTimeout(120_000)
+    await soloReady(page)
+    await page.addStyleTag({ content: '#mobile-view-switcher, #mobile-view-switcher.mvs-on, .bottom-nav { display: none !important }' })
+    const name = `${TAG} back ${Date.now()}`
+    let gone
+    try {
+      await page.evaluate(async (name) => {
+        const { data: l, error } = await db.from('workout_logs').insert({ coach_id: currentUser.id, client_id: window._soloClientId, name, date: new Date().toLocaleDateString('en-CA') }).select('id').single()
+        if (error || !l) throw new Error('fixture log failed: ' + error?.code)
+        const { error: e2 } = await db.from('workout_log_exercises').insert({ log_id: l.id, exercise_name: 'Bench Press', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 0 })
+        if (e2) throw new Error('fixture log exercise failed: ' + e2.code)
+      }, name)
+      await page.evaluate(() => navigate('workouts'))
+      await expect(page.locator('[data-create-workout]')).toBeVisible({ timeout: 15000 })
+      await page.locator('#train-switch button', { hasText: 'History' }).click()
+      await page.locator('#train-history-list [data-history-session]', { hasText: name }).click({ timeout: 15000 })
+      await expect(page.locator('.back-btn', { hasText: 'All sessions' })).toBeVisible({ timeout: 15000 })
+
+      await page.goBack()
+      await expect(page.locator('h1.page-title'), 'Back from the session').toHaveText('History', { timeout: 15000 })
+      await expect(page.locator('#train-history-list [data-history-session]', { hasText: name })).toHaveCount(1)
+      await page.goBack()
+      await expect(page.locator('[data-create-workout]'), 'Back from History').toBeVisible({ timeout: 15000 })
+      await expect(page.locator('#train-switch button[aria-pressed="true"]')).toHaveText('Workouts')
+
+      // And the in-app link still lands on History without stacking an entry: Back from there is Workouts again.
+      await page.goForward()
+      await expect(page.locator('h1.page-title')).toHaveText('History', { timeout: 15000 })
+      await page.goForward()
+      await page.locator('.back-btn', { hasText: 'All sessions' }).click({ timeout: 15000 })
+      await expect(page.locator('h1.page-title')).toHaveText('History', { timeout: 15000 })
+      await page.goBack()
+      await expect(page.locator('[data-create-workout]'), 'Back after the in-app link').toBeVisible({ timeout: 15000 })
+    } finally {
+      gone = await page.evaluate(async (name) => (await db.from('workout_logs').delete().eq('client_id', window._soloClientId).eq('name', name).select('id')).data?.length ?? 0, name)
+    }
+    expect(gone, 'the session was removed').toBe(1)
+  })
 })

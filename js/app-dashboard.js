@@ -74,20 +74,9 @@ function _soloUpcoming(events, progByDate, todayStr) {
   return out.sort((a, b) => a.date.localeCompare(b.date))
 }
 
-// Percent-complete for a goal. Lifted out of the old Goals card's inline IIFE so the tile and any
-// future surface share ONE definition — the card and this tile disagreeing about progress would be
-// two fields carrying one fact.
-//
-// Three strategies in priority order, unchanged from the card: a start→target range, then a bare
-// current/target ratio, then completed milestones. Note `sv !== tv` and `tv !== 0` are guards against
-// dividing by zero, not style — a goal whose start equals its target would otherwise render NaN%.
-function _goalPct(goal) {
-  const milestones = (goal.goal_milestones || [])
-  const sv = parseFloat(goal.start_value), cv = parseFloat(goal.current_value), tv = parseFloat(goal.target_value)
-  if (!isNaN(sv) && !isNaN(cv) && !isNaN(tv) && sv !== tv) return Math.min(100, Math.max(0, Math.round(((cv - sv) / (tv - sv)) * 100)))
-  if (!isNaN(cv) && !isNaN(tv) && tv !== 0) return Math.min(100, Math.max(0, Math.round((cv / tv) * 100)))
-  return milestones.length ? Math.round((milestones.filter(m => m.completed_at).length / milestones.length) * 100) : 0
-}
+// Percent-complete for a goal, shared by every surface: the card and this tile disagreeing about progress would be two fields carrying one fact.
+// One definition since 2026-12-05: the goal card's own (_goalBarPct, app-calendar-goals.js). Null when the goal has no start to measure from: no bar.
+function _goalPct(goal) { return _goalBarPct(goal) }
 
 // ─── Dashboard model: the pure logic behind the week strip, the streak and the program tile (2026-10-03) ─────────────────
 // Jake, 2026-10-03: "The whole dashboard needs a rework for mobile view, as nothing really flows or stands out as a dashboard or
@@ -772,8 +761,10 @@ function _dashGoalsHtml(goals, todayStr, isClient) {
   // Soonest deadline first; a goal with no date sorts last rather than being dropped.
   const sorted = [...list].sort((a, b) => (a.target_date || '9999').localeCompare(b.target_date || '9999'))
   return `<section class="dash-card dash-tap" id="dash-goals" onclick="_dashOpenGoals(${isClient})">${head}` +
-    sorted.slice(0, 2).map(g => `<div class="dash-goal"><div class="dash-goal-head"><b>${escapeHtml(g.title)}</b><span>${g._liveFailed ? 'Not updated' : g.target_date ? _dashDaysUntil(g.target_date, todayStr) : _goalPct(g) + '%'}</span></div>` +
-      `<div class="dash-meter"><i style="width:${_goalPct(g)}%"></i></div></div>`).join('') +
+    sorted.slice(0, 2).map(g => { const pct = _goalPct(g), n = pct == null ? _goalNums(g) : null
+      const toGo = n ? `${_glFmt(_goalToGo(n))}${g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''} to go` : ''
+      return `<div class="dash-goal"><div class="dash-goal-head"><b>${escapeHtml(g.title)}</b><span>${g._liveFailed ? 'Not updated' : g.target_date ? _dashDaysUntil(g.target_date, todayStr) : pct == null ? toGo : pct + '%'}</span></div>` +
+        (pct == null ? (g.target_date && toGo ? `<div class="dash-sub" data-goal-togo>${toGo}</div>` : '') : `<div class="dash-meter"><i style="width:${pct}%"></i></div>`) + '</div>' }).join('') +
     (list.length > 2 ? `<p class="dash-sub">+${list.length - 2} more</p>` : '') +
     `<button type="button" class="dash-link" onclick="event.stopPropagation();_dashOpenGoals(${isClient})">See all goals</button></section>`
 }
