@@ -67,7 +67,7 @@ test.describe('My progress: fold-up exercise cards (2026-10-04)', () => {
     expect(s.every(c => !c.open && c.hidden && c.bodyLen === 0), 'folded: collapsed, hidden and empty').toBe(true)
     // The folded line says which way the lift has gone since the first session in the range (2026-11-17), not only its best.
     expect(s[0].sum).toBe('Best top set: 110 kg × 5 · 5 sessions · +20 kg since 18 Aug')
-    expect(s[1].sum).toBe('Best top set: 62.5 kg × 8 · 2 sessions · +2.5 kg since 2 Sept')      // en-GB writes September as "Sept", as the open card does
+    expect(s[1].sum).toBe('Best top set: 62.5 kg × 8 · 2 sessions · +2.5 kg since 2 Sep')      // "Sep" everywhere since 2026-12-05 (audit A15), as the open card writes it
     expect(s[2].sum, 'one session reads as one session, with no direction to give').toBe('Best top set: 40 kg × 10 · 1 session')
     expect(s[3].sum, 'the other kinds of exercise fold too').toMatch(/^Best .+ · 2 sessions$/)
     expect(await charts(page), 'the page used to draw every chart at once').toBe(0)
@@ -268,7 +268,7 @@ test.describe('My progress: fold-up exercise cards (2026-10-04)', () => {
     expect(await names()).toEqual(['Lay A', 'Row 2k', 'Lay B', 'Lay C'])
   })
 
-  // 2026-11-18 (audit backlog #5, second part): a lift card's chart spaces sessions by DATE, like Bodyweight. Lay B was done on 2 and 9 Sept, Lay A weekly.
+  // 2026-11-18 (audit backlog #5, second part): a lift card's chart spaces sessions by DATE, like Bodyweight. Lay B was done on 2 and 9 Sep, Lay A weekly.
   test('an opened lift\'s chart places each session by its date', async ({ page }) => {
     await showMyProgress(page)
     await head(page, 'Lay A').click()

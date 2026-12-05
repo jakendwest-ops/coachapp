@@ -19,7 +19,7 @@ const ME = 'xs-me', OTHER = 'xs-other'
 const FAILING = { error: { code: 'XX000', message: 'boom' } }
 
 // Sets are [kg, reps] or [kg, reps, scale, value]. Seven weekly sessions of "Lay A" built so every record is a DIFFERENT session:
-//   heaviest set  117.5 × 3 (8 Sept — ties 117.5 × 2 on 15 Sept, and the one with more reps wins)
+//   heaviest set  117.5 × 3 (8 Sep — ties 117.5 × 2 on 15 Sep, and the one with more reps wins)
 //   best est. 1RM 117.5 × 3 @ RPE 9 = 131.7 (higher than any weight lifted: the case Jake noticed)
 //   biggest set   95 × 8 = 760 (25 Aug)          best volume 2,070 (18 Aug)
 const HISTORY = [
@@ -155,7 +155,7 @@ test.describe('The exercise stats card (2026-10-03)', () => {
     await openSheet(page); await sheetReady(page)
     const { records } = await readCard(page, '#rs-body')
     expect(records.heaviest, 'the weight AND its reps; a tie on weight goes to the set with more reps').toContain('117.5 kg × 3')
-    expect(records.heaviest).toContain('8 Sept')
+    expect(records.heaviest).toContain('8 Sep')
     expect(records.e1rm, 'a 1RM above the heaviest weight, and the set it came from').toContain('132 kg')
     expect(records.e1rm).toContain('from 117.5 × 3 @9 RPE')
     expect(records.biggest, 'most weight × reps in ONE set — a different thing from the heaviest').toContain('95 kg × 8')
@@ -168,18 +168,18 @@ test.describe('The exercise stats card (2026-10-03)', () => {
     await openRunner(page)
     await openSheet(page); await sheetReady(page)
     const before = await readCard(page, '#rs-body')
-    expect(before.selected, 'opens on the newest session').toContain('29 Sept')
+    expect(before.selected, 'opens on the newest session').toContain('29 Sep')
 
-    await page.locator('#rs-body [data-xs-row]', { hasText: '8 Sept' }).click()
+    await page.locator('#rs-body [data-xs-row]', { hasText: '8 Sep' }).click()
     const card = await readCard(page, '#rs-body')
-    expect(card.selected).toContain('8 Sept')
+    expect(card.selected).toContain('8 Sep')
     expect(card.tiles.top, 'top set 117.5 × 3, 17.5 above the session before').toBe('117.5×3 | ▲ 17.5')
     expect(card.tiles.e1rm, 'est. 1RM 132, 15 above the session before').toBe('132 | ▲ 15')
     expect(card.note).toContain('117.5 × 3 @9 RPE')
     expect(card.note, 'the scale is already named in the set text, so the note says only that the effort was counted').toContain('effort counted')
-    await expect(page.locator('#rs-body .xs-vs')).toContainText('vs Tue 1 Sept')
+    await expect(page.locator('#rs-body .xs-vs')).toContainText('vs Tue 1 Sep')
     await expect(page.locator('#rs-body [data-xs-row][aria-current="true"]')).toHaveCount(1)
-    await expect(page.locator('#rs-body [data-xs-row][aria-current="true"]')).toContainText('8 Sept')
+    await expect(page.locator('#rs-body [data-xs-row][aria-current="true"]')).toContainText('8 Sep')
     expect((await readCard(page, '#rs-body')).records, 'selecting a session never changes the records').toEqual(before.records)
   })
 
@@ -195,7 +195,7 @@ test.describe('The exercise stats card (2026-10-03)', () => {
       return { x: r.left + p.x, y: r.top + p.y }
     })
     await page.mouse.click(at.x, at.y)
-    await expect(page.locator('#rs-body [data-xs-selname]')).toContainText('8 Sept')
+    await expect(page.locator('#rs-body [data-xs-selname]')).toContainText('8 Sep')
   })
 
   test('the measure pills redraw ONE chart, the choice survives closing the sheet, and reopening does not read the history again', async ({ page }) => {

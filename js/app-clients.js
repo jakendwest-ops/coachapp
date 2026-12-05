@@ -591,7 +591,7 @@ async function renderClientOverview(id, el) {
       <div class="card-body">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <div style="font-size:var(--text-base, 13px);font-weight:700">Latest check-in</div>
-          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${new Date(latestCI.created_at).toLocaleDateString('en-GB', { day:'numeric',month:'short' })}</div>
+          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${new Date(latestCI.created_at).toLocaleDateString('en-GB', { day:'numeric',month:'short' }).replace('Sept', 'Sep')}</div>
         </div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px">
           ${CHECKIN_METRICS.map(({ label, key }) => `
@@ -608,7 +608,7 @@ async function renderClientOverview(id, el) {
           <div style="font-size:var(--text-sm, 11px);font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:8px">Previous check-ins</div>
           ${checkIns.slice(1).map(ci => `
           <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
-            <span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${new Date(ci.created_at).toLocaleDateString('en-GB', { day:'numeric',month:'short' })}</span>
+            <span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${new Date(ci.created_at).toLocaleDateString('en-GB', { day:'numeric',month:'short' }).replace('Sept', 'Sep')}</span>
             <div style="display:flex;gap:8px">
               ${CHECKIN_METRICS.map(({ key, abbr }) => `
               <span style="font-size:12px;font-weight:600;color:${_checkInColour(key, ci[key])}">${abbr}:${ci[key]}</span>`).join('')}

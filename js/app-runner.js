@@ -729,9 +729,9 @@ function _runnerLastTime(ex) {
 // before: weight × reps with a previous session.
 const _RUNNER_CHART_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>'
 
-// "25 Sept". A calendar DATE read in local time (new Date("2026-09-25") is UTC midnight, the 24th anywhere west of UTC - found
+// "25 Sep". A calendar DATE read in local time (new Date("2026-09-25") is UTC midnight, the 24th anywhere west of UTC - found
 // by review, 2026-09-28); the one implementation is _xsDate, shared with the exercise stats card.
-// A session older than about ten months says its year too: now that last time can reach back past the 20 newest sessions, '25 Sept' alone could mean last month or last year.
+// A session older than about ten months says its year too: now that last time can reach back past the 20 newest sessions, '25 Sep' alone could mean last month or last year.
 function _runnerShortDate(d) {
   const label = _xsDate(d)
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d))

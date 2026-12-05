@@ -238,7 +238,7 @@ test.describe('the client and solo dashboard', () => {
     const readsBefore = (await cappedApiCalls(page)).length
     await page.locator('#dash-week .dash-day').nth(2).click()                    // Wednesday: done
     let r = await read(page)
-    expect(r.hero).toMatchObject({ kind: 'done', calm: true, eyebrow: 'Wed 30 Sept · Done', title: 'Deadlift + Threshold', meta: '5 exercises logged' })
+    expect(r.hero).toMatchObject({ kind: 'done', calm: true, eyebrow: 'Wed 30 Sep · Done', title: 'Deadlift + Threshold', meta: '5 exercises logged' })
     expect(r.hero.buttons).toEqual(['View session', 'Back to today'])
     expect(r.days.filter(d => d.pressed === 'true').map(d => d.label)).toEqual(['Wed'])
     await expect(page.locator('#dash-week .dash-day[data-day="2026-09-30"]'), 'focus follows the tap, so a keyboard user is not dropped').toBeFocused()
@@ -286,7 +286,7 @@ test.describe('the client and solo dashboard', () => {
     expect(r.weekSub).toBe('4 of 4 sessions done')
     expect(kinds(r)).toEqual(['done', 'rest', 'done', 'rest', 'done', 'done', 'rest'])
     await page.locator('#dash-week [data-week-step="-1"]').click()
-    await expect(title).toHaveText('14 Sept – 20 Sept')
+    await expect(title).toHaveText('14 Sep – 20 Sep')
     await expect(page.locator('#dash-week [data-week-step="-1"]'), 'focus stays on the arrow, for the next tap').toBeFocused()
 
     await page.locator('#dash-week .dash-day[data-day="2026-09-16"]').click()
@@ -664,7 +664,7 @@ test.describe('the coach dashboard', () => {
     await page.locator('#dash-week .dash-bar-col').nth(0).click()                // Monday: 4 sessions
     let r = await coachRead(page)
     await expect(page.locator('#dash-week .dash-bar-col').nth(0), 'focus follows the tap, so a keyboard user is not dropped').toBeFocused()
-    expect(r.hero).toMatchObject({ kind: 'logged', calm: true, eyebrow: 'Mon 28 Sept · Your clients', title: '4 sessions logged' })
+    expect(r.hero).toMatchObject({ kind: 'logged', calm: true, eyebrow: 'Mon 28 Sep · Your clients', title: '4 sessions logged' })
     expect(r.hero.rows).toHaveLength(3)
     await expect(page.locator('#dash-hero')).toContainText('+1 more')
     expect(r.bars.filter(b => b.pressed === 'true').map(b => b.day)).toEqual(['Mon'])

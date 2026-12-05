@@ -412,7 +412,7 @@ function renderEventList(events, clientMap, monthHasWorkouts = false) {
       <div class="card-body" style="padding:8px 20px 16px">
         ${events.map(e => {
           const col = EVENT_COLOURS[e.type] || EVENT_COLOURS.other
-          const dateLabel = new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+          const dateLabel = new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
           return `
             <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)">
               <div style="width:40px;text-align:center;flex-shrink:0">
@@ -751,6 +751,8 @@ const _canManageGoals = () => ['coach', 'solo'].includes(currentProfile?.role)
 // the line between them, in its own direction (a weight loss runs downward); a goal without numbers is tracked by its steps alone. A "step" is a goal_milestones row.
 // No DOM and no database in this block.
 const _GL_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// A goal's unit is typed by hand; kg and lb are shown one way however they were typed ("Kg", "KG", "kgs"), as the rest of the app writes them (A15).
+const _glUnit = u => { const t = String(u || '').trim(); return /^kgs?$/i.test(t) ? 'kg' : /^lbs?$/i.test(t) ? 'lb' : t }
 // A calendar day (YYYY-MM-DD) as text, read as its own parts: new Date('2026-12-20') is UTC midnight and shows the day before west of UTC. (The month names are a copy of
 // app-progress.js's _PW_MONTHS on purpose: that file loads later, and reading its const from here would add a backward read to check-references' ratchet.)
 function _glDate(ymd, withYear = false) {
@@ -959,7 +961,7 @@ function _toggleFinishedGoals(btn) {
 // The bar runs from the goal's START, so a goal still at its start draws empty beside "200 of 220": "· from 200" says why (2026-12-05 audit A3).
 function goalCard(g, clientId) {
   const n = _goalNums(g), steps = _goalSteps(g), done = steps.filter(m => _goalStepDone(g, m)).length, next = _goalFinished(g) ? null : _goalNextStep(g)
-  const unit = g.metric_unit ? ' ' + escapeHtml(g.metric_unit) : ''
+  const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
   const pct = n ? Math.round(_goalFrac(n) * 100) : steps.length ? Math.round(done / steps.length * 100) : 0
   const last = _goalLastUpdate(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
@@ -1185,7 +1187,7 @@ async function openGoal(goalId, clientId) {
   const steps = _goalSteps(g).map(m => ({ m, on: _goalStepDone(g, m), auto: !m.completed_at && _goalStepReached(n, m) }))
   const nDone = steps.filter(s => s.on).length
   const checkIns = [...(g.goal_check_ins || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
-  const unit = g.metric_unit ? ' ' + escapeHtml(g.metric_unit) : ''
+  const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
   const pct = n ? Math.round(_goalFrac(n) * 100) : steps.length ? Math.round(nDone / steps.length * 100) : 0
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
   const sub = g.target_date ? `${_goalFinished(g) ? 'Target' : 'Due'} ${_glDate(g.target_date, true)}${left ? ' · ' + left.text : ''}` : 'No date set'
@@ -1291,7 +1293,7 @@ async function _fillGoalProjection(g) {
     }
   } catch (err) { log.warn('_fillGoalProjection', 'readings unavailable', { goalId: g.id, code: err?.code }); return }
   if (!el.isConnected) return      // the page moved on while this read
-  const text = _goalProjectionText(_goalProjection(pts, _goalNums(g), g.target_date, today, windowDays), g.metric_unit ? ' ' + g.metric_unit : '', g.target_date, today)
+  const text = _goalProjectionText(_goalProjection(pts, _goalNums(g), g.target_date, today, windowDays), g.metric_unit ? ' ' + _glUnit(g.metric_unit) : '', g.target_date, today)
   if (!text) return
   el.textContent = text
   el.hidden = false
@@ -1531,7 +1533,7 @@ async function saveGoalProgress(goalId) {
 function showAddCheckInModal(goalId, clientId) {
   const g = window._goalOpen?.goal?.id === goalId ? window._goalOpen.goal : null
   const n = g ? _goalNums(g) : null
-  const unit = g?.metric_unit ? escapeHtml(g.metric_unit) : ''
+  const unit = g?.metric_unit ? escapeHtml(_glUnit(g.metric_unit)) : ''
   // A 30+ goal moves in 2.5s, reps in whole reps, anything else in halves.
   const step = !n ? 0.5 : Math.abs(n.target - n.start) >= 30 ? 2.5 : /^reps?$/i.test(String(g.metric_unit || '').trim()) ? 1 : 0.5
   const overlay = document.createElement('div')

@@ -955,7 +955,7 @@ async function renderClientWeight(clientId, el) {
 
     const fmtLabel = dateStr => {
       const d = new Date(dateStr + 'T00:00:00')
-      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
     }
 
     window._weightAllLogs = chronological
@@ -2120,7 +2120,7 @@ function _perfSessionCardHtml(s, i, vs, whole) {
       <button onclick="_togglePerfSession(${i})" style="width:100%;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
           <span style="font-size:var(--text-base, 13px);font-weight:700">${escapeHtml(s.name || 'Session')}</span>
-          <span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${_dateOnly(s.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${_dateOnly(s.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep')}</span>
         </div>
         ${noSetsLogged
           ? `<div style="font-size:var(--text-md, 12px);color:var(--text-muted)">No sets logged</div>`
@@ -2171,7 +2171,7 @@ function _expandPerfSessionExercise(i, ei) {
   container.innerHTML = '<canvas></canvas>'
   const canvas = container.querySelector('canvas')
   _renderMetricChart(canvas, {
-    labels: hist.map(h => _dateOnly(h.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })),
+    labels: hist.map(h => _dateOnly(h.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')),
     series: [{ data: hist.map(h => h.m.main.raw), colour: _METRIC_COLORS.topWeight, fill: true }],
     height: true,
     legend: false,
@@ -2659,7 +2659,7 @@ function _aggregateSeries(points, metricKey, mode) {
   const vals = points.map(p => ({ date: p.date, v: p[metricKey] })).filter(p => p.v != null && !isNaN(p.v))
   if (!vals.length) return []
   const bucket = vals.length > 120 ? 'month' : vals.length > 40 ? 'week' : null
-  const fmt = (dateStr) => _dateOnly(dateStr).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  const fmt = (dateStr) => _dateOnly(dateStr).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
   if (!bucket) return vals.map(p => ({ label: fmt(p.date), value: p.v }))
   const groups = {}
   vals.forEach(p => { (groups[_bucketKey(p.date, bucket)] ||= []).push(p) })
@@ -2897,7 +2897,7 @@ const _blockOptionHtml = (b, selected) =>
   `<option value="${escapeHtml(b.key)}"${b.key === selected ? ' selected' : ''}>${escapeHtml(b.name)} · ${escapeHtml(_fmtBlockRange(b))}${b.open ? ' (current)' : ''}</option>`
 
 const _fmtBlockRange = b => {
-  const d = s => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })
+  const d = s => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }).replace('Sept', 'Sep')
   return `${d(b.start)} – ${b.open ? 'now' : d(b.end)}`
 }
 
@@ -3663,7 +3663,7 @@ function _sessionSetsBlockHtml(pts) {
     <div style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:6px">Per session</div>
     ${hidden ? `<div style="font-size:var(--text-xs, 10px);color:var(--text-muted);font-style:italic;margin-bottom:4px">${hidden} earlier session${hidden === 1 ? '' : 's'} not shown</div>` : ''}
     ${shown.map(p => `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:var(--text-md, 12px)">
-      <span style="color:var(--text-muted);flex-shrink:0">${_dateOnly(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+      <span style="color:var(--text-muted);flex-shrink:0">${_dateOnly(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')}</span>
       <span style="text-align:right;font-weight:600">${escapeHtml(_collapsedSetLine(p.sets))}</span></div>`).join('')}
   </div>`
 }
@@ -3710,7 +3710,7 @@ const _xsW = kg => _xsNum(_xsKg(kg))
 function _xsDate(iso, long) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso))
   const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(iso)
-  return d.toLocaleDateString('en-GB', long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString('en-GB', long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
 }
 
 // "@9 RPE" or "@2 RIR": the scale travels with the number, because the two run in opposite directions. Both carry it: an RPE used to be a bare

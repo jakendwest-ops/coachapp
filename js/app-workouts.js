@@ -976,7 +976,7 @@ async function renderClientWorkoutsPage(el) {
               <div style="width:36px;height:36px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:var(--text-xl, 16px)">✓</div>
               <div class="row-info">
                 <div class="row-name">${escapeHtml(l.name || 'Workout')}</div>
-                <div class="row-meta">${new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</div>
+                <div class="row-meta">${new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}).replace('Sept', 'Sep')}</div>
               </div>
             </div>`).join('')}
         </div>
@@ -5499,7 +5499,7 @@ async function renderClientWorkouts(clientId, el) {
       <div id="pt-session-history" style="display:block">
         <div class="list">
           ${recent.map(l => {
-            const dateStr = new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+            const dateStr = new Date(l.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep')
             const done = doneLabel(l)
             return `
               <div class="list-row" data-recent-session="${escapeHtml(l.id)}" onclick="openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
@@ -5882,7 +5882,7 @@ async function startWorkoutRunner(clientId, templateId) {
   if (templateId) {
     const { data: tmpl } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', templateId).single()
     window._runnerTemplates = tmpl ? [tmpl] : []
-    const name = tmpl?.name || new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}) + ' workout'
+    const name = tmpl?.name || new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).replace('Sept', 'Sep') + ' workout'
     _fakeRsTemplate = templateId
     _fakeRsName = name
     launchRunner(clientId)
@@ -5906,7 +5906,7 @@ async function startWorkoutRunner(clientId, templateId) {
       </div>
       <div class="field">
         <label class="field-label">Session name</label>
-        <input class="field-input" id="rs-name" placeholder="e.g. Push A" value="${new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} workout">
+        <input class="field-input" id="rs-name" placeholder="e.g. Push A" value="${new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).replace('Sept', 'Sep')} workout">
       </div>
       <div class="field">
         <label class="field-label">Load from a workout</label>

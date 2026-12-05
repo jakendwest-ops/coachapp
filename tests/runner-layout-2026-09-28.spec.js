@@ -219,7 +219,7 @@ test.describe('Runner log-first layout (2026-09-28)', () => {
     const card = page.locator('#wr-lasttime')
     await expect(card).toBeVisible()
     await expect(card).toContainText('Last time')
-    await expect(card).toContainText('25 Sept')
+    await expect(card).toContainText('25 Sep')
     await expect(card).toContainText('Stats')
     await expect(card.locator('svg'), 'an icon, so it reads as a control and not a caption').toHaveCount(1)
     await expect(card).toHaveAttribute('aria-haspopup', 'dialog')
@@ -365,7 +365,7 @@ test.describe('Runner stats sheet (2026-09-28)', () => {
     await expect.poll(async () => (await chartState(page))?.labels.length, { message: 'the chart draws once the history arrives' }).toBe(8)
     const top = await chartState(page)
     expect(top.labels[0], 'oldest session first').toBe('7 Aug')
-    expect(top.labels[7], 'newest session last').toBe('25 Sept')
+    expect(top.labels[7], 'newest session last').toBe('25 Sep')
     expect(top.sets[0][7], 'top set of the last session').toBeCloseTo(62.5, 1)
     expect(top.sets[0][0], 'top set of the first session').toBeCloseTo(50, 1)
     expect(await chartCount(page), 'one chart').toBe(1)
@@ -392,9 +392,9 @@ test.describe('Runner stats sheet (2026-09-28)', () => {
 // A date column is a calendar day. new Date('2026-09-25') is UTC midnight, which is the 24th anywhere west of UTC.
 test.describe('Runner dates in a time zone west of UTC (2026-09-28, review)', () => {
   test.use({ timezoneId: 'America/Los_Angeles' })
-  test('"Last time · 25 Sept" stays the 25th', async ({ page }) => {
+  test('"Last time · 25 Sep" stays the 25th', async ({ page }) => {
     await startRunner(page)
-    await expect(page.locator('#wr-lasttime')).toContainText('25 Sept')
-    expect(await page.evaluate(() => _runnerShortDate('2026-09-25'))).toBe('25 Sept')
+    await expect(page.locator('#wr-lasttime')).toContainText('25 Sep')
+    expect(await page.evaluate(() => _runnerShortDate('2026-09-25'))).toBe('25 Sep')
   })
 })

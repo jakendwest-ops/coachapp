@@ -1,9 +1,9 @@
 ---
 id: 2026-12-05-kg-and-month-written-two-ways
-status: open
+status: fixed-awaiting-jake
 priority: low
 reported: 2026-12-05
-status_detail: "Found by Claude in the 2026-12-05 UX/UI audit (A15), which Jake asked to have logged. Not fixed."
+status_detail: "FIXED 2026-12-05 (not released): September is 'Sep' everywhere. The app's own month lists already said Sep; the 16 toLocaleDateString('en-GB', short month) calls in js/ (en-GB writes Sept) now end in .replace('Sept', 'Sep'), held by a source ratchet. A goal's hand-typed unit shows as kg / lb however it was typed (_glUnit, app-calendar-goals.js). tests-node/one-spelling-of-units-and-months.test.mjs red on the old code, green on the new; 23 spec assertions that pinned 'Sept' now read 'Sep'."
 closing_conditions: "One spelling of each, with a spec or unit test that goes red on the current code."
 ---
 

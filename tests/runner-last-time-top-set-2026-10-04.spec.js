@@ -6,7 +6,7 @@ const { installCappedApi } = require('./capped-api')
 //
 // The panel read "2 sets, top 23 kg": the heaviest WEIGHT, not the set - the reps it was lifted for were missing, and so was the
 // effort on an RPE top-set exercise (where last time's top set is exactly what the lifter needs in view, now that the grey hints
-// are gone). It now reads "Top set 23 kg × 5" (with "@9 RPE" for a logged RPE, "@2 RIR" for RIR; both name their scale since 2026-10-12) under "Last time · 29 Sept · 2 sets".
+// are gone). It now reads "Top set 23 kg × 5" (with "@9 RPE" for a logged RPE, "@2 RIR" for RIR; both name their scale since 2026-10-12) under "Last time · 29 Sep · 2 sets".
 // "Top set" is the Stats card's own definition (_xsSessionMetrics: the heaviest set, a tie going to more reps, warm-ups never
 // counted), so the panel and the card behind it cannot disagree. The wording itself is pinned in tests-node/exercise-stats.test.mjs;
 // these prove the wiring: the panel, its accessible name, the agreement with the card, and that the read asks for each set's phase.
@@ -46,8 +46,8 @@ test.describe('The Last time panel shows the top set (2026-10-04)', () => {
     await showRunner(page, { sets: [[20, 5], [23, 5]] })
     const p = await panel(page)
     expect(p.top).toBe('Top set 23 kg × 5')
-    expect(p.label).toBe('Last time · 29 Sept · 2 sets')
-    expect(p.aria, 'the accessible name carries the same facts').toContain('Last time 29 Sept, 2 sets, top set 23 kg × 5')
+    expect(p.label).toBe('Last time · 29 Sep · 2 sets')
+    expect(p.aria, 'the accessible name carries the same facts').toContain('Last time 29 Sep, 2 sets, top set 23 kg × 5')
   })
 
   test('the old wording is gone: no "2 sets, top 23 kg" headline', async ({ page }) => {
@@ -61,14 +61,14 @@ test.describe('The Last time panel shows the top set (2026-10-04)', () => {
     await showRunner(page, { sets: [[100, 3, 'rpe', 9], [85, 5], [85, 5], [85, 5]] })
     const p = await panel(page)
     expect(p.top).toBe('Top set 100 kg × 3 @9 RPE')
-    expect(p.label).toBe('Last time · 29 Sept · 4 sets')
+    expect(p.label).toBe('Last time · 29 Sep · 4 sets')
   })
 
   test('RIR keeps its scale (RIR and RPE run in opposite directions)', async ({ page }) => {
     await showRunner(page, { sets: [[100, 3, 'rir', 2]] })
     const p = await panel(page)
     expect(p.top).toBe('Top set 100 kg × 3 @2 RIR')
-    expect(p.label, 'one set is "1 set"').toBe('Last time · 29 Sept · 1 set')
+    expect(p.label, 'one set is "1 set"').toBe('Last time · 29 Sep · 1 set')
   })
 
   test('a bodyweight lift has no heaviest weight: its top set is the set with the most reps', async ({ page }) => {
@@ -86,7 +86,7 @@ test.describe('The Last time panel shows the top set (2026-10-04)', () => {
     await showRunner(page, { sets: [[140, 1, null, null, 'warmup'], [100, 5], [100, 5]] })
     const p = await panel(page)
     expect(p.top, 'the 140 kg warm-up is not the top set').toBe('Top set 100 kg × 5')
-    expect(p.label, 'and it is not counted').toBe('Last time · 29 Sept · 2 sets')
+    expect(p.label, 'and it is not counted').toBe('Last time · 29 Sep · 2 sets')
   })
 
   test('still no panel when there is no previous session, and tapping it still opens the Stats sheet', async ({ page }) => {

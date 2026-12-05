@@ -12,7 +12,7 @@ const toGo = html => (html.match(/data-goal-togo>([^<]*)</) || [])[1]
 test('a goal with a start names it beside "to go"', () => {
   const html = card({ title: 'Deadlift', start_value: 200, current_value: 200, target_value: 220, metric_unit: 'Kg' })
   assert.match(html, /width:0%/, 'still at the start: the bar is empty')
-  assert.equal(toGo(html), '20 Kg to go · from 200')
+  assert.equal(toGo(html), '20 kg to go · from 200')   // "Kg" as typed is shown as kg (A15)
 })
 
 test('a downward goal names its start the same way', () => {

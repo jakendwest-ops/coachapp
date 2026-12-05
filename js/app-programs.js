@@ -128,7 +128,7 @@ async function renderClientPrograms(clientId, el) {
   const rest = assignments.filter(a => a !== current && a !== next)
     .sort((x, y) => _cmpText(_assignmentStart(y), _assignmentStart(x)))
   const ordered = [current, next, ...rest].filter(Boolean)
-  const fmtDay = ymd => _dateOnly(ymd).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const fmtDay = ymd => _dateOnly(ymd).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep')
   const chip = (label, tone) => `<span class="badge" data-plan-chip="${tone}" style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border-radius:var(--radius-full);border:1px solid ${tone === 'current' ? 'var(--accent)' : 'var(--border)'};color:${tone === 'current' ? 'var(--accent)' : 'var(--text-muted)'};background:transparent">${label}</span>`
   // "Assign next block": on the current plan, for a coach, while nothing is booked after it. It starts the Monday after the plan's last week, or
   // today when that has passed (a plan that ended in June must not book a block in June). Not offered when the plan's end is unknown (no start

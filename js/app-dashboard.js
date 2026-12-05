@@ -30,7 +30,7 @@ function _fetchFailureBanner (failed, page) {
 // Dates, the calendar timeline and goal progress, used by all three dashboards.
 
 function _dashFormatDate(dateStr) {
-  return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
 }
 
 function _dashDaysUntil(dateStr, todayStr) {
