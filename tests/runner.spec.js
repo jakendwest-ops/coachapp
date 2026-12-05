@@ -515,6 +515,12 @@ test.describe('Workout runner (client)', () => {
       const idx = _runner.exercises.findIndex(e => typeof _isPlainStrengthExercise === 'function' && _isPlainStrengthExercise(e))
       if (idx === -1) return false
       runnerJumpTo(idx)
+      // A ✓ now copies the grey numbers a row shows (2026-12-05), so the refusal needs a row that shows none: no planned reps or
+      // weight, and no last time.
+      const ex = _runner.exercises[idx]
+      ex.sets_json = (ex.sets_json || [{}]).map(s => ({ ...s, repsMin: '', repsMax: '', weight: '', intensityMin: '', intensityMax: '' }))
+      if (_runner.lastSession) delete _runner.lastSession[ex.name]
+      renderRunner()
       return true
     })
     if (!found) return
@@ -523,6 +529,27 @@ test.describe('Workout runner (client)', () => {
     await expect(page.locator('text=Enter reps first')).toBeVisible({ timeout: 4000 })
     const done = await page.evaluate(() => _runner.exercises[_runner.exIdx].tableRows[0].done)
     expect(done).toBe(false) // and the set is NOT marked complete
+  })
+
+  test('a ✓ on an empty row copies the grey numbers it shows and logs them (2026-12-05 audit, D1)', async ({ page }) => {
+    await wk.start()
+    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    const found = await page.evaluate(() => {
+      const idx = _runner.exercises.findIndex(e => typeof _isPlainStrengthExercise === 'function' && _isPlainStrengthExercise(e) && !_isTopSetExercise(e) && !e.bodyweight)
+      if (idx === -1) return false
+      runnerJumpTo(idx)
+      const ex = _runner.exercises[idx]
+      ex.sets_json = (ex.sets_json || [{}]).map(s => ({ ...s, repsMin: '5', repsMax: '', weight: 60, intensityMin: '', intensityMax: '' }))
+      renderRunner()
+      return true
+    })
+    if (!found) return
+    await expect(page.locator('#set-0-reps')).toHaveAttribute('placeholder', '5')
+    await page.locator('#workout-runner button[onclick="toggleTableSet(0)"]').click()
+    await expect(page.locator('text=Enter reps first')).toHaveCount(0)
+    const row = await page.evaluate(() => { const r = _runner.exercises[_runner.exIdx].tableRows[0]; return { done: r.done, w: Number(r.weight), reps: String(r.reps), effort: r.effort || '' } })
+    expect(row).toEqual({ done: true, w: 60, reps: '5', effort: '' })
+    await expect(page.locator('#set-0-reps')).toHaveValue('5')   // the copied number is on screen, not only in state
   })
 
   test('checking a set in the strength table logs it and starts rest — without leaving the table', async ({ page }) => {

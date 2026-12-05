@@ -1003,8 +1003,14 @@ function toggleTableSet(rowIdx) {
     // _syncLoggedSetsFromTable turns '' into null, saveRunnerSession then omits the value, and the
     // set is invisible to PB detection and shows '—' as next session's ghost text. Grey ghost text
     // reads like a value, so this is easy to do by accident.
+    // A ✓ on a row whose boxes show grey numbers copies them in first, so the plan hit exactly costs one tap (Jake, 2026-12-05;
+    // reverses "a tick never takes a hint"). Empty boxes only, so a typed value always wins; effort is never among them. The
+    // copied numbers turn white in the row, so what was logged is on screen. If a box is still empty the tick is refused as
+    // before and the copies are taken back, leaving the row as the lifter left it.
+    const copied = Object.entries(_fillValues(ex, rowIdx, { tick: true })).filter(([f]) => _boxEmpty(row[f], f)).map(([f, v]) => [f, v, row[f]])
+    copied.forEach(([f, v]) => { row[f] = v })
     const missing = _rowIncompleteReason(ex, row)
-    if (missing) { showToast(missing, 'warn'); return }
+    if (missing) { copied.forEach(([f, , was]) => { row[f] = was }); showToast(missing, 'warn'); return }
     _unlockAudio()
     row.done = true
     row._dropped = false   // ticked again on purpose: no longer "left out"
@@ -1147,10 +1153,14 @@ function _plannedKg(tgt) {
 // What Fill would put in each box: exactly the grey NUMBER that box shows (renderStrengthTable's placeholders, same tier
 // order: today's prescription first, last time second), in canonical kg/cm. A range target ("100–105") is left out:
 // choosing a number inside it is the lifter's call. Weight × reps and jumps only, the types whose boxes ghost a number.
-function _fillValues(ex, i) {
+// { tick: true } is the ✓ asking (2026-12-05, Jake: a tick copies the numbers shown). A top-set exercise then answers too, with
+// what ITS boxes show: the prescribed reps, and a back-off's weight once today's top set has given it a base. Never last time
+// or a planned kg there (its boxes never show those), so the top set's own weight is always typed. Fill still gets nothing.
+function _fillValues(ex, i, opts = {}) {
   const mt = _exMetricType(ex)
-  if (_isTopSetExercise(ex)) return {}
-  const prev = _prevSetsByIndex(ex)[i], tgt = ex.sets_json?.[i] || {}
+  const top = _isTopSetExercise(ex)
+  if (top && !opts.tick) return {}
+  const prev = top ? undefined : _prevSetsByIndex(ex)[i], tgt = ex.sets_json?.[i] || {}
   const out = {}
   // A prescribed rep count wins the grey box whatever it holds; only a plain whole number is filled.
   const repsRx = tgt.repsMin && !tgt.timed ? String(tgt.repsMin) : null
@@ -1164,7 +1174,7 @@ function _fillValues(ex, i) {
       const basis = _basisKgFor(ex, tgt)
       const kg = tgt.intensityMin && basis ? parseFloat(_calcWeightFromPct(basis, tgt.intensityMin)) : 0
       if (kg > 0) { if (!(tgt.intensityMax && tgt.intensityMax !== tgt.intensityMin)) out.weight = kg }
-      else if (_plannedKg(tgt) != null) out.weight = _plannedKg(tgt)
+      else if (!top && _plannedKg(tgt) != null) out.weight = _plannedKg(tgt)
       else if (_hasNumVal(prev?.weight_kg)) out.weight = Number(prev.weight_kg)
     }
     fillReps()
