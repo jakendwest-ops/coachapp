@@ -6,6 +6,11 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-05** — After the UX audit (Jake): a ✓ on an empty row copies the grey numbers shown into it, visibly, then ticks; typed values win
+and effort is never copied (reverses "a tick never takes a hint", 2026-07-11 / 11-24; rejected: a separate per-set "use target" tap). The
+PT | Personal switch stays floating but no page may hide content under it (rejected: More only). A fresh open lands on Today; a reload keeps
+the page. Runner and Train look-and-feel changes go through a prototype first.
+
 **2026-12-05** — Calories for time: `workout_log_sets.calories` (smallint, 0-5000) and a second block flag `isCalorieBased` beside
 `isDistanceBased`, read through `_blockWorkMeasure` (rejected: one `workMeasure` key, which would rewrite 22 readers and every saved block).
 A distance or calorie round is a stopwatch counting up; the finish card is where a round's time and amount are corrected.
