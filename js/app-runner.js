@@ -879,6 +879,8 @@ function openRunnerMenu() {
         ${row('wr-swap-btn', 'swap', '⇄ Swap exercise')}
         ${row('wr-add-btn', 'add', '+ Add exercise')}
         ${_runner?.exercises?.length > 1 ? row('wr-remove-btn', 'remove', '✕ Remove this exercise') : ''}
+        ${row('wr-finish-btn', 'finish', '🏁 Finish workout')}
+        ${row('wr-discard-btn', 'discard', '<span style="color:var(--danger-text, #f87171)">Discard workout</span>')}
       </div>
     </div>`
   mountModal(overlay)
@@ -888,6 +890,8 @@ function runnerMenuDo(kind) {
   closeRunnerMenu()
   if (kind === 'prefs') _openQuickPrefsPopover()
   else if (kind === 'remove') removeRunnerExercise()
+  else if (kind === 'finish') confirmEndRunner()
+  else if (kind === 'discard') confirmDiscardRunner()
   else showExercisePicker(kind)
 }
 
@@ -1785,13 +1789,16 @@ function renderRunner() {
 
       <!-- Header -->
       <div style="padding:14px 16px 10px;border-bottom:1px solid var(--border)">
+        <!-- The workout's name and its clock, at 15 px (2026-12-05 audit A11: the name never showed and the clock was 11 px). A blank
+             workout's title below IS its name, so the line would say it twice. -->
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+          <span id="wr-workout-name" style="flex:1;min-width:0;font-size:var(--text-base, 13px);font-weight:600;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isBlank ? '' : escapeHtml(_runner.name || '')}</span>
+          <span id="wr-timer" style="font-size:var(--text-xl, 15px);font-weight:800;color:var(--text);font-variant-numeric:tabular-nums">${fmtRunnerTime(_runner.startTime)}</span>
+        </div>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
           <div style="flex:1;min-width:0">
             <!-- "Exercise N of M" removed 2026-09-30 (Jake: "redundant... we can now see how many
                  exercises there are due to the numbered boxes" — #wr-tabs below already shows it). -->
-            <div style="margin-bottom:4px">
-              <span style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted)"><span id="wr-timer">${fmtRunnerTime(_runner.startTime)}</span></span>
-            </div>
             <div id="wr-title" style="font-size:var(--legacy-text-22, 22px);font-weight:800;color:var(--text);line-height:1.2;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden">${isBlank ? escapeHtml(_runner.name || 'Workout') : escapeHtml(ex.name)}</div>
             ${ss ? `<div id="wr-ss" style="display:flex;align-items:center;gap:8px;margin-top:6px"><span id="wr-ss-tag" class="tpl-chip tpl-chip-ss">${escapeHtml(ss.tag)}</span><span id="wr-ss-round" style="font-size:var(--text-md);font-weight:700;color:var(--text-muted)">${escapeHtml(ss.line)}</span></div>` : ''}
             ${isTable && Number.isFinite(ex._liveE1RM) ? `<div style="margin-top:6px"><span id="ex-e1rm-chip" style="font-size:var(--text-lg, 14px);font-weight:700;color:var(--accent);padding:4px 10px;border-radius:999px;background:rgba(99,102,241,.12)">Est. 1RM: ${fmtWeight(ex._liveE1RM, { spaced: true, decimals: 1 })}</span></div>` : ''}
@@ -1800,8 +1807,9 @@ function renderRunner() {
             ${!isTable && nextEx ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:4px">Next: <span style="font-weight:600">${escapeHtml(nextEx.name)}</span></div>` : ''}
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0;align-items:center">
-            <button id="wr-menu-btn" onclick="openRunnerMenu()" aria-label="Exercise options: units, swap, add" aria-haspopup="dialog" style="width:44px;height:44px;border-radius:var(--radius-sm, 8px);border:1px solid var(--border);background:var(--surface);font-size:var(--text-3xl, 20px);font-weight:800;line-height:1;color:var(--text-muted);cursor:pointer;flex-shrink:0">⋯</button>
-            <button onclick="confirmEndRunner()" style="padding:7px 16px;border:none;border-radius:var(--radius-sm, 8px);background:var(--danger, #ef4444);font-size:var(--text-base, 13px);font-weight:700;cursor:pointer;color:#fff;flex-shrink:0">End</button>
+            <!-- The red End button is gone (2026-12-05 audit A11: red read as destroy, yet it led to Finish). Finish and Discard live in ⋯, and
+                 the last exercise's bottom button finishes. -->
+            <button id="wr-menu-btn" onclick="openRunnerMenu()" aria-label="Workout options: swap, add, finish, discard" aria-haspopup="dialog" style="width:44px;height:44px;border-radius:var(--radius-sm, 8px);border:1px solid var(--border);background:var(--surface);font-size:var(--text-3xl, 20px);font-weight:800;line-height:1;color:var(--text-muted);cursor:pointer;flex-shrink:0">⋯</button>
           </div>
         </div>
         <!-- Numbered squares, not the old thin touching bar (2026-09-11 walkthrough: on a 6+ exercise

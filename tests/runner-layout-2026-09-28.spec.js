@@ -39,7 +39,7 @@ async function startRunner(page, { n = 4, history = true, unit = 'kg', names } =
     list.forEach(nm => { _runner.lastSession[nm] = history ? { date: '2026-09-25', sets: LAST } : null })
     renderRunner()
   }, { n, history, unit, names, SETS, LAST })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 const partial = (page, i) => page.evaluate((i) => {
@@ -199,7 +199,7 @@ test.describe('Runner log-first layout (2026-09-28)', () => {
       }
       renderRunner()
     })
-    await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+    await expect(page.locator('#wr-menu-btn')).toBeVisible()
 
     // Sanity: the header DID grow the effort column (proves this test exercises the mixed case at
     // all, not a header that stayed 3-wide because nothing prescribed effort).
@@ -334,7 +334,7 @@ test.describe('Runner header cleanup (2026-09-30)', () => {
       }
       renderRunner()
     })
-    await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+    await expect(page.locator('#wr-menu-btn')).toBeVisible()
 
     // No prior entry at all -- nothing to ghost.
     await expect(page.locator('#set-0-effort')).toHaveAttribute('placeholder', '')
@@ -374,7 +374,7 @@ test.describe('Runner stats sheet (2026-09-28)', () => {
     expect(await page.evaluate(() => _runner.restRemaining != null)).toBe(true)
     await sheet.locator('.modal-close').click()
     await expect(page.locator('#runner-stats-modal')).toHaveCount(0)
-    await expect(page.locator('#workout-runner button:text-is("End")'), 'the runner is still there underneath').toBeVisible()
+    await expect(page.locator('#wr-menu-btn'), 'the runner is still there underneath').toBeVisible()
     expect(await chartCount(page), 'closing the sheet destroys its chart').toBe(0)
     await page.evaluate(() => { try { clearTimer(_runner._restInterval) } catch {} })
   })

@@ -33,7 +33,7 @@ test.describe('runner timer controls', () => {
   const start = async (page, wk) => {
     await page.clock.install({ time: new Date() })
     await wk.start()
-    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
     await page.evaluate(() => { window.__beeps = []; window.playBeep = (f) => { window.__beeps.push(f) } })
   }
   const st = (page) => page.evaluate(() => ({

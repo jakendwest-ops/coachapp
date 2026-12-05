@@ -201,12 +201,13 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await expect(page.locator('#workout-runner'), 'confirming ends it (nothing was logged, so there is no finish screen to show)').toHaveCount(0)
   })
 
-  test('the End button asks too, with the same words when sets are logged, and says so when nothing is', async ({ page, ownWorkout }) => {
+  // The red End button went 2026-12-05 (audit A11); its job is ⋯ > Finish workout, which asks the same questions.
+  test('Finish in the ⋯ menu asks too, with the same words when sets are logged, and says so when nothing is', async ({ page, ownWorkout }) => {
     await loginAsClient(page)
     const wk = await ownWorkout({ exercises: DIPS })
     await wk.start()
     await expect(page.locator('#set-0-weight')).toBeVisible()
-    const endButton = page.locator('#workout-runner button:text-is("End")')
+    const endButton = { click: async () => { await page.locator('#wr-menu-btn').click(); await page.locator('#wr-finish-btn').click() } }
 
     // nothing logged yet: End closes the runner, so it asks, and says there is nothing to lose
     await endButton.click()

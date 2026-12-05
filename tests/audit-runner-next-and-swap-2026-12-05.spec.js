@@ -21,7 +21,7 @@ async function startRunner(page) {
     names.forEach(nm => { _runner.lastSession[nm] = null })
     renderRunner()
   })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 const oneSetDone = page => page.evaluate(() => {

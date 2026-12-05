@@ -79,7 +79,8 @@ test.describe('runner — destructive edits on a strength table', () => {
     // the deliberate edit after the tick: wipe the reps of the backoff
     await page.locator('#set-1-reps').fill('')
 
-    await page.locator('button[onclick="confirmEndRunner()"]').click()
+    await page.locator('#wr-menu-btn').click()      // Finish lives in ⋯ since the red End went (2026-12-05, audit A11)
+    await page.locator('#wr-finish-btn').click()
     await acceptConfirm(page)      // Finish asks "are you sure" first (2026-10-11)
     await expect(page.locator('#workout-runner')).toContainText('Workout complete')
     // Jake chose "warn": the set that was left out is SAID, on the finish screen, before Save — never a silent loss.

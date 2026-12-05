@@ -14,7 +14,7 @@ async function startRunner(page, exercises, { unit = 'kg', lastSession = {} } = 
     _runner = { clientId: 'ghost-spec', startTime: Date.now(), exIdx: 0, lastSession, lastSessionDone: {}, exercises }
     renderRunner()
   }, { exercises, unit, lastSession })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 const S = (extra = {}) => ({ repsMin: '8', repsMax: '8', restMin: '1:00', ...extra })
 const ex = (name, sets, extra = {}) => ({ name, type: 'strength', metricType: 'weight_reps', targetSets: sets.length, sets_json: sets, loggedSets: [], exerciseId: null, restSecs: 60, supersetGroup: null, oneRM: null, ...extra })

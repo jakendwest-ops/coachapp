@@ -52,7 +52,7 @@ test.describe('calories for time', () => {
       _initIntervalPhases(_runner.exercises[0])
       renderRunner()
     }, { block, name })
-    await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+    await expect(page.locator('#wr-menu-btn')).toBeVisible()
   }
   const startTimer = page => page.locator('#workout-runner button:has-text("Start timer")').click()
   const done = page => page.locator('#wr-interval-overlay button:has-text("Done")').click()

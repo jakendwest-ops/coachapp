@@ -68,7 +68,7 @@ test.describe('runner wake lock and end-time rest timer', () => {
 
   const startRunner = async (page) => {
     await wk.start()
-    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
   }
 
   // ── WAKE LOCK ─────────────────────────────────────────────────────────────────────────────────
@@ -88,7 +88,7 @@ test.describe('runner wake lock and end-time rest timer', () => {
     await installWakeLock(page)
     await wk.start()                                             // a draft exists -> the resume prompt
     await page.locator('#runner-resume-modal button:has-text("Resume")').click()
-    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
     await expect.poll(async () => (await wl(page)).requests, { message: 'the resume path requests the lock as well' }).toEqual(['screen'])
   })
 
@@ -137,7 +137,7 @@ test.describe('runner wake lock and end-time rest timer', () => {
     await installWakeLock(page, 'reject')
     await startRunner(page)
     await expect.poll(async () => (await wl(page)).requests.length).toBeGreaterThanOrEqual(1)
-    await expect(page.locator('button:text-is("End")')).toBeVisible()
+    await expect(page.locator('#wr-menu-btn')).toBeVisible()
     const r = await wl(page)
     expect(r.errs, 'a refused wake lock is not an error worth reporting').toEqual([])
     expect(r.toast, 'and must never interrupt a workout with a toast').toBe('')

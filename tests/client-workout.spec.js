@@ -114,11 +114,12 @@ test.describe('Client workout flow', () => {
     await page.waitForSelector('button:has-text("Start"):visible, button:has-text("▶ Start"):visible', { timeout: 10000 })
     // Click first visible Start button — launches runner
     await page.locator('button:has-text("Start")').first().click()
-    // Runner renders with a red End button
-    const endBtn = page.locator('button:text-is("End")')
+    // Runner renders with its ⋯ menu (the red End button went 2026-12-05, audit A11: Finish lives in ⋯)
+    const endBtn = page.locator('#wr-menu-btn')
     await expect(endBtn).toBeVisible({ timeout: 8000 })
-    // End the runner. End asks first since 2026-10-11 ("End this workout? Nothing has been logged yet."), so the question must be answered.
+    // End the runner. Finish asks first since 2026-10-11 ("End this workout? Nothing has been logged yet."), so the question must be answered.
     await endBtn.click()
+    await page.locator('#wr-finish-btn').click()
     await expect(page.locator('#confirm-dialog')).toContainText('Nothing has been logged')
     await acceptConfirm(page)
     // Runner is gone when End button is no longer visible

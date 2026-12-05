@@ -70,7 +70,7 @@ const stubHistory = (page, sets) => page.evaluate(sets => {
 async function start(page, wk, { history = null } = {}) {
   if (history) await stubHistory(page, history)
   await wk.start()
-  await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+  await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
   await page.evaluate(() => runnerJumpTo(0))
   if (history) {
     await expect.poll(() => page.evaluate(() => !!_runner.lastSession?.[_runner.exercises[0].name])).toBe(true)
@@ -178,14 +178,19 @@ test.describe('runner: Fill from last time and copy-down', () => {
     await expect(cell(page, 2, 'weight'), 'one back-off is not carried into the next').toHaveValue('')
   })
 
-  test('jumps: Fill takes last time, and never adds to a ticked set that was logged without contacts', async ({ page, ownWorkout }) => {
+  // UPDATED 2026-12-05 (audit D1, Jake's choice): ✓ copies the grey numbers into the empty boxes, so the tick logs last time's 5 contacts
+  // (the reps box used to stay empty). What this test is for is unchanged: Fill never touches a ticked set, shown by the typed 45 cm
+  // staying 45 where last time says 40.
+  test('jumps: Fill takes last time, and never changes a ticked set', async ({ page, ownWorkout }) => {
     await loginAsClient(page)
     await start(page, await ownWorkout({ exercises: JUMP }), { history: [{ set_number: 1, height_cm: 40, reps_achieved: 5 }, { set_number: 2, height_cm: 40, reps_achieved: 5 }, { set_number: 3, height_cm: 40, reps_achieved: 5 }] })
     await cell(page, 0, 'height_cm').fill('45')
     await tick(page, 0)
+    await expect(cell(page, 0, 'reps'), 'the tick logged the grey 5 (D1)').toHaveValue('5')
     await expect(cell(page, 1, 'height_cm'), 'copy-down carries the height').toHaveValue('45')
     await fillBtn(page).click()
-    await expect(cell(page, 0, 'reps'), 'a ticked set is never changed by Fill').toHaveValue('')
+    await expect(cell(page, 0, 'height_cm'), 'a ticked set is never changed by Fill').toHaveValue('45')
+    await expect(cell(page, 0, 'reps')).toHaveValue('5')
     await expect(cell(page, 1, 'height_cm')).toHaveValue('45')
     await expect(cell(page, 1, 'reps')).toHaveValue('5')
     await expect(cell(page, 2, 'height_cm')).toHaveValue('40')

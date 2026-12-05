@@ -167,7 +167,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
     await soloView(page)
     await renderInto(page, { noPlan: true })
     await page.locator('#wk-host [data-train-now]').click()
-    await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible({ timeout: 15000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 15000 })
     const s = await page.evaluate(() => ({ client: _runner.clientId, solo: window._soloClientId, exercises: _runner.exercises.length, firstName: _runner.exercises[0]?.name, template: _runner.templateId ?? null, name: _runner.name }))
     expect(s.client, 'it is this account\'s own session').toBe(s.solo)
     expect(s.exercises, 'one blank exercise to start adding to').toBe(1)

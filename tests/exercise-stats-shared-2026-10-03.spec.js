@@ -67,7 +67,7 @@ async function openRunner(page, { unit = 'kg', history = HISTORY, name = 'Lay A'
     }
     renderRunner()
   }, { unit, name, ME, lastSets, date: last.date })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 const openSheet = async (page) => {
   await page.locator('#wr-lasttime').click()

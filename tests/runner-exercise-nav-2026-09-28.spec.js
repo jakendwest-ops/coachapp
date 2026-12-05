@@ -31,7 +31,7 @@ async function startRunner(page, { n = 4 } = {}) {
     names.forEach(nm => { _runner.lastSession[nm] = null })   // "no history": the runner must not go and read any
     renderRunner()
   }, n)
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 // Every set of exercise i done, exactly as ticking them would leave the state, minus the rest timer.

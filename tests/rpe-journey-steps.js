@@ -106,7 +106,8 @@ async function runTopSetSessionAndAccept1RM(page, { shotPrefix } = {}) {
   await page.locator('#set-1-reps').fill('8')
   await page.locator('#set-1-done').click()
 
-  await page.locator('button[onclick="confirmEndRunner()"]').click()
+  await page.locator('#wr-menu-btn').click()        // Finish lives in ⋯ since the red End went (2026-12-05, audit A11)
+  await page.locator('#wr-finish-btn').click()
   await acceptConfirm(page)        // Finish asks "are you sure" first (2026-10-11)
   await expect(page.locator('#workout-runner')).toContainText('Workout complete')
   await expect(page.locator('#wr-dropped-note'), 'every set here is complete, so there is nothing to warn about').toHaveCount(0)

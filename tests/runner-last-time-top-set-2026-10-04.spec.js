@@ -28,7 +28,7 @@ async function showRunner(page, { sets, name = 'Pull Up', date = '2026-09-29' })
     }
     renderRunner()
   }, { rows: sets ? lastSets(sets) : null, name, date, ME })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 // What the panel says, as plain text: the small line above and the headline.

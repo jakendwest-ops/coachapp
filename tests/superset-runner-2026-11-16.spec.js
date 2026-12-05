@@ -21,7 +21,7 @@ async function startRunner(page, { a1Rest = '1:00', a2Rest = '0:00' } = {}) {
     }
     renderRunner()
   }, { a1Rest, a2Rest })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 const tick = async (page, i) => { await page.fill(`#set-${i}-weight`, '40'); await page.fill(`#set-${i}-reps`, '8'); await page.click(`#set-${i}-done`) }
 const title = page => page.locator('#wr-title')

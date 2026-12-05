@@ -33,7 +33,7 @@ async function startRunner(page, { last, settled = true }) {
     }
     renderRunner()
   }, { set: SET, last, settled })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 test.describe("% of last session's e1RM (2026-11-15)", () => {

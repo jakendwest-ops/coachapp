@@ -45,7 +45,7 @@ test.describe('runner sound engine on return', () => {
   // Start, log a set (the fixture's 1:30 rest starts), then leave the app with every engine killed, and come back.
   async function leaveAndReturnMidRest (page) {
     await wk.start()
-    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
     expect(await logTableSet(page, { weight: '60', reps: '8' }), 'a set must be logged to start the rest').toBe(true)
     await expect.poll(() => page.evaluate(() => !!_runner._restInterval), { message: 'the rest is running' }).toBe(true)
     await expect.poll(() => page.evaluate(() => window.__engines.some(e => e.state === 'running')), { message: 'the tap started an engine' }).toBe(true)
@@ -79,7 +79,7 @@ test.describe('runner sound engine on return', () => {
 
   test('an engine that survived the switch is kept: no rebuild, no bar', async ({ page }) => {
     await wk.start()
-    await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
     expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
     await expect.poll(() => page.evaluate(() => window.__engines.some(e => e.state === 'running'))).toBe(true)
     const before = await page.evaluate(() => {

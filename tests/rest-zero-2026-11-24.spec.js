@@ -14,7 +14,7 @@ const ex = (name, restMin, order = 0) => ({
 
 async function start(page, wk) {
   await wk.start()
-  await expect(page.locator('button:text-is("End")')).toBeVisible({ timeout: 12000 })
+  await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
   await page.evaluate(() => runnerJumpTo(_runner.exercises.findIndex(e => _isPlainStrengthExercise(e))))
 }
 

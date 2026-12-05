@@ -43,7 +43,7 @@ async function startRunner(page, { sets, targetSets = sets.length, metricType = 
     }
     renderRunner()
   }, { sets, targetSets, metricType, last })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 
 test.describe('RPE top sets: no ghost text from last session (2026-10-03)', () => {

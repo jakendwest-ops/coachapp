@@ -20,7 +20,7 @@ test('the page behind the runner is inert while it is open, and live again after
     }
     renderRunner()
   })
-  await expect(page.locator('#workout-runner button:text-is("End")')).toBeVisible()
+  await expect(page.locator('#wr-menu-btn')).toBeVisible()
   await expect.poll(() => shellInert(page), { message: 'the page behind the runner is still live' }).toBe(true)
   // What a screen reader is offered: nothing from the shell.
   const snap = await page.locator('body').ariaSnapshot()
