@@ -955,7 +955,7 @@ test.describe('Pre-push review fixes (2026-07-27)', () => {
   // Every _startPhaseAt branch already renders whatever the new phase needs for itself — EXCEPT the one
   // that matters most: on the LAST phase of the LAST exercise, _advancePhase() -> _startPhaseAt() runs
   // off the end of the phase list -> _finishIntervalExercise() -> showRunnerFinish() (no next exercise),
-  // which paints "Workout complete" — including the session-name/notes inputs — into #workout-runner.
+  // which paints "Finish workout" — including the session-name/notes inputs — into #workout-runner.
   // The very next line then called renderRunner() again, which innerHTML-replaces that exact element,
   // discarding the finish screen the instant a real interval workout ended. This file already carries
   // a documented history of this exact bug class (showRunnerFinish's own "FULL teardown" comment). A
@@ -984,7 +984,7 @@ test.describe('Pre-push review fixes (2026-07-27)', () => {
       _runner._captureOnContinue?.()
       const out = {
         hasFinishHeading: Array.from(document.querySelectorAll('#workout-runner h2'))
-          .some(h => /Workout complete/i.test(h.textContent)),
+          .some(h => /Finish workout/i.test(h.textContent)),
         hasSessionNameInput: !!document.getElementById('rf-name'),
         hasNotesInput: !!document.getElementById('rf-notes'),
         hasIntervalOverlay: !!document.getElementById('wr-interval-overlay'),

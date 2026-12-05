@@ -3897,6 +3897,15 @@ async function showRunnerFinish() {
   // Counted AFTER the line above, because that call is what un-ticks a set whose reps/weight were cleared. Said out loud on
   // the screen, so a set that quietly vanished from the session is never a surprise (Jake's pick, 2026-10-01: "warn").
   const droppedN  = _droppedTickedCount()
+  // What was NOT done, said before Save (2026-12-05 audit A10: 1 set of 6 exercises logged and the screen said only "Workout complete"). Counted
+  // as the exercise squares count (_rnDoneCount). Sets left are named only for a set table, whose planned count is its rows; cardio and intervals
+  // count rounds their own way, so they are named only when nothing at all was logged.
+  const notDone = _runner.exercises.map((e, i) => {
+    const name = e.name || `Exercise ${i + 1}`, done = _rnDoneCount(e)
+    if (!done) return { line: `${name}: skipped` }
+    const planned = e.tableRows?.length || 0, left = planned - done
+    return planned && left > 0 ? { line: `${name}: ${left} of ${planned} ${planned === 1 ? 'set' : 'sets'} left` } : null
+  }).filter(Boolean)
   // Work rounds only, via _countableSets (app-progress) — the SAME filter My Progress applies, not a
   // hand-copied predicate, so the two surfaces cannot drift apart again. Warm-ups and cool-downs are
   // recorded but are not sets (Jake, 2026-07-25); counting them here meant an interval session read
@@ -3928,10 +3937,15 @@ async function showRunnerFinish() {
         <div style="padding:8px 16px 16px;border-bottom:1px solid var(--border)">
           <button type="button" onclick="backToRunnerFromFinish()" style="display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 0 4px -6px;padding:0 6px;border:none;background:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--accent);cursor:pointer">← Back to workout</button>
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
-            <h2 style="font-size:var(--text-3xl, 20px);font-weight:700;margin:0">Workout complete</h2>
+            <h2 style="font-size:var(--text-3xl, 20px);font-weight:700;margin:0">Finish workout</h2>
             ${prCount > 0 ? `<span style="background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;font-size:var(--text-sm, 11px);font-weight:700;padding:3px 8px;border-radius:var(--radius-xl, 20px)">🏆 ${prCount} PR${prCount>1?'s':''}</span>` : ''}
           </div>
-          <div style="display:grid;grid-template-columns:repeat(${totalVol>0&&totalDist>0?4:3},1fr);gap:8px">
+          <!-- Two by two (2026-12-05 audit A10: four tiles in three columns wrapped Volume alone onto a row), with exercises done out of planned. -->
+          <div id="rf-tiles" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+            <div style="background:var(--surface-2);border-radius:var(--radius, 10px);padding:10px 8px;text-align:center">
+              <div style="font-size:var(--legacy-text-17, 17px);font-weight:800">${doneExs.length} of ${_runner.exercises.length}</div>
+              <div style="font-size:var(--text-xs, 10px);color:var(--text-muted);margin-top:2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Exercises</div>
+            </div>
             <div style="background:var(--surface-2);border-radius:var(--radius, 10px);padding:10px 8px;text-align:center">
               <div style="font-size:var(--legacy-text-17, 17px);font-weight:800">${duration}</div>
               <div style="font-size:var(--text-xs, 10px);color:var(--text-muted);margin-top:2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Time</div>
@@ -3957,6 +3971,11 @@ async function showRunnerFinish() {
         </div>
 
         <div style="flex:1;overflow-y:auto;padding:16px">
+          ${notDone.length ? `<div id="rf-not-done" style="margin-bottom:14px;padding:12px 14px;border:1.5px solid var(--warning, #f59e0b);background:rgba(245,158,11,.08);border-radius:var(--radius-md, 12px)">
+            <div style="font-weight:700;font-size:var(--text-lg, 14px)">Not done</div>
+            <div style="font-size:var(--text-base, 13px);color:var(--text-muted);margin-top:4px;line-height:1.5">${notDone.map(x => escapeHtml(x.line)).join('<br>')}</div>
+            <button type="button" onclick="backToRunnerFromFinish()" style="margin-top:4px;min-height:44px;padding:0;border:none;background:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--accent);cursor:pointer">Go back and finish them</button>
+          </div>` : ''}
           ${doneExs.map(e => {
             const isCardio = e.type === 'cardio'
             const bestWeight = bestKg(e)
@@ -4002,6 +4021,8 @@ async function showRunnerFinish() {
                       // wrongly print "0 m" on every duration-only cardio set (the common case).
                       ? [s.duration ? escapeHtml(String(s.duration)) : null, _cardioDistanceM(s) > 0 ? fmtDistanceM(_cardioDistanceM(s)) : null].filter(Boolean).join(' · ')
                       : [_hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'', s.reps?s.reps+' reps':''].filter(Boolean).join(' × ')
+                        // The set's effort, as it will be saved (_effortOrNull, the save's own guard). 2026-12-05 audit A10: no RPE showed.
+                        + (_effortOrNull(s.effort) !== null ? (s.effortType === 'rir' ? ` · RIR ${escapeHtml(String(s.effort))}` : ` @ ${escapeHtml(String(s.effort))}`) : '')
                     }
                     ${isSetPR ? ' 🏆' : ''}
                   </span>
@@ -4018,7 +4039,9 @@ async function showRunnerFinish() {
             <label class="field-label">Notes</label>
             <textarea class="field-input" id="rf-notes" rows="2" placeholder="How did it go?">${escapeHtml(finishNotes)}</textarea>
           </div>
-          ${_ownRunner() ? `<div class="field"><button type="button" class="btn-secondary" id="rf-save-template" data-save-as-workout onclick="saveRunnerAsWorkout()"${_runner._savedWorkoutId ? ' disabled' : ''}>${_runner._savedWorkoutId ? 'Saved to your workouts' : 'Save as a workout'}</button></div>` : ''}
+          ${/* Only for a session that did not come from a saved workout (2026-12-05 audit A10): one started from a workout or a plan already
+               IS one. Kept once pressed, so its "Saved to your workouts" stays (saving sets templateId). */ ''}
+          ${_ownRunner() && (!_runner.templateId || _runner._savedWorkoutId) ? `<div class="field"><button type="button" class="btn-secondary" id="rf-save-template" data-save-as-workout onclick="saveRunnerAsWorkout()"${_runner._savedWorkoutId ? ' disabled' : ''}>${_runner._savedWorkoutId ? 'Saved to your workouts' : 'Save as a workout'}</button></div>` : ''}
         </div>
 
         <div style="padding:12px 16px 24px;border-top:1px solid var(--border);display:flex;gap:8px">

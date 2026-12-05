@@ -76,7 +76,7 @@ test.describe('A weight of 0 is logged, shown and remembered like any other weig
     await logSet(page, 1, 0, 6)
 
     await page.evaluate(() => showRunnerFinish())          // the confirm is its own test below
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
     const finish = await page.locator('#workout-runner').innerText()
     expect(finish, 'the finish screen shows the 0 like any weight').toContain('0 kg × 9 reps')
     expect(finish).toContain('0 kg × 6 reps')
@@ -121,13 +121,13 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await expect(page.locator('#confirm-dialog')).toContainText('Finish this workout')
     await declineConfirm(page)
     await expect(page.locator('#confirm-dialog')).toHaveCount(0)
-    await expect(page.getByText('Workout complete'), 'Cancel does not finish it').toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true }), 'Cancel does not finish it').toHaveCount(0)
     const kept = await page.evaluate(() => ({ done: _runner.exercises[0].tableRows[0].done, weight: _runner.exercises[0].tableRows[0].weight, timer: !!_runner._timerInterval }))
     expect(kept, 'the logged set, and the running timer, are untouched').toEqual({ done: true, weight: 50, timer: true })
 
     await page.click('#wr-cta')
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
   })
 
   // Found by all three 2026-10-11 reviewers: saveRunnerSession's only re-entry guard is the Save button it disables, and going Back then finishing again
@@ -140,11 +140,11 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await logSet(page, 0, 50, 12)
     await page.click('#wr-cta')
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
     const saveButton = 'button[onclick="saveRunnerSession()"]'
     await page.evaluate((sel) => { document.querySelector(sel).disabled = true }, saveButton)      // exactly what a running save leaves behind
     await page.getByRole('button', { name: /Back to workout/ }).click()
-    await expect(page.getByText('Workout complete'), 'Back is refused while Save is in flight').toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true }), 'Back is refused while Save is in flight').toBeVisible()
     await page.evaluate((sel) => { document.querySelector(sel).disabled = false }, saveButton)     // what a FAILED save does
     await page.getByRole('button', { name: /Back to workout/ }).click()
     await expect(page.locator('#set-0-weight'), 'and works again once the save is not running').toBeVisible()
@@ -224,10 +224,10 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await endButton.click()
     await expect(page.locator('#confirm-dialog')).toContainText('Finish this workout')
     await declineConfirm(page)
-    await expect(page.getByText('Workout complete')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toHaveCount(0)
     await endButton.click()
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
   })
 
   // The finish screen looks up each lift's best earlier weight in the background and repaints itself (with the PR chips) when it returns. If
@@ -247,14 +247,14 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     })
     await page.click('#wr-cta')
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Back to workout/ }).click()
     await expect(page.locator('#set-0-weight')).toBeVisible()
 
     await page.evaluate(() => window.__prHeld.forEach(release => release()))      // the lookup returns NOW, after Back
     await expect.poll(() => page.evaluate(() => window.__prSettled), { message: 'the held lookup has settled' }).toBeGreaterThan(0)
     await page.evaluate(() => new Promise(r => setTimeout(r, 0)))                  // let the finish screen's continuation run (it follows the lookup by a microtask)
-    await expect(page.getByText('Workout complete'), 'the finish screen did not come back by itself').toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true }), 'the finish screen did not come back by itself').toHaveCount(0)
     await expect(page.locator('#set-0-weight'), 'the runner is still the thing on screen').toBeVisible()
   })
 
@@ -266,11 +266,11 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await logSet(page, 0, 50, 12)
     await page.click('#wr-cta')
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
     await page.fill('#rf-notes', 'felt strong')
 
     await page.getByRole('button', { name: /Back to workout/ }).click()
-    await expect(page.getByText('Workout complete'), 'the finish screen is gone').toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true }), 'the finish screen is gone').toHaveCount(0)
     await expect(page.locator('#set-0-weight'), 'the runner is back with the weight typed').toHaveValue('50')
     const back = await page.evaluate(() => ({ done: _runner.exercises[0].tableRows[0].done, timer: !!_runner._timerInterval, wakeOff: !!_runner._wakeLockOff, draft: !!localStorage.getItem(_runnerDraftKey(_runner.clientId)) }))
     expect(back, 'the set is still ticked, the session timer and draft checkpoint run again, the screen may stay awake').toEqual({ done: true, timer: true, wakeOff: false, draft: true })
@@ -278,7 +278,7 @@ test.describe('Finish workout and End ask first; the finish screen has a way bac
     await logSet(page, 1, 55, 12)       // keeps going after going back (the last prescribed set starts a rest; Finish is still the athlete's tap)
     await page.click('#wr-cta')
     await acceptConfirm(page)
-    await expect(page.getByText('Workout complete')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Finish workout', exact: true })).toBeVisible()
     await expect(page.locator('#rf-notes'), 'what was typed on the finish screen is still there').toHaveValue('felt strong')
     await page.click('button[onclick="saveRunnerSession()"]')
     await saveFinished(page)
