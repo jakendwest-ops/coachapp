@@ -1423,7 +1423,7 @@ db.auth.onAuthStateChange((event, session) => {
 
 async function renderProgress(el) {
   window._pbOpenLift = null      // a lift page left open by a previous visit must not decide what a later save repaints
-  _weightRange = null            // the Bodyweight range is per visit: a new visit (or a Client/Personal switch) opens on 3M again, or All when 3M is empty
+  _weightRange = null            // the Bodyweight range is per visit: a new visit (or a Client/Personal switch) opens on All again
   // Destroy any charts left over from whichever Performance sub-view was active before this
   // top-level tab switch -- the per-render destroy calls inside _renderPerfExerciseList/
   // renderProgressPerSession only guard re-renders WITHIN the same sub-view (a keystroke, a range
@@ -2407,10 +2407,8 @@ async function renderProgressWeight(el) {
   // The chart draws through _drawWeightChart so the range buttons can redraw it without reading anything again. Jake, 2026-08-14: the
   // Personal chart gets the coach's three series (weight, the average, body fat on a second axis), through the same helper.
   _weightChartData = { logs, startingWeightKg, goalWeightKg }
-  // Opens on 3M, or on All when 3M would be empty (an account whose weigh-ins are all older); a range picked on this visit is kept across repaints (a save).
-  const today = _ymdLocal(new Date())
-  const inRange = r => { const from = _weightRangeStart(r, today); return logs.filter(l => !from || String(l.date).slice(0, 10) >= from).length }
-  if (!_weightRange) _weightRange = inRange('3M') >= 2 || inRange('All') < 2 ? '3M' : 'All'
+  // Opens on All, the whole history, as before the range buttons (Jake, 2026-12-05: 3M read worse); a range picked on this visit is kept across repaints (a save).
+  if (!_weightRange) _weightRange = 'All'
   _drawWeightChart()
 
   const hrLogs = logs.filter(l => l.resting_hr != null)
@@ -2431,7 +2429,7 @@ async function renderProgressWeight(el) {
 // point of a 3M view still averages the days before it. tests-node/weight-average.test.mjs; tests/weight-section-2026-10-13.spec.js.
 const _WEIGHT_RANGES = ['1M', '3M', '6M', '1Y', 'All']
 const _WEIGHT_RANGE_WORDS = { '1M': 'the last month', '3M': 'the last 3 months', '6M': 'the last 6 months', '1Y': 'the last year' }
-let _weightRange = null          // the range picked on this visit; null until the page first draws (then 3M, or All)
+let _weightRange = null          // the range picked on this visit; null until the page first draws (then All)
 let _weightChartData = null      // { logs (oldest first), startingWeightKg, goalWeightKg } from the last renderProgressWeight
 
 // The first day (YYYY-MM-DD) a range shows, or null for All. The same day counts as _TREND_RANGES does on Lifts: 30 / 90 / 180 / 365 days ending today.
@@ -3481,6 +3479,35 @@ function _chartTheme() {
 const _chartDayNo = ymd => { const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
 // The day number's own date (UTC parts), worded by the file's one short-date formatter (_pwFmtShort: "23 Oct"), not another toLocaleDateString shape.
 const _chartDayLabel = x => { const d = new Date(Math.round(x) * 86400000), p = n => String(n).padStart(2, '0'); return _pwFmtShort(`${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`) }
+// The date axis's labels, on calendar days (Jake, 2026-12-05): Chart.js stepped round day NUMBERS from the first point, so labels fell on uneven dates
+// ("15 Sep, 24 Sep, 14 Oct"). The finest of these that gives at most `most` labels between min and max (day numbers): every day, every 2 or 3 days,
+// Mondays, the 1st and 15th, the 1st of each month, then every 2, 3 or 6 months, then every 1, 2, 5 or 10 years from January.
+/** @param {number} min @param {number} max @param {number} [most] @returns {number[]} */
+function _chartCalendarTicks(min, max, most = 6) {
+  const lo = Math.ceil(min), hi = Math.floor(max)
+  const ymd = d => { const x = new Date(d * 86400000); return [x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()] }
+  // The 1st of each month in the span, walked a month at a time: the month and year steps pick from these, so a long span is not walked a day at a time.
+  const firsts = []
+  for (let [y, m] = ymd(lo), d = Date.UTC(y, m, 1) / 86400000; d <= hi; m++, d = Date.UTC(y, m, 1) / 86400000) if (d >= lo) firsts.push(d)
+  const month = n => d => ymd(d)[1] % n === 0
+  const year = n => d => { const [y, m] = ymd(d); return m === 0 && y % n === 0 }
+  // Each step with the LONGEST gap between two of its days: a span over (most + 1) of those gaps has more than `most` labels for sure, so the step is
+  // skipped unwalked (review, 2026-12-05: walking every day for every step took 120 ms for a 100-year span). The day steps are only walked for spans
+  // under about four months.
+  /** @type {[number, (d: number) => boolean][]} */
+  const steps = [[1, d => true], [2, d => (d - lo) % 2 === 0], [3, d => (d - lo) % 3 === 0], [7, d => (d + 3) % 7 === 0], [17, d => [1, 15].includes(ymd(d)[2])],
+    [31, month(1)], [62, month(2)], [92, month(3)], [184, month(6)], [366, year(1)], [731, year(2)], [1827, year(5)], [3653, year(10)]]
+  let ticks = []
+  for (const [gap, step] of steps) {
+    if (hi - lo > gap * (most + 1) && gap < 3653) continue
+    if (gap >= 31) ticks = firsts.filter(step)
+    else { ticks = []; for (let d = lo; d <= hi; d++) if (step(d)) ticks.push(d) }
+    if (ticks.length <= most) return ticks
+  }
+  // Past every step (over 60 years): every k-th decade.
+  const k = Math.ceil(ticks.length / most)
+  return ticks.filter((_, i) => i % k === 0)
+}
 /** @param {string|HTMLCanvasElement} target @param {Record<string, any>} [opts] */
 function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange, legend, height, tooltipUnit, stepSize, selectedIndex, onPick, tooltipLabel, dates } = {}) {
   const el = typeof target === 'string' ? document.getElementById(target) : target
@@ -3553,7 +3580,7 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
       scales: {
         x: xs
           // Bounded by the data; with every point on ONE day (one session, a first weigh-in) a day either side, or the axis has no width to draw in (review, 2026-11-18).
-          ? { type: 'linear', min: Math.min(...xs) - (Math.min(...xs) === Math.max(...xs) ? 1 : 0), max: Math.max(...xs) + (Math.min(...xs) === Math.max(...xs) ? 1 : 0), ticks: { color: t.muted, font: { size: 10 }, maxRotation: 0, maxTicksLimit: 6, precision: 0, callback: v => _chartDayLabel(v) }, grid: { display: false } }
+          ? { type: 'linear', min: Math.min(...xs) - (Math.min(...xs) === Math.max(...xs) ? 1 : 0), max: Math.max(...xs) + (Math.min(...xs) === Math.max(...xs) ? 1 : 0), afterBuildTicks: axis => { axis.ticks = _chartCalendarTicks(axis.min, axis.max).map(value => ({ value })) }, ticks: { color: t.muted, font: { size: 10 }, maxRotation: 0, callback: v => _chartDayLabel(v) }, grid: { display: false } }
           : { ticks: { color: t.muted, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }, grid: { display: false } },
         // On a DUAL-axis chart each axis is tinted to match its own series, so the reader can tell
         // which scale belongs to which line. The coach weight chart did this (indigo left / amber

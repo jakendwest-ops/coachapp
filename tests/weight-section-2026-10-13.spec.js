@@ -215,11 +215,14 @@ test.describe('Body Weight: the goal card, the log sheet and the list (2026-10-1
   })
 
   // docs/bugs/2026-11-17-weight-7-day-average-is-a-7-entry-average.md: the average is over 7 DAYS of weigh-ins, and the chart has a range (Jake, 2026-11-17).
-  test('the chart opens on 3M with a real 7-day average; 1M with under two weigh-ins says so; All shows every weigh-in', async ({ page }) => {
+  // Opens on All since 2026-12-05 (docs/bugs/2026-12-05-progress-charts-read-worse-than-v2026-11-7.md: Jake found 3M read worse).
+  test('the chart opens on All; 3M has a real 7-day average; 1M with under two weigh-ins says so; All shows every weigh-in', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-17T12:00:00Z'))
     await soloView(page)
     await show(page)
     const pressed = host(page).locator('[data-pw-range][aria-pressed="true"]')
+    await expect(pressed).toHaveText('All')
+    await host(page).locator('[data-pw-range="3M"]').click()
     await expect(pressed).toHaveText('3M')
     // Points are { x: day number, y } since the axis is by date (2026-11-18): the values are the y's.
     const data = () => page.evaluate(() => { const c = Chart.getChart('pw-chart'); return c ? c.data.datasets.slice(0, 2).map(d => d.data.map(p => Number(p.y))) : null })
@@ -235,7 +238,7 @@ test.describe('Body Weight: the goal card, the log sheet and the list (2026-10-1
     expect((await data())[0].length, 'All: every weigh-in').toBe(9)
   })
 
-  test('when the last 3 months hold under two weigh-ins the chart opens on All instead of an empty range', async ({ page }) => {
+  test('weigh-ins all older than 3 months still draw a chart on opening (it opens on All)', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-17T12:00:00Z'))
     await soloView(page)
     await show(page, { logs: [row('2026-02-01', 90), row('2026-03-01', 89)] })
@@ -254,6 +257,17 @@ test.describe('Body Weight: the goal card, the log sheet and the list (2026-10-1
       return { type: c.options.scales.x.type, gaps: [xs[1] - xs[0], xs[2] - xs[1]], tick: c.options.scales.x.ticks.callback(xs[2]) }
     })
     expect(r).toEqual({ type: 'linear', gaps: [1, 21], tick: '23 Oct' })
+  })
+
+  // docs/bugs/2026-12-05-progress-charts-read-worse-than-v2026-11-7.md: the labels Chart.js drew stepped round day numbers from the first weigh-in
+  // ("15 Sep, 24 Sep, 14 Oct, 3 Nov, 25 Nov" on Jake's data). They now fall on calendar days: here the 1st and 15th.
+  test('the date axis labels fall on calendar days: weigh-ins from 15 Sep to 25 Nov are labelled on the 1st and 15th', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-27T12:00:00Z'))
+    await soloView(page)
+    await show(page, { logs: ['2026-09-15', '2026-09-24', '2026-10-06', '2026-10-20', '2026-11-03', '2026-11-25'].map((d, i) => row(d, 110 - i)) })
+    await expect(host(page).locator('[data-pw-range="All"]')).toHaveAttribute('aria-pressed', 'true')
+    const labels = await page.evaluate(() => { const c = Chart.getChart('pw-chart'); return c.scales.x.ticks.map(t => c.options.scales.x.ticks.callback(t.value)) })
+    expect(labels).toEqual(['15 Sep', '1 Oct', '15 Oct', '1 Nov', '15 Nov'])
   })
 
   test('MIRROR: a chart whose points all fall on one day still draws them (one session, a first weigh-in)', async ({ page }) => {
