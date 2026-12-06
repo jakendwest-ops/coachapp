@@ -2190,7 +2190,7 @@ document.addEventListener('wheel', (e) => {
 // alone. An empty field is skipped: there is nothing to select, and it keeps this a no-op on the
 // common case of typing into a fresh row.
 document.addEventListener('focusin', (e) => {
-  const t = e.target
+  const t = /** @type {HTMLInputElement} */ (e.target)
   if (!t || t.tagName !== 'INPUT' || !t.value) return
   // A time box (fmtRestInput) too, with or without an inputmode: typing over a filled 2:00 must replace it, not run on into 20:01:30 now that a time can take hours (review, 2026-12-06).
   const numeric = t.type === 'number' || /^(numeric|decimal)$/.test(t.getAttribute('inputmode') || '') || /fmtRestInput/.test(t.getAttribute('oninput') || '')
