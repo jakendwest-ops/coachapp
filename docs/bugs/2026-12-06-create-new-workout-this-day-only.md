@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-create-new-workout-this-day-only
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-06
-status_detail: "Built 2026-12-06 for NEW workouts: the picker button reads 'Create new workout' and the workout is saved with no program_id (a library workout), still wired into the day. tests/phone-check-fixes-2026-12-06.spec.js and programs.spec.js. Open: the 40 older plan-made workouts (13 names, many repeated) wait on Jake's choice of how to move them."
+status_detail: "Built 2026-12-06 for NEW workouts: the picker button reads 'Create new workout' and the workout is saved with no program_id (a library workout), still wired into the day. tests/phone-check-fixes-2026-12-06.spec.js and programs.spec.js. Jake 2026-12-06: leave the older plan-made workouts where they are; only new ones go to the library. Awaiting Jake."
 closing_conditions: "The picker's button reads 'Create new workout', and the workout made there is in the library afterwards. A spec covers it."
 ---
 
