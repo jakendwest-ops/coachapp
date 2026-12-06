@@ -57,29 +57,7 @@ test('the strength card on Lifts: 6 weeks as before, then 3 months compares the 
   expect(r.threeMonths).toContain('1 new since then')
 })
 
-test('the Today card fills after the page draws, opens on 3 months, and stays hidden when the history cannot be read or holds nothing to compare', async ({ page }) => {
-  await soloReady(page)
-  const r = await page.evaluate(async (src) => {
-    const real = _buildExerciseSeries
-    const run = async series => {
-      const root = document.createElement('div'); root.innerHTML = _dashStrengthSlotHtml(); document.body.appendChild(root)
-      _buildExerciseSeries = async () => series
-      await _dashFillStrength(root, 'cid')
-      const card = root.querySelector('#dash-strength')
-      const out = { hidden: card.hidden, text: card.textContent, pressed: card.querySelector('[data-strength-view][aria-pressed="true"]')?.textContent || null, link: !!card.querySelector('[data-strength-all]') }
-      root.remove(); return out
-    }
-    const out = { ok: await run((0, eval)('(' + src + ')')()), failed: await run(null), empty: await run([]) }
-    _buildExerciseSeries = real
-    return out
-  }, STRENGTH_LIFTS.toString())
-  expect(r.ok.hidden).toBe(false)
-  expect(r.ok.pressed).toBe('3 months')
-  expect(r.ok.text).toContain('Stronger on 1 of 1 lift')
-  expect(r.ok.link, 'a way to the Lifts tab').toBe(true)
-  expect(r.failed.hidden, 'MIRROR: a failed read draws nothing rather than an empty card').toBe(true)
-  expect(r.empty.hidden, 'MIRROR: no lifts, no card').toBe(true)
-})
+// The Today Strength card was removed on 2026-12-06 (Jake: "Remove it entirely"); tests/simpler-sheet-and-progress-2026-12-06.spec.js pins that it is gone.
 
 test('MIRROR: nothing to compare draws no card', async ({ page }) => {
   await soloReady(page)

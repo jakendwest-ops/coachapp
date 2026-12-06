@@ -1584,7 +1584,10 @@ async function _renderProgressGoals(clientId, host) {
 // 1M to All range at the top); Bodyweight = the weight page; Cardio = the cardio records. On 2026-10-31 Performance was folded into
 // Records, which made that page 9,274 px tall and buried the range selector; Jake asked for it back as a page of its own.
 // Docs: docs/superpowers/specs/2026-10-31-personal-view-four-tabs-design.md.
-const _PERSONAL_PROGRESS_TABS = ['Goals', 'Records', 'Performance', 'Bodyweight', 'Cardio']
+// Three pills since 2026-12-06 (Jake: "too crowded", and Cardio repeated Records): Cardio is a section of Records, and Performance is a page opened from the top of
+// Records with a way back, not a pill. 'Performance' stays a valid _progressTab (Today's block review, "See all sessions" land there).
+const _PERSONAL_PROGRESS_TABS = ['Goals', 'Records', 'Bodyweight']
+const _PERSONAL_PROGRESS_LABELS = { Bodyweight: 'Body weight' }
 
 // Shared by both Progress pages (the client's and Personal view's) — one literal, so it doesn't grow the hand-rolled-empty-state
 // count that scripts/check-count-ratchet.mjs holds at its baseline. Was a local of renderProgress until 2026-10-31.
@@ -1595,7 +1598,8 @@ const _couldntLoadHtml = what => `<div class="empty-state"><div class="empty-tit
 // A stored tab name from before (the client's tab names, or ones retired earlier) lands where its content now is; anything else, Goals.
 /** @param {string|undefined} stored */
 function _personalProgressTab(stored) {
-  if (stored && _PERSONAL_PROGRESS_TABS.includes(stored)) return stored
+  if (stored && (_PERSONAL_PROGRESS_TABS.includes(stored) || stored === 'Performance')) return stored
+  if (stored === 'Cardio') return 'Records'
   if (stored === 'Body Weight' || stored === 'Weight') return 'Bodyweight'
   if (['Personal Bests', '1RMs', 'Benchmarks'].includes(stored || '')) return 'Records'
   return 'Goals'
@@ -1607,11 +1611,13 @@ async function renderPersonalProgress(el) {
   const active = win._progressTab = _personalProgressTab(win._progressTab)
   el.innerHTML = `
     <div class="page-header"><h1 class="page-title">Progress</h1></div>
-    <div class="chip-row chip-row-fit" style="margin-bottom:20px">
+    ${active === 'Performance'
+      ? `<button type="button" class="pw-link" id="perf-back-records" style="margin:0 0 12px" onclick="window._progressTab='Records';renderProgress(document.getElementById('main-content'))">‹ Records</button>`
+      : `<div class="chip-row chip-row-fit" style="margin-bottom:20px">
       ${_PERSONAL_PROGRESS_TABS.map(t => `
         <button class="chip" aria-selected="${t === active}"
-          onclick="window._progressTab='${t}';renderProgress(document.getElementById('main-content'))">${t}</button>`).join('')}
-    </div>
+          onclick="window._progressTab='${t}';renderProgress(document.getElementById('main-content'))">${_PERSONAL_PROGRESS_LABELS[t] || t}</button>`).join('')}
+    </div>`}
     <div id="progress-tab-content"></div>`
   const host = document.getElementById('progress-tab-content')
   if (active === 'Bodyweight') { await renderProgressWeight(host); return }
@@ -1619,16 +1625,13 @@ async function renderPersonalProgress(el) {
   const clientId = await _getCurrentClientId()
   if (!clientId) { host.innerHTML = _noClientProfileHtml; return }
   if (active === 'Goals') { await _renderProgressGoals(clientId, host); return }
-  if (active === 'Cardio') {
-    host.innerHTML = '<div id="pb-performance-section"></div>'
-    await renderClientPerformance(clientId, document.getElementById('pb-performance-section'), { categories: ['cardio'] })
-    return
-  }
   // Records. Each section keeps the id its own writer refreshes through (see the Personal Bests branch of renderProgress).
-  host.innerHTML = '<div id="pb-1rms-section"></div><div id="pb-performance-section" style="margin-top:28px"></div>'
+  // Performance first, one tap away; then the 1RMs; then every record, cardio included, by category.
+  host.innerHTML = `<button type="button" class="pr-perf-link" id="records-perf-link" onclick="window._progressTab='Performance';renderProgress(document.getElementById('main-content'))"><span><b>Performance</b><span>Every lift, sessions and blocks</span></span><span aria-hidden="true">›</span></button>` +
+    '<div id="pb-1rms-section"></div><div id="pb-performance-section" style="margin-top:28px"></div>'
   await Promise.all([
     renderClient1RMs(clientId, document.getElementById('pb-1rms-section')),
-    renderClientPerformance(clientId, document.getElementById('pb-performance-section'), { categories: ['strength', 'body_metric', 'benchmark'] }),
+    renderClientPerformance(clientId, document.getElementById('pb-performance-section'), { categories: ['strength', 'cardio', 'body_metric', 'benchmark'] }),
   ])
 }
 
@@ -3320,13 +3323,12 @@ function _strengthViewHtml(exercises, todayStr, view) {
 // True when any view has something to show: with nothing anywhere, no card is drawn at all.
 const _strengthHasAny = (exercises, todayStr) => _STRENGTH_VIEWS.some(([v]) => _strengthViewHtml(exercises, todayStr, v) !== '')
 
-// The inside of a strength card: the label, the three pills and the chosen view. `dash` adds the Today card's link to the Lifts tab.
-function _strengthCardInner(exercises, todayStr, view, dash = false) {
+// The inside of the strength card on Performance › Lifts: the label, the three pills and the chosen view.
+function _strengthCardInner(exercises, todayStr, view) {
   const def = _STRENGTH_VIEWS.find(v => v[0] === view) || _STRENGTH_VIEWS[0]
   const pills = `<div class="sv-switch" role="group" aria-label="Compare over" style="margin:6px 0 10px">${_STRENGTH_VIEWS.map(([v, label]) => `<button type="button" class="sv-pill" data-strength-view="${v}" aria-pressed="${v === def[0]}" onclick="_setStrengthView(this,'${v}')">${label}</button>`).join('')}</div>`
   const body = _strengthViewHtml(exercises, todayStr, def[0]) || `<div class="pw-card-title">No lift to compare over ${def[1]} yet</div>`
-  const link = dash ? '<button type="button" class="dash-link" data-strength-all onclick="_dashOpenLifts()">See all lifts</button>' : ''
-  return `<div class="pw-label">Strength</div>${pills}${body}${link}`
+  return `<div class="pw-label">Strength</div>${pills}${body}`
 }
 
 // A pill on either card: repaint that card only, from the history it was drawn with.
@@ -3334,7 +3336,7 @@ function _setStrengthView(btn, view) {
   const host = btn.closest('[data-strength-card]'), st = host && host._strength
   if (!st) return
   st.view = view
-  host.innerHTML = _strengthCardInner(st.exercises, st.today, view, st.dash)
+  host.innerHTML = _strengthCardInner(st.exercises, st.today, view)
 }
 
 async function renderProgressStrength(el) {
@@ -3356,7 +3358,7 @@ async function renderProgressStrength(el) {
     <div class="pf-bar"><span class="pf-count" id="pf-count"></span><select class="field-input" id="pf-sort" aria-label="Sort exercises" onchange="_setTrendSort(this.value)" style="width:auto;padding:6px 28px 6px 10px;margin-left:auto">${[['recent', 'Recently trained'], ['az', 'A to Z']].map(([v, l]) => `<option value="${v}"${(/** @type {any} */ (window)._trendState.sort === 'az' ? 'az' : 'recent') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="pf-all" id="pf-all" onclick="_perfAll()" hidden></button></div>
     <div id="perf-ex-list"></div>`
   const story = el.querySelector('#perf-story')
-  if (story) story._strength = { exercises, today, view: '6w', dash: false }      // what the pills repaint from
+  if (story) story._strength = { exercises, today, view: '6w' }      // what the pills repaint from
   _renderPerfExerciseList('')
 }
 

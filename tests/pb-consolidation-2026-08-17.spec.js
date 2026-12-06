@@ -154,7 +154,7 @@ test.describe('Personal Bests consolidation', () => {
       // #main-content read back the SOLO DASHBOARD's own markup, not Progress, when this was missing).
       // The original test this one replaces already knew this — same wait, same reason.
       await new Promise(res => setTimeout(res, 2500))
-      // Personal view keeps cardio records under Progress › Cardio since 2026-10-31 (Records holds the other categories).
+      // A stored Cardio tab lands on Records, which lists cardio with every other record since 2026-12-06 (Cardio was its own pill from 2026-10-31).
       window._progressTab = 'Cardio'
       await renderProgress(document.getElementById('main-content'))
       await new Promise(res => setTimeout(res, 800))
@@ -200,7 +200,7 @@ test.describe('Personal Bests consolidation', () => {
       if (!window._soloClientId) return { skip: true }
       await switchView('solo')
       await new Promise(res => setTimeout(res, 2500))
-      window._progressTab = 'Cardio'      // Personal view's cardio records (2026-10-31)
+      window._progressTab = 'Cardio'      // lands on Records, which holds the cardio records (2026-12-06)
       await renderProgress(document.getElementById('main-content'))
       await new Promise(res => setTimeout(res, 800))
       const name = '[E2E-PB] null-user ' + Date.now()

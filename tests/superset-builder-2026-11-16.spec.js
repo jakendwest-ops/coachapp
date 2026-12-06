@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsPT } = require('./helpers')
+const { loginAsPT, openMoreSettings } = require('./helpers')
 
 // ─── Supersets in the builder (Step C, docs/superpowers/plans/2026-11-15-workout-builder-speed.md) ──────────────────────────────────
 //
@@ -197,6 +197,7 @@ test('a timed-hold A2 does not cut A1, and an interval member changes nobody', a
   await page.locator('#tpl-ex-list .card').first().locator('.tpl-ex-main').click()
   await page.click('#att-add-superset')
   await pick(page, tag + ' Row')
+  await openMoreSettings(page)
   await page.click('#sf-chip-type')
   await page.selectOption('#att-type', 'timed_hold')
   await page.click('#att-confirm-btn')
@@ -215,7 +216,7 @@ test('Remove on one of a pair leaves no hidden letter on the other, and Undo put
   await pick(page, tag + ' Row')
   await page.click('#att-confirm-btn')
   await page.locator('#tpl-ex-list .card[data-ss="A2"] .tpl-ex-main').click()
-  await page.locator('#edit-tex-modal .btn-danger').click()
+  await page.locator('#edit-tex-modal .sf-remove-link').click()
   expect(await page.evaluate(() => window._templateDraft.exercises.map(e => e.superset_group))).toEqual([null])
   await page.click('#tpl-undo-btn')
   await expect.poll(() => tags(page)).toEqual([['First', 'A1'], ['Row', 'A2']])

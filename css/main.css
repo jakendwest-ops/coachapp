@@ -1742,11 +1742,6 @@ a.cockpit-btn { padding: 0 14px; border: 1px solid var(--border); border-radius:
 .sf-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px 16px; }
 .sf-fld { display:grid; gap:6px; align-content:start; min-width:0; }
 .sf-pills { display:flex; justify-content:center; min-height:30px; }
-.sf-pills.sf-under { min-height:0; }
-.sf-fr { display:inline-flex; border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; }
-.sf-fr button { min-height:30px; padding:2px 12px; font-size:var(--text-md); font-weight:600; color:var(--text-muted); background:var(--surface); cursor:pointer; border:0; }
-.sf-fr button + button { border-left:1px solid var(--border); }
-.sf-fr button[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); }
 .sf-box { width:100%; min-width:0; height:46px; text-align:center; font-size:var(--text-xl); font-weight:700; }
 .sf-two { display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); align-items:start; gap:4px; }
 .sf-dash { color:var(--text-muted); align-self:center; }
@@ -1768,10 +1763,6 @@ a.cockpit-btn { padding: 0 14px; border: 1px solid var(--border); border-radius:
 .sf-setname { display:flex; align-items:center; justify-content:space-between; gap:6px; height:46px; padding:0 6px 0 12px; border:1.5px solid var(--accent); border-radius:var(--radius-sm); background:var(--accent-light); font-weight:700; font-size:var(--text-lg); }
 .sf-x { width:32px; height:32px; flex:none; display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:var(--radius-xs); background:var(--danger-light); color:var(--danger-text); font-size:var(--text-xl); font-weight:700; line-height:1; cursor:pointer; }
 .sf-add { justify-self:start; min-height:44px; padding:0 16px; border-radius:var(--radius-full); background:var(--accent-light); color:var(--accent); font-weight:600; font-size:var(--text-base); cursor:pointer; margin-bottom:6px; }
-.sf-chips { display:flex; flex-wrap:wrap; gap:8px; }
-.sf-chip { min-height:40px; padding:0 14px; border-radius:var(--radius-full); border:0; background:var(--surface-2); color:var(--accent); font-size:var(--text-base); font-weight:500; cursor:pointer; }
-.sf-chip#sf-chip-type { color:var(--text-muted); }
-.sf-chip[aria-pressed="true"] { background:var(--accent-light); font-weight:700; }
 .sf-bases { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; }
 .sf-bases button { min-height:44px; padding:4px 6px; font-size:var(--text-md); line-height:1.2; color:var(--text-muted); background:var(--surface); border:0; border-right:1px solid var(--border); border-bottom:1px solid var(--border); cursor:pointer; }
 .sf-bases button:nth-child(2n) { border-right:0; }
@@ -1825,3 +1816,33 @@ body:has(#pending-save-bar) .main-content { padding-bottom: 120px; }
   body:has(#mobile-view-switcher.mvs-on) .pending-save-bar { bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 56px); }
   body:has(#pending-save-bar):has(#mobile-view-switcher.mvs-on) .app-shell .main-content { padding-bottom: calc(var(--bottom-nav-h) + 180px); }
 }
+
+/* Progress › Records: the row that opens Performance (2026-12-06). */
+.pr-perf-link { display:flex; align-items:center; justify-content:space-between; width:100%; text-align:left; padding:14px; margin-bottom:18px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-md); color:var(--text); font:inherit; cursor:pointer; min-height:44px }
+.pr-perf-link b { display:block; font-size:var(--text-lg) }
+.pr-perf-link span span { color:var(--text-muted); font-size:var(--text-md) }
+.pr-perf-link > span:last-child { font-size:var(--text-2xl); color:var(--text-muted) }
+
+/* The simpler exercise sheet (Jake, 2026-12-06): the name with Change, four fields up front, the rest in More settings, Remove as a small red link. */
+.sf-name-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 14px; }
+.sf-name-row #att-name-display { font-size:var(--text-2xl); font-weight:700; }
+.sf-rlink { display:block; margin:4px auto 0; padding:6px 4px; min-height:32px; background:none; border:0; color:var(--accent); font-size:var(--text-md); font-weight:600; cursor:pointer; }
+.sf-hint { margin:4px 0 0; text-align:center; font-size:var(--text-sm); color:var(--text-muted); }
+.sf-more { margin-top:16px; border:1px solid var(--border); border-radius:var(--radius-md); }
+.sf-more > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; min-height:48px; padding:0 14px; font-weight:600; cursor:pointer; }
+.sf-more > summary::-webkit-details-marker { display:none; }
+.sf-more > summary::after { content:'⌄'; color:var(--text-muted); }
+.sf-more[open] > summary::after { content:'⌃'; }
+.sf-inuse { margin-left:6px; margin-right:auto; font-weight:500; color:var(--text-muted); }
+.sf-mrows { display:grid; gap:8px; padding:0 14px 14px; }
+.sf-more > .sf-opt { margin:0 14px 14px; }
+.sf-mrow { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:44px; padding:0 12px; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text); font-size:var(--text-base); text-align:left; cursor:pointer; }
+.sf-mrow[aria-pressed="true"] { border-color:var(--accent); }
+.sf-mstate { color:var(--text-muted); font-size:var(--text-md); flex-shrink:0; }
+.sf-mrow[aria-pressed="true"] .sf-mstate { color:var(--accent); font-weight:600; }
+.sf-remove-link { background:none; border:0; padding:0 6px 0 0; min-height:44px; color:var(--danger); font-weight:600; font-size:var(--text-base); cursor:pointer; }
+.sf-sheet .sf-pills:empty { display:none; }
+/* The sheet's footer in two rows: Remove and Cancel, then the save buttons sharing the width (Save never left alone on a line). */
+.sf-sheet .modal-footer { flex-wrap:wrap; row-gap:10px; }
+.sf-sheet .sf-foot-break { flex-basis:100%; height:0; }
+.sf-sheet .modal-footer > #att-add-superset, .sf-sheet .modal-footer > #att-add-another, .sf-sheet .modal-footer > #att-confirm-btn { flex:1 1 0; min-height:44px; justify-content:center; text-align:center; }

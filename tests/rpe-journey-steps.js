@@ -5,7 +5,7 @@
 // you start the workout — stays in each spec. Everything here is a click or a keystroke; nothing reaches the
 // app through page.evaluate except reading results back.
 const { expect } = require('./fixtures')
-const { acceptConfirm } = require('./helpers')
+const { acceptConfirm, openMoreSettings } = require('./helpers')
 
 const SHOTS = process.env.E2E_SHOTS
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }) }
@@ -42,6 +42,7 @@ async function buildTopSetTemplate(page, { tplName, exName, shotPrefix, viaCreat
   await page.locator('#exercise-picker-modal').getByText(exName, { exact: true }).click()
   await expect(page.locator('#add-to-template-modal')).toBeVisible()
 
+  await openMoreSettings(page)      // Top set + back-offs is a row in More settings (2026-12-06)
   await page.locator('#ts-topset-0').click()
   await page.locator('#ts-step-dec').click()   // a new lift opens at 3 sets; this journey is one top set and one back-off
   await page.locator('#ts-rmin-0').fill('3')

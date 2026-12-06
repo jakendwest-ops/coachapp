@@ -10,6 +10,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 "this day only" plan-bound copies). A lift goal follows its best e1RM or heaviest set, by choice; Edit can switch tracking on.
 Charts: a gradient under the main line, no grid, a dot on the latest point, a caption (replaces 2026-08's grid and points; bars rejected).
 Every time reads m:ss, h:mm:ss from an hour, whole seconds, no decimal (one formatter, fmtClock); storage unchanged.
+Today has no Strength card (rejected: moving a slimmer one to Records). Personal Progress is three pills, Goals · Records · Body weight: Cardio
+is a Records section, Performance a page opened from Records (rejected: a fourth pill). The exercise sheet shows Sets, Reps, Effort, Rest; the rest
+sits in "More settings", which opens itself when in use; superset keeps its own button (rejected: a setting).
 
 **2026-12-05** — From the approved prototype: no End button (Finish, Discard in ⋯), delete a set from its number (not a × per row), Start
 inside a workout (not on every row). Rest controls stay by the bottom button (2026-11-13), not under the strip as the prototype drew.

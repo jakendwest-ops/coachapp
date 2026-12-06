@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsPT } = require('./helpers')
+const { loginAsPT, openMoreSettings } = require('./helpers')
 
 // ─── The exercise builder, rebuilt (Jake, 2026-10-28) ────────────────────────────────────────────────────────
 //
@@ -35,6 +35,7 @@ async function openEditor(page, sets, { type = 'weight_reps', extraExercise = fa
   expect(setup.error, 'fixture setup must succeed before any assertion runs').toBeUndefined()
   fixture = { templateId: setup.templateId, tag }
   await reopen(page)
+  await openMoreSettings(page)
 }
 
 // A fresh openTemplate() re-reads the database (not the in-memory draft), then opens the first exercise's editor: proves a value
@@ -46,6 +47,7 @@ async function reopen(page) {
     await showEditTemplateExerciseModal(row._draftKey, window._templateDraft.templateId)
   })
   await page.waitForSelector('#att-sets-container', { state: 'visible' })
+  await openMoreSettings(page)
 }
 
 // Same two steps a coach takes: the editor's Save (stages in memory) then "Save workout" (writes).
@@ -82,8 +84,8 @@ test.describe('editor: sets that match are one group', () => {
     await expect(page.locator('#ts-block-all')).toBeVisible()
     await expect(page.locator('#ts-step-n')).toHaveText('3')
     await expect(page.locator('#ts-rmin-1'), 'only the group\'s first set has fields in this view').toHaveCount(0)
-    await expect(page.locator('#ts-show-each')).toContainText('Customise each set (3)')
-    await expect(page.locator('#ts-straight-0')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#ts-show-each .sf-mstate')).toHaveText('3 sets')      // "Change each set on its own", a row in More settings (2026-12-06)
+    await expect(page.locator('#ts-topset-0 .sf-mstate'), 'straight sets: Top set + back-offs is Off').toHaveText('Off')
     await expect(page.locator('#ts-topset-0')).toHaveAttribute('aria-pressed', 'false')
   })
 
@@ -253,7 +255,7 @@ test.describe('editor: top set + back-offs and the "% of" choice', () => {
     await page.fill('#ts-imin-1', '70')
     await page.click('#sf-basis-topSet')
     await page.click('#ts-straight-0')
-    await expect(page.locator('#ts-straight-0')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#ts-topset-0')).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('#sf-set1-note')).toContainText('Set 1 sets the weight')
     await expect(page.locator('#ts-imin-1'), 'the group % is shown in the set 2 box').toHaveValue('70')
     const s = await sets(page)
@@ -303,7 +305,7 @@ test.describe('the workout page', () => {
     await expect(first, 'the card shows the new numbers straight away').toContainText('3 × 5 reps')
 
     await first.click()
-    await page.locator('#edit-tex-modal .btn-danger', { hasText: 'Remove' }).click()
+    await page.locator('#edit-tex-modal .sf-remove-link', { hasText: 'Remove' }).click()
     await expect(page.locator('#edit-tex-modal')).toHaveCount(0)
     await expect(page.locator('.tpl-undo')).toContainText('Removed')
     await expect(page.locator('#tpl-ex-list .card')).toHaveCount(1)

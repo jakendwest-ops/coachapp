@@ -70,14 +70,14 @@ test.describe('Personal view: Progress', () => {
   const TAG = '[E2E-PROGTABS]'
   const chips = (page) => page.locator('#main-content .chip-row').first().locator('button.chip')
 
-  // Five pills since 2026-11-01 (Jake chose one row; narrower phones fall back to two rows). The row must never scroll sideways.
-  test('Progress opens on Goals; the pills are Goals, Records, Performance, Bodyweight, Cardio; an old Body Weight link opens Bodyweight', async ({ page }) => {
+  // Three pills since 2026-12-06 (Jake: Goals, Records, Body weight; Cardio is in Records, Performance opens from Records). The row must never scroll sideways.
+  test('Progress opens on Goals; the pills are Goals, Records, Body weight; an old Body Weight link opens Body weight', async ({ page }) => {
     await soloReady(page)
     await page.evaluate(() => { window._progressTab = undefined; navigate('progress') })
-    await expect(chips(page)).toHaveText(['Goals', 'Records', 'Performance', 'Bodyweight', 'Cardio'])
+    await expect(chips(page)).toHaveText(['Goals', 'Records', 'Body weight'])
     await expect(page.locator('#main-content .chip-row .chip[aria-selected="true"]').first()).toHaveText('Goals')
     await page.evaluate(() => { window._progressTab = 'Body Weight'; navigate('progress') })
-    await expect(page.locator('#main-content .chip-row .chip[aria-selected="true"]').first()).toHaveText('Bodyweight')
+    await expect(page.locator('#main-content .chip-row .chip[aria-selected="true"]').first()).toHaveText('Body weight')
   })
 
   for (const width of [390, 360, 320]) {
@@ -85,7 +85,7 @@ test.describe('Personal view: Progress', () => {
       await page.setViewportSize({ width, height: 844 })
       await soloReady(page)
       await page.evaluate(() => { window._progressTab = undefined; navigate('progress') })
-      await expect(chips(page)).toHaveCount(5)
+      await expect(chips(page)).toHaveCount(3)
       const m = await page.evaluate(() => {
         const row = document.querySelector('#main-content .chip-row')
         return { overflow: row.scrollWidth - row.clientWidth, rows: new Set([...row.querySelectorAll('.chip')].map(c => Math.round(c.getBoundingClientRect().top))).size,
@@ -96,8 +96,7 @@ test.describe('Personal view: Progress', () => {
       expect(m.clipped, 'no pill clips its name').toEqual([])
       expect(m.page, 'the page itself does not scroll sideways').toBeLessThanOrEqual(0)
       expect(Math.min(...m.heights), 'pills are at least 44 px tall to tap').toBeGreaterThanOrEqual(44)
-      // One row on a wide-enough phone, two on a narrow one - never more.
-      expect(m.rows, width >= 390 ? 'one row' : 'two rows').toBe(width >= 390 ? 1 : 2)
+      expect(m.rows, 'three pills fit one row on every phone').toBe(1)
     })
   }
 
@@ -121,7 +120,7 @@ test.describe('Personal view: Progress', () => {
       await page.evaluate(() => { window._progressTab = 'Performance'; window._perfTab = 'Lifts'; navigate('progress') })
       await expect(page.locator('#perf-range')).toBeVisible({ timeout: 15000 })
       const m = await page.evaluate(() => {
-        const row = document.querySelectorAll('#main-content .chip-row')[1]
+        const row = document.querySelector('#progress-tab-content .chip-row')      // the top pills give way to "‹ Records" on Performance (2026-12-06)
         return { overflow: row.scrollWidth - row.clientWidth, names: [...row.querySelectorAll('.chip')].map(c => c.textContent),
           clipped: [...row.querySelectorAll('.chip')].filter(c => c.scrollWidth > c.clientWidth + 1).map(c => c.textContent),
           page: document.documentElement.scrollWidth - innerWidth,
@@ -160,7 +159,7 @@ test.describe('Personal view: Progress', () => {
     expect(fills, 'only the newest render fills #perf-sub-content').toBe(1)
   })
 
-  test('a cardio record shows under Cardio and not Records; a strength record the other way round', async ({ page }) => {
+  test('Records shows a cardio record and a strength record together, and its form offers Cardio (2026-12-06: Cardio is a section of Records)', async ({ page }) => {
     await soloReady(page)
     const stamp = Date.now()
     const names = { cardio: `${TAG} row ${stamp}`, strength: `${TAG} lift ${stamp}` }
@@ -172,14 +171,10 @@ test.describe('Personal view: Progress', () => {
       ])
     }, { names })
     try {
-      await page.evaluate(() => { window._progressTab = 'Cardio'; navigate('progress') })
-      await expect(page.locator('#main-content', { hasText: names.cardio })).toBeVisible({ timeout: 15000 })
-      await expect(page.locator(`text=${names.strength}`)).toHaveCount(0)
-      await expect(page.locator('#pl-category option'), 'Cardio logs cardio only').toHaveText(['Cardio'])
-
       await page.evaluate(() => { window._progressTab = 'Records'; navigate('progress') })
       await expect(page.locator('#main-content', { hasText: names.strength })).toBeVisible({ timeout: 15000 })
-      await expect(page.locator(`text=${names.cardio}`)).toHaveCount(0)
+      await expect(page.locator('#main-content', { hasText: names.cardio })).toBeVisible()
+      await expect(page.locator('#pl-category option'), 'one form for every record').toHaveText(['Strength', 'Cardio', 'Body Metric', 'Benchmark'])
     } finally {
       const removed = await page.evaluate(async (tag) => {
         const { data } = await db.from('performance_logs').delete().eq('client_id', window._soloClientId).like('name', tag + '%').select('id')

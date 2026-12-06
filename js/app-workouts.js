@@ -2616,6 +2616,48 @@ function sfSetRange(key, i, on, containerId) {
   _tsRerender(containerId)
 }
 
+// More settings' "Effort as a range" / "Rest as a range": the same as sfSetRange, on every set whose boxes are on screen (`idx`, comma-separated).
+function sfRangeAll(key, on, containerId, idx) {
+  flushTemplateSets(containerId)
+  const ui = _sfUiState(), [a, b] = _SF_FIELDS[key]
+  for (const i of String(idx || '').split(',').filter(Boolean).map(Number)) {
+    ui.range[`${key}:${i}`] = !!on
+    const s = _sfWin._templateSets?.[i]
+    if (s && !on) s[b] = s[a]
+    if (s && on && !_hasNumVal(s[b])) s[b] = s[a]
+  }
+  _sfKeepGroup(containerId)
+  _tsRerender(containerId)
+}
+
+// More settings' "Effort as RIR instead of RPE", on the sets whose boxes are on screen (`idx`): the whole exercise in the grouped and top-set views
+// (_sfKeepGroup copies it on), the open set only in "each set different", so a deliberate per-set mix is never overwritten by one tap (review, 2026-12-06).
+// One literal handler for every More settings row (the pre-commit handler check wants a named function, not a built string).
+function sfMoreRow(act, containerId, idx) {
+  switch (act) {
+    case 'top': case 'straight': return tsSetStructure(act, containerId)
+    case 'each-on': return tsShowEachSet(true, containerId)
+    case 'each-off': return tsMakeSetsSame(containerId)
+    case 'rir': case 'rpe': return sfEffortScale(act, containerId, idx)
+    case 'effort-on': case 'effort-off': case 'rest-on': case 'rest-off': {
+      const [key, onOff] = act.split('-')
+      return sfRangeAll(key, onOff === 'on', containerId, idx)
+    }
+    case 'load': case 'tempo': case 'countdown': case 'notes': case 'type': return sfChip(act, containerId)
+    case 'amrap': return tsToggleLastAmrap(containerId)
+    case 'unilateral': return toggleUnilateralType(containerId)
+    case 'bw': return tsToggleAllBodyweight(containerId)
+  }
+}
+
+function sfEffortScale(scale, containerId, idx) {
+  flushTemplateSets(containerId)
+  const sets = _sfWin._templateSets || []
+  for (const i of String(idx || '').split(',').filter(Boolean).map(Number)) if (sets[i]) sets[i].effortType = scale
+  _sfKeepGroup(containerId)
+  _tsRerender(containerId)
+}
+
 // In the "same for every set" view only the group's first set is drawn, so a handler that changes that one set must copy the change on
 // to the rest of the group (as setTsEffort does), or the sets stop matching and the redraw jumps to "Each set different" (Jake, 2026-11-17).
 function _sfKeepGroup(containerId) {
@@ -2797,9 +2839,11 @@ function _sfRender(container, containerId, type) {
 
   const v = x => (_hasNumVal(x) ? ` value="${esc(String(x))}"` : '')
   const fld = (label, pills, box, under = '', id = '') => `<div class="sf-fld"${id ? ` id="${id}"` : ''}><p class="sf-lab">${label}</p><div class="sf-pills">${pills}</div>${box}${under}</div>`
-  const frPills = (key, i, label) => {
+  // Jake, 2026-12-06 (the simpler sheet): no Fixed / Range switch over every box. Reps and a percentage get a small link under the box; effort and rest
+  // ranges are rows in More settings. The link keeps the id of the button it replaced for what it does (sf-reps-range-0 makes a range).
+  const rangeLink = (key, i) => {
     const r = _sfIsRange(key, i)
-    return `<div class="sf-fr" role="group" aria-label="${label}: fixed or range"><button type="button" id="sf-${key}-fixed-${i}" aria-pressed="${!r}" onclick="sfSetRange('${key}',${i},false,'${cid}')">Fixed</button><button type="button" id="sf-${key}-range-${i}" aria-pressed="${r}" onclick="sfSetRange('${key}',${i},true,'${cid}')">Range</button></div>`
+    return `<button type="button" class="sf-rlink" id="sf-${key}-${r ? 'fixed' : 'range'}-${i}" onclick="sfSetRange('${key}',${i},${!r},'${cid}')">${r ? 'Use one number' : 'Use a range'}</button>`
   }
   const numBox = (key, i, attrs, label, srcIdx = i) => {
     const [a, b] = _SF_FIELDS[key], [ia, ib] = _SF_IDS[key], s = sets[srcIdx] || {}
@@ -2819,7 +2863,7 @@ function _sfRender(container, containerId, type) {
   const restBox = i => _sfIsRange('rest', i)
     ? `<div class="sf-two"><div class="sf-rest-end">${restIn(i, 'min')}<div class="sf-pmrow">${pm(i, 'min', -30)}${pm(i, 'min', 30)}</div></div><span class="sf-dash" aria-hidden="true">–</span><div class="sf-rest-end">${restIn(i, 'max')}<div class="sf-pmrow">${pm(i, 'max', -30)}${pm(i, 'max', 30)}</div></div></div>`
     : `<div class="sf-rest">${pm(i, 'min', -30)}${restIn(i, 'min')}${pm(i, 'min', 30)}</div>`
-  const effSeg = i => `<div class="sf-pills sf-under"><div class="sf-fr" role="group" aria-label="Effort scale"><button type="button" class="wb-eff" aria-pressed="${(sets[i].effortType || 'rpe') === 'rpe'}" onclick="setTsEffort(${i},'rpe','${cid}')">RPE</button><button type="button" class="wb-eff" aria-pressed="${sets[i].effortType === 'rir'}" onclick="setTsEffort(${i},'rir','${cid}')">RIR</button></div></div>`
+  const effHint = i => `<p class="sf-hint">${sets[i].effortType === 'rir' ? '0' : '10'} = nothing left</p>`
   const stepper = () => `<div class="wb-step sf-step"><button type="button" id="ts-step-dec" aria-label="One fewer set" onclick="tsStep(-1,'${cid}')">−</button><output id="ts-step-n" aria-live="polite">${sets.length - _tsGroupStart(top)}</output><button type="button" id="ts-step-inc" aria-label="One more set" onclick="tsStep(1,'${cid}')">+</button></div>`
   const fixedOne = `<div class="wb-step sf-step" aria-label="Top set: always 1 set"><button type="button" disabled aria-hidden="true">−</button><output>1</output><button type="button" disabled aria-hidden="true">+</button></div>`
   const effortSync = i => (i === 0 ? ' oninput="_syncTopSetEffortWarning()"' : '')
@@ -2827,22 +2871,17 @@ function _sfRender(container, containerId, type) {
     drawn.push(i)
     return `<div class="sf-grid">
       ${setsCell}
-      ${fld('Reps', frPills('reps', i, 'Reps'), numBox('reps', i, REPS, 'Reps'))}
-      ${fld('Effort', frPills('effort', i, 'Effort'), numBox('effort', i, EFF + effortSync(i), 'Effort'), effSeg(i))}
-      ${fld('Rest', frPills('rest', i, 'Rest'), restBox(i))}
+      ${fld('Reps', '', numBox('reps', i, REPS, 'Reps'), rangeLink('reps', i))}
+      ${fld(`Effort (${sets[i].effortType === 'rir' ? 'RIR' : 'RPE'})`, '', numBox('effort', i, EFF + effortSync(i), 'Effort'), effHint(i))}
+      ${fld('Rest', '', restBox(i))}
     </div>`
   }
   const BASES = [['stored', '% of saved 1RM'], ['topSetWeight', top ? '% of top set' : "% of set 1's weight"], ['topSet', "% of today's e1RM"], ['lastBest', "% of last session's e1RM"]]
   const baseSeg = (b) => type !== 'weight_reps' ? '' : `<div class="sf-bases" role="group" aria-label="Percentage of">${BASES.map(([k, l]) => `<button type="button" id="sf-basis-${k}" aria-pressed="${b === k}" onclick="sfBasis('${k}','${cid}')">${l}</button>`).join('')}</div>`
-  const pctField = (i, srcIdx = i) => fld('Percentage', frPills('pct', i, 'Percentage'), numBox('pct', i, PCT, 'Percentage', srcIdx), '', 'sf-pct-field')
+  const pctField = (i, srcIdx = i) => fld('Percentage', '', numBox('pct', i, PCT, 'Percentage', srcIdx), rangeLink('pct', i), 'sf-pct-field')
 
-  // ── the head: the two-way switch (weight & reps only: no top set on a unilateral exercise)
+  // ── the head. Straight sets / Top set + back-offs is a row in More settings now (2026-12-06); a top-set exercise still draws its two blocks up front.
   let html = ''
-  if (type === 'weight_reps') {
-    html += `<div class="sf-sec"><p class="sf-lab">How are the sets set up?</p><div class="wb-seg" role="group" aria-label="Set structure">
-      <button type="button" id="ts-straight-0" aria-pressed="${!top}" onclick="tsSetStructure('straight','${cid}')">Straight sets</button>
-      <button type="button" id="ts-topset-0" aria-pressed="${top}" onclick="tsSetStructure('top','${cid}')">Top set + back-offs</button></div></div>`
-  }
   if (type !== 'weight_reps' && sets.some(x => _isLiveBasis(x?.intensityBasis) && (_hasNumVal(x?.intensityMin) || _hasNumVal(x?.intensityMax)))) {
     const n = sets.map((x, i) => (_isLiveBasis(x?.intensityBasis) ? i + 1 : null)).filter(Boolean).join(', ')
     html += `<div class="wb-notice" id="sf-basis-unsupported">Set ${n} is a % of today's top set or last session, which a unilateral exercise does not have. It will be saved as a % of the saved 1RM.</div>`
@@ -2871,7 +2910,6 @@ function _sfRender(container, containerId, type) {
     } else {
       html += `<div class="sf-sec" id="ts-block-all">${fourFields(0, fld('Sets', '', stepper()))}</div>`
     }
-    html += `<button type="button" class="sf-row" id="ts-show-each" onclick="tsShowEachSet(true,'${cid}')">Customise each set (${sets.length}) <span aria-hidden="true">›</span></button>`
   } else {
     if (!uniform && !_sfWin._tsView?.custom) html += `<div class="wb-notice">These sets have different targets, so each one is shown.</div>`
     const name = i => (top ? (i === 0 ? 'Top set' : `Back-off ${i}`) : `Set ${i + 1}`)
@@ -2894,23 +2932,37 @@ function _sfRender(container, containerId, type) {
 
   // ── More options
   const g = _tsGroupStart(top)
-  const chip = (k, label, on) => `<button type="button" class="sf-chip" id="sf-chip-${k}" aria-pressed="${!!on}" onclick="sfChip('${k}','${cid}')">${label}</button>`
+  // ── More settings (Jake, 2026-12-06): one list of rows, each saying what it is set to. It opens by itself when any of them is in use, so a setting
+  // is never hidden behind a closed fold; the coach's own open/closed choice is kept across redraws (ui.more). The rows keep the ids of the chips and
+  // switches they replaced (sf-chip-load, ts-amrap-last, ts-topset-0 ...), so the handlers and the save path are unchanged.
   const tempoOn = !!(ui.chips.tempo || sets.some(s => s.tempo))
   const cdOn = !!(ui.chips.countdown || sets.some(s => s.countdown))
   const notesOn = !!(ui.chips.notes || _sfEl('att-notes')?.value.trim())
   const bw = !!sets[g]?.bodyweight
   const amrap = !!sets[sets.length - 1]?.amrap
   const typeLabel = type === 'unilateral' ? 'Strength, per side' : 'Strength'
-  const chips = [
-    chip('type', `Type: ${typeLabel} <span aria-hidden="true">▾</span>`, ui.chips.type),
-    (!bw && !loadOn) ? chip('load', top ? '+ Back-off weight' : '+ Load', false) : '',
-    tempoOn ? '' : chip('tempo', '+ Tempo', false),
-    cdOn ? '' : chip('countdown', '+ Countdown', false),
-    notesOn ? '' : chip('notes', '+ Notes', false),
-    `<button type="button" class="sf-chip" id="ts-amrap-last" aria-pressed="${amrap}" onclick="tsToggleLastAmrap('${cid}')">${amrap ? '✓ ' : '+ '}Last set AMRAP</button>`,
-    `<button type="button" class="sf-chip" id="sf-chip-unilateral" aria-pressed="${type === 'unilateral'}" onclick="toggleUnilateralType('${cid}')">${type === 'unilateral' ? '✓ ' : '+ '}Unilateral</button>`,
-    top ? '' : `<button type="button" class="sf-chip" id="ts-bw-all" aria-pressed="${bw}" onclick="tsToggleAllBodyweight('${cid}')">${bw ? '✓ ' : '+ '}Bodyweight</button>`,
+  const fieldIdx = [...drawn]      // the sets whose Effort and Rest are on screen: the range rows apply to these
+  const rir = fieldIdx.length ? fieldIdx.every(i => sets[i]?.effortType === 'rir') : sets[0]?.effortType === 'rir'
+  const effRange = fieldIdx.some(i => _sfIsRange('effort', i)), restRange = fieldIdx.some(i => _sfIsRange('rest', i))
+  const idxArg = fieldIdx.join(',')
+  const row = (id, label, state, act, on) => `<button type="button" class="sf-mrow" id="${id}" aria-pressed="${!!on}" onclick="sfMoreRow('${act}','${cid}','${idxArg}')"><span>${label}</span><span class="sf-mstate">${state}</span></button>`
+  const onOff = on => (on ? 'On' : 'Off')
+  const rows = [
+    type === 'weight_reps' ? row(top ? 'ts-straight-0' : 'ts-topset-0', 'Top set + back-offs', onOff(top), top ? 'straight' : 'top', top) : '',
+    row(custom ? 'sf-each-on' : 'ts-show-each', 'Change each set on its own', custom ? 'On' : `${sets.length} set${sets.length === 1 ? '' : 's'}`, custom ? 'each-off' : 'each-on', custom),
+    row('sf-rir', 'Effort as RIR instead of RPE', rir ? 'RIR' : 'RPE', rir ? 'rpe' : 'rir', rir),
+    row('sf-effort-range', 'Effort as a range', onOff(effRange), effRange ? 'effort-off' : 'effort-on', effRange),
+    row('sf-rest-range', 'Rest as a range', onOff(restRange), restRange ? 'rest-off' : 'rest-on', restRange),
+    (!bw && !loadOn) ? row('sf-chip-load', top ? 'Back-off weight (kg instead of %)' : 'Load (% of 1RM or kg)', 'None', 'load', false) : '',
+    tempoOn ? '' : row('sf-chip-tempo', 'Tempo', 'None', 'tempo', false),
+    cdOn ? '' : row('sf-chip-countdown', 'Countdown', 'None', 'countdown', false),
+    notesOn ? '' : row('sf-chip-notes', 'Notes', 'None', 'notes', false),
+    row('ts-amrap-last', 'Last set AMRAP', onOff(amrap), 'amrap', amrap),
+    row('sf-chip-unilateral', 'Unilateral (per side)', onOff(type === 'unilateral'), 'unilateral', type === 'unilateral'),
+    top ? '' : row('ts-bw-all', 'Bodyweight', onOff(bw), 'bw', bw),
+    row('sf-chip-type', 'Type', esc(typeLabel), 'type', ui.chips.type),
   ].join('')
+  const inUse = top || custom || rir || effRange || restRange || loadOn || tempoOn || cdOn || notesOn || amrap || bw || type === 'unilateral' || !!ui.chips.type
   const xBtn = (k, label) => `<button type="button" class="sf-x" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfChipOff('${k}','${cid}')">&times;</button>`
   let boxes = ''
   if (loadOn && top) {
@@ -2935,7 +2987,8 @@ function _sfRender(container, containerId, type) {
     const cIn = (i, lab) => fld(lab, '', `<input id="ts-cd-${i}" class="field-input sf-box" type="text" inputmode="numeric" aria-label="Countdown${top ? ` (${lab})` : ''}" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"${_cdShow(sets[i]?.countdown)}>`)
     boxes += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown</b>${xBtn('countdown', 'countdown')}</div><div class="sf-grid">${custom ? cIn(ui.sel, 'Time') : top ? cIn(0, 'Top set') + (sets[1] ? cIn(1, 'Back-offs') : '') : cIn(0, 'Time')}</div></div>`
   }
-  html += `<div class="sf-sec"><p class="sf-lab">More options</p><div class="sf-chips">${chips}</div>${boxes}</div>`
+  const moreOpen = ui.more ?? inUse
+  html += `<details class="sf-more" id="sf-more"${moreOpen ? ' open' : ''} ontoggle="_sfUiState().more=this.open"><summary>More settings${inUse ? ' <span class="sf-inuse">· in use</span>' : ''}</summary><div class="sf-mrows">${rows}</div>${boxes}</details>`
   if (_sfWin._sfCopiedFrom) html = `<p class="wb-hint sf-copied" id="sf-copied">Sets, reps, effort and rest copied from ${esc(_sfWin._sfCopiedFrom)}.</p>` + html
 
   container.dataset.sf = '1'
@@ -3428,12 +3481,9 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
         <h2 class="modal-title">${title}</h2>
         <button class="modal-close" onclick="closeModal('${modalId}')">✕</button>
       </div>
-      <div class="field">
-        <label class="field-label">Exercise</label>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm, 8px);background:var(--surface-2)">
-          <span id="att-name-display" style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(picked.name)}</span>
-          <button type="button" class="btn-secondary" style="font-size:var(--text-md, 12px);padding:5px 12px;flex-shrink:0" onclick="_reopenExercisePickerFromDetail()">Change</button>
-        </div>
+      <div class="sf-name-row">
+        <span id="att-name-display">${escapeHtml(picked.name)}</span>
+        <button type="button" class="btn-secondary" style="font-size:var(--text-md, 12px);padding:5px 12px;flex-shrink:0" onclick="_reopenExercisePickerFromDetail()">Change</button>
       </div>
       <div class="field" id="att-type-field">
         <label class="field-label" for="att-type">Type</label>
@@ -3464,8 +3514,9 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
       ${editingTexId && !isRunner && ssMember ? `<button type="button" class="sf-row sf-back" id="att-ss-remove" onclick="_stageEditExercise('${editingTexId}',false,true)">Remove from superset ${escapeHtml(ssLetter)}</button>` : ''}
       <p class="modal-error" id="att-error"></p>
       <div class="modal-footer">
-        ${editingTexId ? `<button class="btn-danger" onclick="_stageRemoveExercise('${editingTexId}');closeModal('edit-tex-modal')">Remove</button><div style="flex:1"></div>` : ''}
+        ${editingTexId ? `<button type="button" class="sf-remove-link" onclick="_stageRemoveExercise('${editingTexId}');closeModal('edit-tex-modal')">Remove</button><div style="flex:1"></div>` : ''}
         <button type="button" class="btn-secondary" onclick="closeModal('${modalId}')">Cancel</button>
+        <div class="sf-foot-break" aria-hidden="true"></div>
         ${ssGrow && editingTexId ? `<button type="button" class="btn-secondary" id="att-add-superset" onclick="_stageEditExercise('${editingTexId}',true)">Save + superset</button>` : ''}
         ${ssGrow && !editingTexId ? `<button type="button" class="btn-secondary" id="att-add-superset" onclick="_stageAddExercise(false,true)">Add + superset</button>` : ''}
         ${!editingTexId && !isRunner ? `<button type="button" class="btn-secondary" id="att-add-another" onclick="_stageAddExercise(true)">Add another</button>` : ''}

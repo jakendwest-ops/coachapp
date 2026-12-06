@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsPT } = require('./helpers')
+const { loginAsPT, openMoreSettings } = require('./helpers')
 
 // ─── The strength form (Step B, docs/superpowers/plans/2026-11-15-workout-builder-speed.md) ────────────────────────────────
 //
@@ -16,6 +16,7 @@ async function openSheet(page, { previous = null, type = 'weight_reps', sets = n
     _showExerciseSetsModal({ targetId: 'spec', runnerCtx: null, coachId: currentUser.id, picked: { id: null, name: 'Bench Press' }, existingType: type, existingSets: sets })
   }, { previous, type, sets })
   await expect(page.locator('#att-sets-container')).toBeVisible()
+  await openMoreSettings(page)
 }
 const S = (o = {}) => ({ repsMin: '8', repsMax: '8', effortType: 'rpe', effortMin: '8', effortMax: '8', restMin: '2:00', restMax: '2:00', ...o })
 const flushed = page => page.evaluate(() => { flushTemplateSets('att-sets-container'); return JSON.parse(JSON.stringify(window._templateSets)) })
@@ -38,7 +39,7 @@ test.describe('the range rule while typing (Jake, 2026-11-13)', () => {
     await expect(page.locator('#ts-restmin-0')).toHaveValue('2:30')
     for (let i = 0; i < 7; i++) await page.click('#sf-rest-dec-min-0')
     await expect(page.locator('#ts-restmin-0'), 'floored at zero').toHaveValue('0:00')
-    await page.click('#sf-rest-range-0')
+    await page.click('#sf-rest-range')      // "Rest as a range", a row in More settings (2026-12-06)
     await page.click('#sf-rest-inc-max-0'); await page.click('#sf-rest-inc-max-0')   // 0:00 - 1:00
     await page.click('#sf-rest-inc-min-0'); await page.click('#sf-rest-inc-min-0'); await page.click('#sf-rest-inc-min-0')
     await expect(page.locator('#ts-restmin-0'), 'the low end stops at the high end').toHaveValue('1:00')
@@ -48,7 +49,7 @@ test.describe('the range rule while typing (Jake, 2026-11-13)', () => {
 
   test('Fixed after Range keeps the low end as the one value', async ({ page }) => {
     await openSheet(page, { sets: [S({ repsMin: '6', repsMax: '10' })] })
-    await expect(page.locator('#sf-reps-range-0'), 'a stored range opens on Range').toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#sf-reps-fixed-0'), 'a stored range opens as a range: its link offers one number').toHaveText('Use one number')
     await page.click('#sf-reps-fixed-0')
     await expect(page.locator('#ts-rmax-0')).toHaveCount(0)
     expect((await flushed(page))[0]).toMatchObject({ repsMin: '6', repsMax: '6' })

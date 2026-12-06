@@ -43,14 +43,15 @@ describe('Personal view nav', () => {
 
   // Five pills since 2026-11-01 (Jake): Goals, Records, Performance, Bodyweight, Cardio. Performance is its own page again (it was
   // briefly folded into Records on 2026-10-31, which made that page 9,274 px tall and buried the 1M to All range).
-  test('Progress in Personal view: the five pills; a stored tab name maps onto them; unknown or empty opens Goals', () => {
-    assert.deepEqual(JSON.parse(JSON.stringify(get('_PERSONAL_PROGRESS_TABS'))), ['Goals', 'Records', 'Performance', 'Bodyweight', 'Cardio'])
+  test('Progress in Personal view: three pills (2026-12-06); a stored tab name maps onto them; Cardio is Records; Performance is still a page; unknown or empty opens Goals', () => {
+    assert.deepEqual(JSON.parse(JSON.stringify(get('_PERSONAL_PROGRESS_TABS'))), ['Goals', 'Records', 'Bodyweight'])
+    assert.equal(get('_personalProgressTab')('Cardio'), 'Records')
     const t = get('_personalProgressTab')
     assert.equal(t(undefined), 'Goals')
     assert.equal(t(''), 'Goals')
     for (const old of ['Body Weight', 'Weight']) assert.equal(t(old), 'Bodyweight', old)
     for (const old of ['Personal Bests', '1RMs', 'Benchmarks']) assert.equal(t(old), 'Records', old)
-    for (const now of ['Goals', 'Records', 'Performance', 'Bodyweight', 'Cardio']) assert.equal(t(now), now)
+    for (const now of ['Goals', 'Records', 'Performance', 'Bodyweight']) assert.equal(t(now), now)
     assert.equal(t('Nonsense'), 'Goals')
   })
 
