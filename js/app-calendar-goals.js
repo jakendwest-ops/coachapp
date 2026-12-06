@@ -764,16 +764,43 @@ const _glNum = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : n
 // One decimal at most, no trailing zero: 130, 88.4, 117.5.
 // A time goal reads as a time, never a decimal (Jake, 2026-12-06: no decimal place for ANY timed exercise): stored in minutes (the "Time" chip) or seconds, typed and
 // shown as m:ss or h:mm:ss, with no unit word after it. 60 for a goal in minutes, 1 in seconds, 0 for anything else.
-function _glTimeBase(u) { const t = String(u || '').trim().toLowerCase(); return /^(min|mins|minutes?)$/.test(t) ? 60 : /^(s|sec|secs|seconds?)$/.test(t) ? 1 : /^(h|hr|hrs|hours?)$/.test(t) ? 3600 : 0 }
+// A pace is a time per distance (Jake, 2026-12-06: "fix the cardio goals"): 'min/km', 'min/mi', 'min/500m' are stored in minutes and read 4:30 /km. The part after the
+// slash, '/km', or '' when the unit is not a pace.
+// Only a DISTANCE after the slash: 'min/week' typed under Other is a count of minutes, not a pace (review, 2026-12-06).
+function _glPaceSuffix(u) { const m = String(u || '').trim().match(/^(?:min|mins|minutes?)\s*\/\s*(km|mi|miles?|\d+\s*m)$/i); return m ? '/' + m[1] : '' }
+function _glTimeBase(u) { const t = String(u || '').trim().toLowerCase(); return /^(min|mins|minutes?)$/.test(t) || _glPaceSuffix(t) ? 60 : /^(s|sec|secs|seconds?)$/.test(t) ? 1 : /^(h|hr|hrs|hours?)$/.test(t) ? 3600 : 0 }
 // `u` is the goal's metric_unit (or ' min' with its leading space, as the projection text passes it); without one, a plain number.
 function _glFmt(v, u) { const b = _glTimeBase(u); return b ? fmtClock(Number(v) * b) : String(parseFloat(Number(v).toFixed(1))) }
-// The unit after a goal's number, escaped, with its leading space: ' kg', or '' for none and for a time (22:50 says what it is).
-function _glUnitSp(u) { return u && !_glTimeBase(u) ? ' ' + escapeHtml(_glUnit(u)) : '' }
+// The unit after a goal's number, escaped, with its leading space: ' kg', ' /km' for a pace, or '' for none and for a time (22:50 says what it is).
+function _glUnitSp(u) { const p = _glPaceSuffix(u); return p ? ' ' + escapeHtml(p) : u && !_glTimeBase(u) ? ' ' + escapeHtml(_glUnit(u)) : '' }
 // A goal's number box: a time goal's takes m:ss as text (typed digits become a time: 2500 -> 25:00); anything else a number.
 function _glBoxAttrs(u, ph = '') {
   return _glTimeBase(u)
-    ? `data-unit="${escapeHtml(u)}" type="text" inputmode="numeric" placeholder="e.g. 25:00" oninput="this.value=fmtRestInput(this.value)"`
+    ? `data-unit="${escapeHtml(u)}" type="text" inputmode="numeric" placeholder="${_glPaceSuffix(u) ? 'e.g. 4:30' : 'e.g. 25:00'}" oninput="_glTimeInput(this, event)" onchange="_glTimeChange(this)"`
     : `data-unit="${escapeHtml(u || '')}" type="number" inputmode="decimal" step="any"${ph ? ` placeholder="${escapeHtml(ph)}"` : ''}`
+}
+// A goal's time typed as one or two digits on their own means minutes (Jake, 2026-12-06): '25' is a 25:00 5K, '4' a 4:00 pace. Three digits or more read as they
+// always did ('2250' is 22:50, '058' is 0:58, the way to type a time under a minute). The box formats as you type (25 shows 0:25), so it counts the digits TYPED
+// (data-typed) and turns a one- or two-digit entry into minutes when the box is left, and again when a save reads it (_glBoxValue).
+// The count is trusted ONLY from a fresh start: a value with no colon is all new input (an empty or selected box typed or pasted into), and each key after that
+// is counted. Anything else - a prefilled 22:50 edited at its end, a paste of 0:25, a keyboard that sends composition text - leaves the count unknown ('') and the
+// box is never converted: a wrong conversion (22:51 saved as 37:31:00) is worse than none (review, 2026-12-06).
+/** @param {any} el @param {any} e */
+function _glTimeInput(el, e) {
+  const raw = String(el.value || ''), d = raw.replace(/\D/g, ''), known = el.dataset.typed !== undefined && el.dataset.typed !== '', prev = Number(el.dataset.typed)
+  const oneKey = e?.inputType === 'insertText' || (e?.inputType === 'insertCompositionText' && /^\d$/.test(e.data || ''))
+  el.dataset.typed = !d ? '0'
+    : !raw.includes(':') ? String(d.length)                                           // all of it is new: an empty or selected box
+    : known && oneKey ? String(prev + String(e.data || '').replace(/\D/g, '').length)
+    : known && e?.inputType === 'deleteContentBackward' ? String(Math.max(0, prev - 1))
+    : ''
+  el.value = fmtRestInput(el.value)
+}
+/** @param {any} el */
+function _glTimeChange(el) {
+  if (!/^[12]$/.test(el.dataset.typed || '')) return
+  const mins = parseInt(String(el.value || '').replace(/\D/g, ''), 10); if (!Number.isFinite(mins)) return      // the digits, not the clock: 0:99 is not a time, 99 minutes is
+  el.value = fmtClock(mins * 60); el.dataset.typed = ''
 }
 // A stored number as its box shows it: 22.8333 minutes as 22:50.
 function _glBoxShow(v, u) { if (v == null || v === '') return ''; const b = _glTimeBase(u); return b ? fmtClock(Number(v) * b) : String(v) }
@@ -783,12 +810,13 @@ function _glBoxValue(el) {
   const s = String(el?.value ?? '').trim(); if (!s) return null
   const b = _glTimeBase(el.dataset?.unit)
   if (!b) { const n = _glNum(s); return n == null ? NaN : n }
-  const secs = parseClock(s)
+  _glTimeChange(el)      // '25' is 25:00 even if a tap on Save did not leave the box first
+  const secs = parseClock(String(el.value).trim())
   return Number.isNaN(secs) ? NaN : secs / b
 }
 // The message for a box that holds no valid number.
 /** @param {any} el */
-function _glBoxError(el) { return _glTimeBase(el?.dataset?.unit) ? 'Enter the time as minutes:seconds, e.g. 25:00.' : 'Enter a number.' }
+function _glBoxError(el) { const u = el?.dataset?.unit; return _glPaceSuffix(u) ? 'Enter the pace as minutes:seconds, e.g. 4:30.' : _glTimeBase(u) ? 'Enter the time as minutes:seconds, e.g. 25:00.' : 'Enter a number.' }
 // New goal: the From and To boxes follow the measure chosen, so a Time goal takes 25:00 and a weight 160.
 function _glSyncBoxes(u) {
   ;['ag-start', 'ag-target'].forEach(id => {
@@ -798,8 +826,10 @@ function _glSyncBoxes(u) {
     el.dataset.unit = u || ''
     el.type = time ? 'text' : 'number'
     el.setAttribute('inputmode', time ? 'numeric' : 'decimal')
-    el.placeholder = time ? 'e.g. 25:00' : id === 'ag-start' ? 'e.g. 100' : 'e.g. 160'
-    el.oninput = time ? () => { el.value = fmtRestInput(el.value) } : null
+    el.placeholder = time ? (_glPaceSuffix(u) ? 'e.g. 4:30' : 'e.g. 25:00') : id === 'ag-start' ? 'e.g. 100' : 'e.g. 160'
+    el.oninput = time ? e => _glTimeInput(el, e) : null
+    el.onchange = time ? () => _glTimeChange(el) : null
+    el.dataset.typed = ''
   })
 }
 
@@ -909,8 +939,8 @@ function _goalProjection(points, n, due, today, windowDays = _GOAL_RATE_DAYS) {
 function _goalProjectionText(p, unit, due, today) {
   if (!p) return ''
   const yr = ymd => String(ymd).slice(0, 4) !== String(today).slice(0, 4)
-  // A time goal: the numbers as times and no unit word (+0:18 a week, you reach 25:00).
-  const u = _glTimeBase(unit) ? '' : unit
+  // A time goal: the numbers as times and no unit word (+0:18 a week, you reach 25:00); a pace keeps its distance (you reach 4:30 /km).
+  const u = _glTimeBase(unit) ? (_glPaceSuffix(unit) ? ' ' + _glPaceSuffix(unit) : '') : unit      // plain text: the caller sets textContent
   const rate = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${_glFmt(Math.abs(v), unit)}${u} a week`
   const out = []
   if (p.perWeek != null) {
@@ -1081,6 +1111,7 @@ function showAddGoalModal(clientId) {
         <div class="gl-chips" id="ag-kind" role="group" aria-label="How will you measure it?">
           <button type="button" class="gl-chip" aria-pressed="true" data-unit="${w}" data-weight="1" onclick="_pickGoalKind(this)">Weight (${w})</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-unit="min" onclick="_pickGoalKind(this)">Time</button>
+          <button type="button" class="gl-chip" aria-pressed="false" data-unit="min/km" onclick="_pickGoalKind(this)">Pace</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-unit="reps" onclick="_pickGoalKind(this)">Reps</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-other="1" onclick="_pickGoalKind(this)">Other</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-steps="1" onclick="_pickGoalKind(this)">Steps only</button>
@@ -1656,7 +1687,7 @@ function showAddCheckInModal(goalId, clientId) {
 // − and + on the number: one step of the size the sheet chose, to at most two decimals.
 function _stepGoalValue(btn, dir) {
   const input = btn.parentElement?.querySelector('input'); if (!input) return
-  if (_glTimeBase(input.dataset.unit)) { input.value = fmtClock(Math.max(0, (parseClock(input.value) || 0) + dir * 30)); return }      // a time: 30 seconds a tap
+  if (_glTimeBase(input.dataset.unit)) { input.value = fmtClock(Math.max(0, (parseClock(input.value) || 0) + dir * (_glPaceSuffix(input.dataset.unit) ? 5 : 30))); input.dataset.typed = ''; return }      // a time: 30 seconds a tap, a pace 5
   const step = Number(input.dataset.step) || 0.5
   input.value = String(parseFloat(((parseFloat(input.value) || 0) + dir * step).toFixed(2)))
 }

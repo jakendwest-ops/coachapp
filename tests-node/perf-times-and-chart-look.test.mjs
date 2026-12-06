@@ -131,6 +131,53 @@ describe('time goals read and take m:ss', () => {
     near(v('25:00', 'min'), 25); near(v('22:50', 'min'), 22 + 50 / 60); assert.equal(v('', 'min'), null)
     assert.ok(Number.isNaN(v('22.5', 'min'))); assert.ok(Number.isNaN(v('abc', 'kg'))); near(v('87.5', 'kg'), 87.5)
   })
+  test('a pace (min/km, min/mi, min/500m) is a time that keeps its distance: 4:30 /km', () => {
+    const g = get('_glFmt'), u = get('_glUnitSp'), ps = get('_glPaceSuffix')
+    assert.equal(ps('min/km'), '/km'); assert.equal(ps(' min / 500m'), '/500m'); assert.equal(ps('min'), ''); assert.equal(ps('km'), '')
+    assert.equal(g(4.5, 'min/km'), '4:30'); assert.equal(u('min/km'), ' /km'); assert.equal(u('min/mi'), ' /mi'); assert.equal(u('km'), ' km')
+    const v = get('_glBoxValue')({ value: '4:30', dataset: { unit: 'min/km' } }); near(v, 4.5)
+    const t = get('_goalProjectionText')({ perWeek: -0.1, eta: '2027-01-10', target: 4.5, up: false }, ' min/km', null, '2026-12-06')
+    assert.match(t, /−0:06 \/km a week/); assert.match(t, /reach 4:30 \/km around/)
+  })
+  test('one or two digits typed on their own are minutes when the box is left; three or more read as before', () => {
+    const type = keys => {      // a box as the browser drives it: each key appends to the formatted value, then _glTimeInput formats it again
+      const el = { value: '', dataset: {} }
+      for (const k of keys) { el.value += k; get('_glTimeInput')(el, { inputType: 'insertText', data: k }) }
+      get('_glTimeChange')(el); return el.value
+    }
+    assert.equal(type('25'), '25:00'); assert.equal(type('4'), '4:00'); assert.equal(type('99'), '1:39:00')
+    assert.equal(type('2250'), '22:50'); assert.equal(type('058'), '0:58'); assert.equal(type('430'), '4:30')
+    const el = { value: '0:25', dataset: { typed: '2' } }; el.value = '0:2'; get('_glTimeInput')(el, { inputType: 'deleteContentBackward' })
+    get('_glTimeChange')(el); assert.equal(el.value, '2:00')      // 25, backspace: 2 minutes
+  })
+  test('a box it cannot be sure of is never turned into minutes (review, 2026-12-06)', () => {
+    const run = (start, steps) => {      // steps: [raw value the browser leaves, event]
+      const el = { value: start, dataset: {} }
+      for (const [raw, e] of steps) { el.value = raw; get('_glTimeInput')(el, e) }
+      get('_glTimeChange')(el); return el.value
+    }
+    // a prefilled 22:50 edited at its end: backspace, then 1 -> 22:51, never 37:31:00
+    assert.equal(run('22:50', [['22:5', { inputType: 'deleteContentBackward' }], ['2:251', { inputType: 'insertText', data: '1' }]]), '22:51')
+    // a paste with a colon is what it says
+    assert.equal(run('', [['0:25', { inputType: 'insertFromPaste' }]]), '0:25')
+    // a keyboard that sends the whole composing text: 058 stays 0:58
+    assert.equal(run('', [['0', { inputType: 'insertCompositionText', data: '0' }], ['0:005', { inputType: 'insertCompositionText', data: '05' }], ['0:058', { inputType: 'insertCompositionText', data: '058' }]]), '0:58')
+    // a paste of 25 into an empty box is 25 minutes, like typing it
+    assert.equal(run('', [['25', { inputType: 'insertFromPaste' }]]), '25:00')
+  })
+  test('a save reads 25 as 25:00 even if the box was never left', () => {
+    const el = { value: '', dataset: { unit: 'min' } }
+    for (const k of '25') { el.value += k; get('_glTimeInput')(el, { inputType: 'insertText', data: k }) }
+    assert.equal(el.value, '0:25'); assert.equal(get('_glBoxValue')(el), 25)
+  })
+  test('min/week is a count of minutes, not a pace', () => {
+    assert.equal(get('_glPaceSuffix')('min/week'), ''); assert.equal(get('_glTimeBase')('min/week'), 0); assert.equal(get('_glUnitSp')('min/week'), ' min/week')
+    assert.equal(get('_glPaceSuffix')('min/mile'), '/mile')
+  })
+  test('Update progress: a pace moves 5 seconds a tap, a time 30', () => {
+    const box = unit => { const input = { value: '4:30', dataset: { unit } }; get('_stepGoalValue')({ parentElement: { querySelector: () => input } }, 1); return input.value }
+    assert.equal(box('min/km'), '4:35'); assert.equal(box('min'), '5:00')
+  })
   test('the projection says +0:18 a week, not +0.3 min', () => {
     const t = get('_goalProjectionText')({ perWeek: -0.3, eta: '2027-01-10', target: 22, up: false }, ' min', null, '2026-12-06')
     assert.match(t, /−0:18 a week/); assert.match(t, /reach 22:00 around/); assert.doesNotMatch(t, /min/)
