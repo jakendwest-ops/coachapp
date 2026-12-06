@@ -208,3 +208,9 @@ The row stays open.
 - **The mistake that reached a claim:** the plan I put to Jake for approval said the Light theme would stay unchanged. The build then moved four Light shades (amber note text in the programme page and the runner, the 1RM calculator's result box, the password-strength pill), because a hard-coded colour had to become a token that serves both themes. The release notes and my report disclosed them, but the approval was given on "unchanged". Class: a claim with no check behind it (the token table was pinned by a test; the component colours were not).
 - **Not counted (named):** the mutation harness that counted a null exit status as "caught" (judged from the assertion text before any claim), white-on-green at 2.5:1 (found by the new sweep's first run, before any commit), the release-gate refusal after the version bump (a procedure, not an error), and a stray `Appearance` file from a `>` in that harness (never committed; it stayed in the repo root until this save deleted it).
 - The row stays open.
+
+## 2026-12-06 - repo-rooted session (v2026.12.2: calories for time, the audit, times, charts, goals, Jake's three decisions): count ONE
+
+- **The mistake that reached a shipped document:** the v2026.12.2 release notes said "35 commits"; `git log v2026.12.1..2904eef` counts 36. I counted by eye from a listing instead of running the count. Class: `CLAUDE.md` standing behaviour 3 (no claim without a check you actually ran). Caught by this save; corrected in the notes.
+- **Not counted (named):** the review's findings on the cardio goals and the two specs the fold broke (caught before any commit); the commit the pre-commit hook refused (a built-string handler, and px sizes over the style ratchet: the gates worked); a wrong file named for `fmtClock` in the notes draft (caught before the commit).
+- The row stays open.
