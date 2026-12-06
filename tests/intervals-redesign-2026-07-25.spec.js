@@ -1055,7 +1055,7 @@ test.describe('Pre-push review fixes (2026-07-27)', () => {
     // countdownSecs/sets/cycles: the browser blanks a number input's .value whenever its escaped
     // `value="..."` attribute isn't a valid number — the payload is neutralised in the DOM (proven by
     // the handler/attribute assertions above) but never surfaces through .value at all.
-    expect(r.countdown.value, 'text field: renders the arithmetic-only NaN literal, not the payload').toBe('NaN:NaN')
+    expect(r.countdown.value, 'text field: renders a dash (fmtClock, 2026-12-06; it was NaN:NaN), not the payload').toBe('—')
     expect(r.sets.value).toBe('')
     expect(r.cycles.value).toBe('')
     // workDistanceM is additionally routed through distanceToPref() first, which parseFloat()s it down

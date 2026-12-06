@@ -762,7 +762,46 @@ function _glDate(ymd, withYear = false) {
 }
 const _glNum = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null }
 // One decimal at most, no trailing zero: 130, 88.4, 117.5.
-function _glFmt(v) { return String(parseFloat(Number(v).toFixed(1))) }
+// A time goal reads as a time, never a decimal (Jake, 2026-12-06: no decimal place for ANY timed exercise): stored in minutes (the "Time" chip) or seconds, typed and
+// shown as m:ss or h:mm:ss, with no unit word after it. 60 for a goal in minutes, 1 in seconds, 0 for anything else.
+function _glTimeBase(u) { const t = String(u || '').trim().toLowerCase(); return /^(min|mins|minutes?)$/.test(t) ? 60 : /^(s|sec|secs|seconds?)$/.test(t) ? 1 : /^(h|hr|hrs|hours?)$/.test(t) ? 3600 : 0 }
+// `u` is the goal's metric_unit (or ' min' with its leading space, as the projection text passes it); without one, a plain number.
+function _glFmt(v, u) { const b = _glTimeBase(u); return b ? fmtClock(Number(v) * b) : String(parseFloat(Number(v).toFixed(1))) }
+// The unit after a goal's number, escaped, with its leading space: ' kg', or '' for none and for a time (22:50 says what it is).
+function _glUnitSp(u) { return u && !_glTimeBase(u) ? ' ' + escapeHtml(_glUnit(u)) : '' }
+// A goal's number box: a time goal's takes m:ss as text (typed digits become a time: 2500 -> 25:00); anything else a number.
+function _glBoxAttrs(u, ph = '') {
+  return _glTimeBase(u)
+    ? `data-unit="${escapeHtml(u)}" type="text" inputmode="numeric" placeholder="e.g. 25:00" oninput="this.value=fmtRestInput(this.value)"`
+    : `data-unit="${escapeHtml(u || '')}" type="number" inputmode="decimal" step="any"${ph ? ` placeholder="${escapeHtml(ph)}"` : ''}`
+}
+// A stored number as its box shows it: 22.8333 minutes as 22:50.
+function _glBoxShow(v, u) { if (v == null || v === '') return ''; const b = _glTimeBase(u); return b ? fmtClock(Number(v) * b) : String(v) }
+// What a goal box holds in the goal's stored unit: null when empty, NaN when it is not a number (or, for a time, not m:ss).
+/** @param {any} el */
+function _glBoxValue(el) {
+  const s = String(el?.value ?? '').trim(); if (!s) return null
+  const b = _glTimeBase(el.dataset?.unit)
+  if (!b) { const n = _glNum(s); return n == null ? NaN : n }
+  const secs = parseClock(s)
+  return Number.isNaN(secs) ? NaN : secs / b
+}
+// The message for a box that holds no valid number.
+/** @param {any} el */
+function _glBoxError(el) { return _glTimeBase(el?.dataset?.unit) ? 'Enter the time as minutes:seconds, e.g. 25:00.' : 'Enter a number.' }
+// New goal: the From and To boxes follow the measure chosen, so a Time goal takes 25:00 and a weight 160.
+function _glSyncBoxes(u) {
+  ;['ag-start', 'ag-target'].forEach(id => {
+    const el = /** @type {HTMLInputElement|null} */ (document.getElementById(id)); if (!el) return
+    const time = !!_glTimeBase(u)
+    if (time !== (el.type === 'text')) el.value = ''
+    el.dataset.unit = u || ''
+    el.type = time ? 'text' : 'number'
+    el.setAttribute('inputmode', time ? 'numeric' : 'decimal')
+    el.placeholder = time ? 'e.g. 25:00' : id === 'ag-start' ? 'e.g. 100' : 'e.g. 160'
+    el.oninput = time ? () => { el.value = fmtRestInput(el.value) } : null
+  })
+}
 
 // The numbers a goal can be measured by, or null: a start AND a target that differ. cur falls back to the start (a goal made today has no check-in yet).
 // A goal from the old form can have a target and a current number but NO start; the dashboard's _goalPct reads that as current / target, so it runs from 0 here
@@ -870,11 +909,13 @@ function _goalProjection(points, n, due, today, windowDays = _GOAL_RATE_DAYS) {
 function _goalProjectionText(p, unit, due, today) {
   if (!p) return ''
   const yr = ymd => String(ymd).slice(0, 4) !== String(today).slice(0, 4)
-  const rate = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${_glFmt(Math.abs(v))}${unit} a week`
+  // A time goal: the numbers as times and no unit word (+0:18 a week, you reach 25:00).
+  const u = _glTimeBase(unit) ? '' : unit
+  const rate = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${_glFmt(Math.abs(v), unit)}${u} a week`
   const out = []
   if (p.perWeek != null) {
     const flat = Number(Math.abs(p.perWeek).toFixed(1)) === 0
-    if (p.eta) out.push(`At your current rate (${rate(p.perWeek)}) you reach ${_glFmt(p.target)}${unit} around ${_glDate(p.eta, yr(p.eta))}.`)
+    if (p.eta) out.push(`At your current rate (${rate(p.perWeek)}) you reach ${_glFmt(p.target, unit)}${u} around ${_glDate(p.eta, yr(p.eta))}.`)
     else if (p.slow) out.push(`Moving towards the target (${rate(p.perWeek)}), but too slowly to reach it within two years.`)
     else if (flat) out.push('No change lately.')
     else if (p.up ? p.perWeek < 0 : p.perWeek > 0) out.push('Moving away from the target lately.')
@@ -987,7 +1028,7 @@ function _toggleFinishedGoals(btn) {
 // The bar runs from the goal's START, so a goal still at its start draws empty beside "200 of 220": "· from 200" says why (2026-12-05 audit A3).
 function goalCard(g, clientId) {
   const n = _goalNums(g), steps = _goalSteps(g), done = steps.filter(m => _goalStepDone(g, m)).length, next = _goalFinished(g) ? null : _goalNextStep(g)
-  const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
+  const unit = _glUnitSp(g.metric_unit)      // '' for a time goal: 22:50 says what it is
   const pct = _goalBarPct(g)
   const last = _goalLastUpdate(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
@@ -1002,7 +1043,7 @@ function goalCard(g, clientId) {
     <div class="card gl-card" role="button" tabindex="0" onclick="openGoal('${gid}','${cid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openGoal('${gid}','${cid}')}">
       <div class="gl-card-head"><span class="gl-name">${escapeHtml(g.title)}</span>${pill ? `<span class="pw-pill">${pill}</span>` : ''}</div>
       <div class="gl-nums">
-        ${n ? `<span><b>${_glFmt(n.cur)}</b> <span class="gl-muted">of ${_glFmt(n.target)}${unit}</span></span><span class="gl-muted" data-goal-togo>${_goalFinished(g) ? '' : `${_glFmt(_goalToGo(n))}${unit} to go${_glNum(g.start_value) != null ? ` · from ${_glFmt(n.start)}` : ''}`}</span>`
+        ${n ? `<span><b>${_glFmt(n.cur, g.metric_unit)}</b> <span class="gl-muted">of ${_glFmt(n.target, g.metric_unit)}${unit}</span></span><span class="gl-muted" data-goal-togo>${_goalFinished(g) ? '' : `${_glFmt(_goalToGo(n), g.metric_unit)}${unit} to go${_glNum(g.start_value) != null ? ` · from ${_glFmt(n.start, g.metric_unit)}` : ''}`}</span>`
             : steps.length ? `<span><b>${done}</b> <span class="gl-muted">of ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}</span></span>` : '<span class="gl-muted">No steps yet</span>'}
       </div>
       ${pct != null && (n || steps.length) ? `<div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>` : ''}
@@ -1039,12 +1080,12 @@ function showAddGoalModal(clientId) {
         <span class="field-label">How will you measure it?</span>
         <div class="gl-chips" id="ag-kind" role="group" aria-label="How will you measure it?">
           <button type="button" class="gl-chip" aria-pressed="true" data-unit="${w}" data-weight="1" onclick="_pickGoalKind(this)">Weight (${w})</button>
-          <button type="button" class="gl-chip" aria-pressed="false" data-unit="min" onclick="_pickGoalKind(this)">Time (min)</button>
+          <button type="button" class="gl-chip" aria-pressed="false" data-unit="min" onclick="_pickGoalKind(this)">Time</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-unit="reps" onclick="_pickGoalKind(this)">Reps</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-other="1" onclick="_pickGoalKind(this)">Other</button>
           <button type="button" class="gl-chip" aria-pressed="false" data-steps="1" onclick="_pickGoalKind(this)">Steps only</button>
         </div>
-        <input class="field-input" id="ag-unit" value="${w}" placeholder="Unit, e.g. km or %" aria-label="Unit" hidden>
+        <input class="field-input" id="ag-unit" value="${w}" placeholder="Unit, e.g. km or %" aria-label="Unit" hidden oninput="_glSyncBoxes(this.value)">
       </div>
       <div class="field" id="ag-track-wrap">
         <label class="field-label" for="ag-track">Track automatically</label>
@@ -1057,8 +1098,8 @@ function showAddGoalModal(clientId) {
         <button type="button" class="pw-link gl-link" id="ag-lift" hidden onclick="_goalChooseLift('${escapeAttr(clientId)}')">Choose a lift</button>
       </div>
       <div class="pw-grid2" id="ag-nums">
-        <div class="field"><label class="field-label" for="ag-start">From</label><input class="field-input" id="ag-start" type="number" inputmode="decimal" step="any" placeholder="e.g. 100"></div>
-        <div class="field"><label class="field-label" for="ag-target">To</label><input class="field-input" id="ag-target" type="number" inputmode="decimal" step="any" placeholder="e.g. 160"></div>
+        <div class="field"><label class="field-label" for="ag-start">From</label><input class="field-input" id="ag-start" ${_glBoxAttrs(w, 'e.g. 100')}></div>
+        <div class="field"><label class="field-label" for="ag-target">To</label><input class="field-input" id="ag-target" ${_glBoxAttrs(w, 'e.g. 160')}></div>
       </div>
       <div class="field">
         <label class="field-label" for="ag-date">Target date <span class="gl-muted">(optional)</span></label>
@@ -1115,6 +1156,7 @@ function _pickGoalKind(btn) {
   const stepsOnly = btn.hasAttribute('data-steps'), other = btn.hasAttribute('data-other')
   const unit = document.getElementById('ag-unit'), nums = document.getElementById('ag-nums')
   if (unit) { unit.hidden = !other; unit.value = other || stepsOnly ? '' : btn.dataset.unit; if (other) unit.focus() }
+  _glSyncBoxes(unit ? unit.value : '')      // Time takes 25:00, a weight a number
   if (nums) nums.hidden = stepsOnly
   // Only a weight can be read from body weight or a lift; another measure must not leave a link behind it.
   const wrap = document.getElementById('ag-track-wrap')
@@ -1154,7 +1196,9 @@ async function saveNewGoal(clientId) {
   // From and To are a pair: one without the other is a typo, not a goal. "Steps only" has neither.
   const stepsOnly = !!document.querySelector('#ag-kind [aria-pressed="true"][data-steps]')
   const startRaw = document.getElementById('ag-start').value.trim(), targetRaw = document.getElementById('ag-target').value.trim()
-  const start = stepsOnly ? null : _glNum(startRaw), target = stepsOnly ? null : _glNum(targetRaw)
+  const start = stepsOnly ? null : _glBoxValue(_glEl('ag-start')), target = stepsOnly ? null : _glBoxValue(_glEl('ag-target'))
+  const bad = [start, target].some(v => Number.isNaN(v))
+  if (bad) { errorEl.textContent = _glBoxError(_glEl('ag-start')); return }
   if (!stepsOnly && (startRaw || targetRaw) && (start == null || target == null)) { errorEl.textContent = 'Enter both From and To, or choose Steps only.'; return }
   if (start != null && start === target) { errorEl.textContent = 'From and To are the same number.'; return }
   const track = stepsOnly ? '' : _glEl('ag-track').value
@@ -1218,7 +1262,7 @@ async function openGoal(goalId, clientId) {
   const steps = _goalSteps(g).map(m => ({ m, on: _goalStepDone(g, m), auto: !m.completed_at && _goalStepReached(n, m) }))
   const nDone = steps.filter(s => s.on).length
   const checkIns = [...(g.goal_check_ins || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
-  const unit = g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''
+  const unit = _glUnitSp(g.metric_unit)      // '' for a time goal: 22:50 says what it is
   const pct = _goalBarPct(g)
   const left = g.target_date && !_goalFinished(g) ? _goalTimeLeft(g.target_date, _ymdLocal(new Date())) : null
   const sub = g.target_date ? `${_goalFinished(g) ? 'Target' : 'Due'} ${_glDate(g.target_date, true)}${left ? ' · ' + left.text : ''}` : 'No date set'
@@ -1249,10 +1293,10 @@ async function openGoal(goalId, clientId) {
     <div class="pw-card gl-progress">
       ${g.metric_label ? `<div class="pw-label">${escapeHtml(g.metric_label)}</div>` : ''}
       ${n ? `
-        <div class="pw-card-row"><div class="pw-big">${_glFmt(n.cur)}<span class="pw-big-unit">${unit}</span></div>${pill}</div>
-        <div class="gl-sub">${g.status === 'completed' ? (pct == null ? 'Marked as done' : pct >= 100 ? 'Goal reached' : `Marked as done · ${pct}% of the way`) : `${_glFmt(_goalToGo(n))}${unit} to go${pct == null ? '' : ` · ${pct}% there`}`}</div>
-        ${pct == null ? `<div class="gl-sub" data-goal-no-start>Target ${_glFmt(n.target)}${unit}. Add a starting number (Edit) to see a bar.</div>` : `<div class="gl-barwrap"><div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>${marks}</div>
-        <div class="pw-legend"><span><strong>${_glFmt(n.start)}${unit}</strong><br>${started ? 'Started ' + started : 'Start'}</span><span class="gl-end"><strong>${_glFmt(n.target)}${unit}</strong><br>Target</span></div>`}
+        <div class="pw-card-row"><div class="pw-big">${_glFmt(n.cur, g.metric_unit)}<span class="pw-big-unit">${unit}</span></div>${pill}</div>
+        <div class="gl-sub">${g.status === 'completed' ? (pct == null ? 'Marked as done' : pct >= 100 ? 'Goal reached' : `Marked as done · ${pct}% of the way`) : `${_glFmt(_goalToGo(n), g.metric_unit)}${unit} to go${pct == null ? '' : ` · ${pct}% there`}`}</div>
+        ${pct == null ? `<div class="gl-sub" data-goal-no-start>Target ${_glFmt(n.target, g.metric_unit)}${unit}. Add a starting number (Edit) to see a bar.</div>` : `<div class="gl-barwrap"><div class="pw-bar gl-bar"><i style="width:${pct}%"></i></div>${marks}</div>
+        <div class="pw-legend"><span><strong>${_glFmt(n.start, g.metric_unit)}${unit}</strong><br>${started ? 'Started ' + started : 'Start'}</span><span class="gl-end"><strong>${_glFmt(n.target, g.metric_unit)}${unit}</strong><br>Target</span></div>`}
         ${_goalFinished(g) ? '' : '<div class="pb-note" id="gl-projection" hidden></div>'}
         ${canManage && !_goalFinished(g) && (n.up ? n.cur >= n.target : n.cur <= n.target) ? `<div class="pb-note" data-goal-reached>You have reached your target. <button type="button" class="pw-link gl-link" onclick="showEditGoalModal('${gid}','${cid}')">Finish this goal…</button></div>` : ''}`
       : `
@@ -1286,7 +1330,7 @@ async function openGoal(goalId, clientId) {
         ${checkIns.map((ci, i) => `
           <div class="gl-hist"${i >= 5 ? ' hidden' : ''}>
             <div>
-              <div class="gl-hist-v">${ci.current_value != null && ci.current_value !== '' ? _glFmt(ci.current_value) + unit : 'Note'}</div>
+              <div class="gl-hist-v">${ci.current_value != null && ci.current_value !== '' ? _glFmt(ci.current_value, g.metric_unit) + unit : 'Note'}</div>
               ${ci.notes ? `<div class="gl-muted gl-hist-n">${escapeHtml(ci.notes)}</div>` : ''}
             </div>
             <div class="gl-muted gl-hist-d">${_glDate(ci.date)}</div>
@@ -1399,7 +1443,7 @@ function showAddMilestoneModal(goalId, clientId) {
       <div class="field-row">
         <div class="field">
           <label class="field-label">Target value</label>
-          <input class="field-input" id="am-value" type="number" placeholder="e.g. 85">
+          <input class="field-input" id="am-value" ${_glBoxAttrs(window._goalOpen?.goal?.id === goalId ? window._goalOpen.goal.metric_unit : '', 'e.g. 85')}>
         </div>
         <div class="field">
           <label class="field-label">Target date</label>
@@ -1422,6 +1466,8 @@ async function saveNewMilestone(goalId, clientId) {
   const title   = document.getElementById('am-title').value.trim()
   const errorEl = document.getElementById('am-error')
   if (!title) { errorEl.textContent = 'Title is required'; return }
+  const stepValue = _glBoxValue(_glEl('am-value'))      // a time goal's m:ss, in minutes
+  if (Number.isNaN(stepValue)) { errorEl.textContent = _glBoxError(_glEl('am-value')); return }
   if (!(await _verifyGoalAccess('saveNewMilestone', goalId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
 
   log.info('saveNewMilestone', 'inserting milestone', { goalId })
@@ -1429,7 +1475,7 @@ async function saveNewMilestone(goalId, clientId) {
     goal_id:      goalId,
     title,
     description:  document.getElementById('am-desc').value.trim()  || null,
-    target_value: document.getElementById('am-value').value         || null,
+    target_value: stepValue,
     target_date:  document.getElementById('am-date').value          || null
   })
 
@@ -1565,8 +1611,8 @@ async function saveGoalProgress(goalId) {
 function showAddCheckInModal(goalId, clientId) {
   const g = window._goalOpen?.goal?.id === goalId ? window._goalOpen.goal : null
   const n = g ? _goalNums(g) : null
-  const unit = g?.metric_unit ? escapeHtml(_glUnit(g.metric_unit)) : ''
-  // A 30+ goal moves in 2.5s, reps in whole reps, anything else in halves.
+  const unit = _glUnitSp(g?.metric_unit).trim()      // none under a time: 22:50 says what it is
+  // A 30+ goal moves in 2.5s, reps in whole reps, anything else in halves; a time goal in 30 seconds (its box holds m:ss, see _stepGoalValue).
   const step = !n ? 0.5 : Math.abs(n.target - (n.start ?? n.cur)) >= 30 ? 2.5 : /^reps?$/i.test(String(g.metric_unit || '').trim()) ? 1 : 0.5
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
@@ -1583,11 +1629,11 @@ function showAddCheckInModal(goalId, clientId) {
         ${n ? `
         <div class="pw-stepper">
           <button type="button" class="pw-step" aria-label="Down" onclick="_stepGoalValue(this,-1)">−</button>
-          <input class="form-input pw-big-input" id="ci-value" type="number" inputmode="decimal" step="any" data-step="${step}" value="${escapeHtml(String(n.cur))}">
+          <input class="form-input pw-big-input" id="ci-value" ${_glBoxAttrs(g.metric_unit)} data-step="${step}" value="${escapeHtml(_glBoxShow(n.cur, g.metric_unit))}">
           <button type="button" class="pw-step" aria-label="Up" onclick="_stepGoalValue(this,1)">+</button>
         </div>
         <div class="pw-unit">${unit || '&nbsp;'}</div>` : `
-        <input class="field-input" id="ci-value" type="number" inputmode="decimal" step="any" placeholder="e.g. 87.5">`}
+        <input class="field-input" id="ci-value" ${_glBoxAttrs(g?.metric_unit, 'e.g. 87.5')}>`}
       </div>
       <div class="field">
         <label class="field-label" for="ci-notes">Note <span class="gl-muted">(optional)</span></label>
@@ -1610,6 +1656,7 @@ function showAddCheckInModal(goalId, clientId) {
 // − and + on the number: one step of the size the sheet chose, to at most two decimals.
 function _stepGoalValue(btn, dir) {
   const input = btn.parentElement?.querySelector('input'); if (!input) return
+  if (_glTimeBase(input.dataset.unit)) { input.value = fmtClock(Math.max(0, (parseClock(input.value) || 0) + dir * 30)); return }      // a time: 30 seconds a tap
   const step = Number(input.dataset.step) || 0.5
   input.value = String(parseFloat(((parseFloat(input.value) || 0) + dir * step).toFixed(2)))
 }
@@ -1617,10 +1664,10 @@ function _stepGoalValue(btn, dir) {
 async function saveCheckIn(goalId, clientId) {
   const errorEl = document.getElementById('ci-error')
   const raw     = document.getElementById('ci-value').value.trim()
-  const value   = raw === '' ? null : parseFloat(raw)
+  const value   = _glBoxValue(_glEl('ci-value'))      // a time goal's m:ss, in minutes
   const notes   = document.getElementById('ci-notes').value.trim() || null
   const date    = document.getElementById('ci-date')?.value || _ymdLocal(new Date())
-  if (raw !== '' && !Number.isFinite(value)) { errorEl.textContent = 'Enter a number.'; return }
+  if (raw !== '' && !Number.isFinite(value)) { errorEl.textContent = _glBoxError(_glEl('ci-value')); return }
   if (value == null && !notes) { errorEl.textContent = 'Enter a number or a note.'; return }
 
   if (!(await _verifyGoalAccess('saveCheckIn', goalId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
@@ -1685,8 +1732,8 @@ async function showEditGoalModal(goalId, clientId) {
         <input class="field-input" id="eg-title" value="${escapeHtml(g.title)}">
       </div>
       <div class="pw-grid2">
-        <div class="field"><label class="field-label" for="eg-start">From</label><input class="field-input" id="eg-start" type="number" inputmode="decimal" step="any" value="${escapeHtml(String(g.start_value ?? ''))}"></div>
-        <div class="field"><label class="field-label" for="eg-target">To</label><input class="field-input" id="eg-target" type="number" inputmode="decimal" step="any" value="${escapeHtml(String(g.target_value ?? ''))}"></div>
+        <div class="field"><label class="field-label" for="eg-start">From</label><input class="field-input" id="eg-start" ${_glBoxAttrs(g.metric_unit)} value="${escapeHtml(_glBoxShow(g.start_value, g.metric_unit))}"></div>
+        <div class="field"><label class="field-label" for="eg-target">To</label><input class="field-input" id="eg-target" ${_glBoxAttrs(g.metric_unit)} value="${escapeHtml(_glBoxShow(g.target_value, g.metric_unit))}"></div>
       </div>
       <div class="field">
         <label class="field-label" for="eg-date">Target date</label>
@@ -1717,7 +1764,7 @@ async function showEditGoalModal(goalId, clientId) {
           </div>
           ${g.linked_metric && !canTrack ? '' : `<div class="field" id="eg-current-wrap"${g.linked_metric ? ' hidden' : ''}>
             <label class="field-label" for="eg-current">Current value</label>
-            <input class="field-input" id="eg-current" type="number" inputmode="decimal" step="any" value="${escapeHtml(String(curShown ?? ''))}">
+            <input class="field-input" id="eg-current" ${_glBoxAttrs(g.metric_unit)} value="${escapeHtml(_glBoxShow(curShown, g.metric_unit))}">
           </div>`}
         </div>
       </details>
@@ -1752,8 +1799,11 @@ async function saveEditGoal(goalId, clientId) {
   if (!title) { errorEl.textContent = 'Title is required'; return }
   // From without To is a typo and so is the same number twice (as on the new-goal sheet). A To without a From is left alone: a goal from the old form can have only a target.
   const startEl = document.getElementById('eg-start')
+  // A time goal's boxes hold m:ss: each is read in the goal's stored unit (minutes), and one that is not a valid time or number says so.
+  const badBox = ['eg-start', 'eg-target', 'eg-current'].map(_glEl).find(el => el && Number.isNaN(_glBoxValue(el)))
+  if (badBox) { errorEl.textContent = _glBoxError(badBox); return }
   if (startEl) {
-    const s = _glNum(startEl.value), t = _glNum(document.getElementById('eg-target').value)
+    const s = _glBoxValue(startEl), t = _glBoxValue(_glEl('eg-target'))
     if (startEl.value.trim() && t == null) { errorEl.textContent = 'Enter To as well, or clear From.'; return }
     if (s != null && s === t) { errorEl.textContent = 'From and To are the same number.'; return }
   }
@@ -1784,10 +1834,10 @@ async function saveEditGoal(goalId, clientId) {
     description:   document.getElementById('eg-desc').value.trim()    || null,
     status:        document.getElementById('eg-status').value,
     target_date:   document.getElementById('eg-date').value            || null,
-    ...(!tracked && _glEl('eg-current') ? { current_value: _glEl('eg-current').value || null } : reached),
+    ...(!tracked && _glEl('eg-current') ? { current_value: _glBoxValue(_glEl('eg-current')) } : reached),
     ...link,
-    target_value:  document.getElementById('eg-target').value          || null,
-    ...(document.getElementById('eg-start') ? { start_value: document.getElementById('eg-start').value || null } : {}),
+    target_value:  _glBoxValue(_glEl('eg-target')),
+    ...(_glEl('eg-start') ? { start_value: _glBoxValue(_glEl('eg-start')) } : {}),
     updated_at:    new Date().toISOString()
   }).eq('id', goalId).eq('created_by', currentUser.id).select('id')
 

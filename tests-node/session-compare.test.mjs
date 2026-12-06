@@ -121,7 +121,7 @@ describe('_setChange: what moved in one set (the Change column)', () => {
     try { prefs.weight = 'lb'; assert.deepEqual(change(set(1, 102.5, 5), set(1, 100, 5)), [['+5.5 lb', 'up']]) } finally { prefs.weight = before }
   })
   test('a hold, a jump and a distance', () => {
-    assert.deepEqual(change(set(1, null, null, { duration_seconds: 60 }), set(1, null, null, { duration_seconds: 45 })), [['+15 s', 'up']])
+    assert.deepEqual(change(set(1, null, null, { duration_seconds: 60 }), set(1, null, null, { duration_seconds: 45 })), [['+0:15', 'up']])
     assert.deepEqual(change(set(1, null, null, { duration_seconds: 90 }), set(1, null, null, { duration_seconds: 180 })), [['−1:30', 'down']])
     assert.deepEqual(change(set(1, null, null, { height_cm: 52 }), set(1, null, null, { height_cm: 50 })), [['+2 cm', 'up']])
     assert.deepEqual(change(set(1, null, null, { distance_m: 1200, duration_seconds: 300 }), set(1, null, null, { distance_m: 1000, duration_seconds: 300 })), [['+200 m', 'up']])
@@ -130,7 +130,7 @@ describe('_setChange: what moved in one set (the Change column)', () => {
     assert.deepEqual(change(set(1, 20, 10, { side: 'left' }), set(1, 17.5, 10, { side: 'left' })), [['+2.5 kg', 'up']])
   })
   test('a loaded hold that got longer says so, never "same" (review, 2026-11-08)', () => {
-    assert.deepEqual(change(set(1, 20, null, { duration_seconds: 45 }), set(1, 20, null, { duration_seconds: 30 })), [['+15 s', 'up']])
+    assert.deepEqual(change(set(1, 20, null, { duration_seconds: 45 }), set(1, 20, null, { duration_seconds: 30 })), [['+0:15', 'up']])
   })
   test('the weight difference matches the weights as shown, both ways', () => {
     assert.deepEqual(change(set(1, 101.25, 5), set(1, 100, 5)), [['+1.25 kg', 'up']])

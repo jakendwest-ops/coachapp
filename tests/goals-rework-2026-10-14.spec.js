@@ -396,7 +396,7 @@ test.describe('A goal\'s page (2026-10-14)', () => {
     await page.locator('#add-milestone-modal').getByRole('button', { name: 'Add step' }).click()
     await expect(page.locator('#add-milestone-modal')).toHaveCount(0)
     const w = await writes(page)
-    expect(w.insert[0].rows[0]).toMatchObject({ goal_id: 'g-squat', title: 'Squat 155 kg', target_value: '155' })
+    expect(w.insert[0].rows[0]).toMatchObject({ goal_id: 'g-squat', title: 'Squat 155 kg', target_value: 155 })      // the box is read as a number since 2026-12-06 (a time goal's m:ss must be converted)
     await expect(page.locator('#milestone-list .gl-step', { hasText: 'Squat 155 kg' })).toBeVisible()
   })
 
@@ -583,7 +583,7 @@ test.describe('Add and edit a goal (2026-10-14)', () => {
     await expect(sheet.locator('#ag-kind button[aria-pressed="true"]')).toHaveText('Weight (lb)')
     await expect(sheet.locator('#ag-unit')).toHaveValue('lb')
     await expect(sheet.locator('#ag-unit')).toBeHidden()
-    await sheet.getByRole('button', { name: 'Time (min)' }).click()
+    await sheet.getByRole('button', { name: 'Time', exact: true }).click()      // 'Time (min)' until 2026-12-06: a time goal now takes m:ss
     await expect(sheet.locator('#ag-unit')).toHaveValue('min')
     await sheet.getByRole('button', { name: 'Other' }).click()
     await expect(sheet.locator('#ag-unit')).toBeVisible()
@@ -687,7 +687,7 @@ test.describe('Add and edit a goal (2026-10-14)', () => {
     const uid = await page.evaluate(() => window.__me)
     const w = await writes(page)
     expect(w.update).toHaveLength(1)
-    expect(w.update[0]).toMatchObject({ table: 'goals', filters: { id: 'g-squat', created_by: uid }, patch: { title: 'Squat 165 kg', start_value: '105', target_value: '165', status: 'active', description: 'Back squat, paused', current_value: '130' } })
+    expect(w.update[0]).toMatchObject({ table: 'goals', filters: { id: 'g-squat', created_by: uid }, patch: { title: 'Squat 165 kg', start_value: 105, target_value: 165, status: 'active', description: 'Back squat, paused', current_value: 130 } })
     await expect(tab(page).locator('.gl-title')).toHaveText('Squat 165 kg')
   })
 
@@ -849,7 +849,7 @@ test.describe('Review fixes (2026-10-14)', () => {
     await sheet.locator('#eg-title').fill('Old goal renamed')
     await save()
     await expect(sheet).toHaveCount(0)
-    expect((await writes(page)).update[0].patch).toMatchObject({ title: 'Old goal renamed', start_value: null, target_value: '100' })
+    expect((await writes(page)).update[0].patch).toMatchObject({ title: 'Old goal renamed', start_value: null, target_value: 100 })
   })
 
   test('an update OLDER than the newest in the history goes into the history and leaves the goal\'s number alone, with a message; a newer one moves it', async ({ page }) => {

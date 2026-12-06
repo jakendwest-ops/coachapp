@@ -464,34 +464,29 @@ const _PERF_TIME_UNITS = new Set(['min', 'sec'])
 // `min` rows hold minutes and `sec` rows hold seconds, as decimals, so every comparison and conversion above still works.
 // Functions, not consts: app-core's PB form calls them, and it loads first.
 function _perfIsTime(unit) { return _PERF_TIME_UNITS.has(unit) }
-// "22:50" or "1:02:30" (or a plain number, taken in the unit itself) to the stored number. NaN when it is not a time.
+// A time as "22:50" or "1:02:30" (parseClock, app-core.js), or a whole number in the unit itself (25 min); never a decimal, for any time (2026-12-06).
+// Any other unit takes a plain number. NaN when it is not valid.
 function _perfParseValue(raw, unit) {
   const s = String(raw ?? '').trim()
   if (!s) return NaN
-  if (!_perfIsTime(unit) || !s.includes(':')) return /^\d*\.?\d+$/.test(s) ? parseFloat(s) : NaN      // no minus: a time, a distance or a load is never negative
-  const parts = s.split(':')
-  if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN
-  const nums = parts.map(Number)
-  if (nums.slice(1).some(n => n >= 60)) return NaN                       // 22:75 is a typo, not 23:15
-  const secs = nums.reduce((t, n) => t * 60 + n, 0)
-  return unit === 'min' ? secs / 60 : secs
+  if (!_perfIsTime(unit)) return /^\d*\.?\d+$/.test(s) ? parseFloat(s) : NaN      // no minus: a distance or a load is never negative
+  if (!s.includes(':')) { const n = /^\d+$/.test(s) ? parseInt(s, 10) : NaN; return Number.isFinite(n) ? n : NaN }
+  const secs = parseClock(s)
+  return Number.isNaN(secs) ? NaN : unit === 'min' ? secs / 60 : secs
 }
-// The stored number as a person writes it: a time as 22:50 (1:02:30 past an hour; under a minute in seconds as "45.2 sec"), anything else as "value unit".
+// The stored number as a person writes it: a time as 22:50 (1:02:30 past an hour, 0:45 under a minute), anything else as "value unit".
 function _perfFmtValue(value, unit) {
   const v = Number(value)
   if (!_perfIsTime(unit) || !Number.isFinite(v)) return `${value ?? ''}${unit ? ' ' + unit : ''}`
   const total = unit === 'min' ? v * 60 : v
-  if (total < 60) return `${Math.round(total * 10) / 10} sec`
-  const secs = Math.round(total), h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), r = secs % 60
-  const pad = n => String(n).padStart(2, '0')
-  return h ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`
+  return fmtClock(total)      // 0:45 under a minute too: no decimals for any time (2026-12-06)
 }
 // The value box follows the unit: a time takes mm:ss (a keyboard with ':'), anything else a number pad.
 function _perfValueInputSync(input, unit) {
   if (!input) return
   const time = _perfIsTime(unit)
   input.setAttribute('inputmode', time ? 'text' : 'decimal')
-  input.placeholder = time ? (unit === 'min' ? 'e.g. 22:50' : 'e.g. 1:05 or 58.3') : 'e.g. 120'
+  input.placeholder = time ? (unit === 'min' ? 'e.g. 22:50' : 'e.g. 0:45') : 'e.g. 120'
 }
 
 // PERF_CATEGORIES (app-runner.js) lets the SAME exercise name be logged in either unit of a pair
@@ -1852,7 +1847,7 @@ function _setChange(now, then) {
   if (both('distance_m')) add(Math.round(n(now.distance_m) - n(then.distance_m)), v => fmtDistanceM(v))
   // A hold's time counts with or without a load (the runner saves a loaded hold as weight + duration, no reps); a strength set's rest-like duration does not.
   if (both('duration_seconds') && now.reps_achieved == null && then.reps_achieved == null) {
-    add((parseInt(now.duration_seconds) || 0) - (parseInt(then.duration_seconds) || 0), v => (v < 60 ? `${v} s` : fmtRestCountdown(v)))
+    add((parseInt(now.duration_seconds) || 0) - (parseInt(then.duration_seconds) || 0), v => fmtRestCountdown(v))      // +0:15, not +15 s (2026-12-06)
   }
   const a = _setEffort(now), b = _setEffort(then)
   if (!out.length && compared && (a && b ? a.type === b.type && a.v === b.v : !a && !b)) return [['same', 'even']]

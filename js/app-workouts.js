@@ -1,6 +1,7 @@
 ﻿function parseDuration(str) {
   if (!str) return null
-  const parts = str.split(':')
+  const parts = String(str).split(':')
+  if (parts.length === 3) return (parseInt(parts[0]) || 0) * 3600 + (parseInt(parts[1]) || 0) * 60 + (parseInt(parts[2]) || 0)     // h:mm:ss (2026-12-06)
   if (parts.length === 2) return parseInt(parts[0]) * 60 + parseInt(parts[1])
   return parseInt(str) * 60
 }
@@ -13,14 +14,17 @@ function normalizeDuration(v) {
 }
 function fmtDuration(secs) {
   if (!secs) return '—'
-  const m = Math.floor(secs / 60), s = secs % 60
-  return s ? `${m}:${String(s).padStart(2,'0')}` : `${m}:00`
+  return fmtClock(secs)      // h:mm:ss from an hour up, whole seconds (app-core.js)
 }
-function fmtRestInput(raw) {
-  const digits = String(raw || '').replace(/\D/g, '').slice(-4)
+// Digits typed into a time box, written as a time: 45 -> 0:45, 130 -> 1:30, 10230 -> 1:02:30 (hours since 2026-12-06; it stopped at 99:59).
+// `maxDigits` 4 for a box where hours make no sense (a pace /500m or /km): it rolls over at 99:59 as it always did.
+function fmtRestInput(raw, maxDigits = 6) {
+  const digits = String(raw || '').replace(/\D/g, '').slice(-maxDigits)
   if (!digits) return ''
   if (digits.length <= 2) return '0:' + digits.padStart(2, '0')
-  return (digits.slice(0, -2).replace(/^0+/, '') || '0') + ':' + digits.slice(-2)
+  if (digits.length <= 4) return (digits.slice(0, -2).replace(/^0+/, '') || '0') + ':' + digits.slice(-2)
+  const h = digits.slice(0, -4).replace(/^0+/, '')
+  return h ? `${h}:${digits.slice(-4, -2)}:${digits.slice(-2)}` : (digits.slice(-4, -2).replace(/^0+/, '') || '0') + ':' + digits.slice(-2)
 }
 // Cardio distance for a set — PRESCRIBED (sets_json) or ACHIEVED (loggedSets) — always in METRES.
 //
@@ -330,7 +334,7 @@ function _fmtSetDetail(s, { isCardio = false, isInterval = false, includeRest = 
   // an older sets_json shape the other copy had already dropped. Merged in rather than lost.
   // Rest can be stored as mm:ss OR as a bare seconds NUMBER (the old openTemplate had a typeof-number
   // branch; app-runner.js defends the same shape). Normalise before comparing/printing.
-  const restVal = v => (typeof v === 'number' ? fmtDuration(v) : v)
+  const restVal = v => (v == null || v === '' ? v : fmtRestValue(v))
   const rMin = restVal(s.restMin), rMax = restVal(s.restMax)
   const restStr = _hasTimeTarget(rMin)
     ? (_hasTimeTarget(rMax) && rMax !== rMin ? `${rMin}–${rMax}` : rMin) + ' rest'
@@ -603,7 +607,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
           // Rest renders in its own right-aligned span here, so it is excluded from the detail string.
           const detail = _fmtSetDetail(s, { isCardio, isInterval, includeRest: false, markAmrap: false, isUnilateral: _mt === 'unilateral' })
           const rest = _hasTimeTarget(s.restMin)
-            ? (_hasTimeTarget(s.restMax) && s.restMax !== s.restMin ? `${s.restMin}–${s.restMax}` : s.restMin) + ' rest'
+            ? (_hasTimeTarget(s.restMax) && s.restMax !== s.restMin ? `${fmtRestValue(s.restMin)}–${fmtRestValue(s.restMax)}` : fmtRestValue(s.restMin)) + ' rest'
             : null
 
           return `<div style="display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)">
@@ -2083,7 +2087,7 @@ function _stageReorderExercise(draftKey, dir) {
 // ─── TEMPLATE SET HELPERS ─────────────────────────────────────────────────────
 function calcPace1000(min500, max500) {
   const toSecs = s => { if (!s) return 0; const p = s.split(':'); return (parseInt(p[0])||0)*60+(parseInt(p[1])||0) }
-  const fmt = s => { if (!s) return '—'; const m = Math.floor(s/60), sec = String(s%60).padStart(2,'0'); return `${m}:${sec}` }
+  const fmt = s => (s ? fmtClock(s) : '—')
   const minS = toSecs(min500) * 2, maxS = toSecs(max500) * 2
   if (!minS && !maxS) return '—'
   if (minS === maxS || !maxS) return fmt(minS)
@@ -2093,16 +2097,23 @@ function calcPace1000(min500, max500) {
 function tsPace500Input(i, containerId) {
   const minEl = document.getElementById(`ts-p500min-${i}`)
   const maxEl = document.getElementById(`ts-p500max-${i}`)
-  if (minEl) minEl.value = fmtRestInput(minEl.value)
-  if (maxEl) maxEl.value = fmtRestInput(maxEl.value)
+  if (minEl) minEl.value = fmtRestInput(minEl.value, 4)
+  if (maxEl) maxEl.value = fmtRestInput(maxEl.value, 4)
   const el1000 = document.getElementById(`ts-p1000-${i}`)
   if (el1000) el1000.textContent = calcPace1000(minEl?.value, maxEl?.value)
 }
 
+// A stored rest as a time: '2:00' stays, a bare '90' (old rows; the starter workout until 2026-12-06) shows 1:30, a number of seconds likewise. No unit, no decimal.
+function fmtRestValue(v) { return v == null || v === '' ? '' : fmtClock(typeof v === 'number' ? v : parseRest(v)) }
+// A set's countdown is stored as whole seconds ('10', '120'); its box shows and takes m:ss (0:10, 2:00) like every other time (2026-12-06). Bare digits are
+// SECONDS here: parseRest reads three of them as m:ss ('120' -> 1:20), which would shrink a 2:00 countdown on every save (review, 2026-12-06).
+function _cdSecs(x) { const s = String(x ?? '').trim(); if (!s) return null; if (/^\d+$/.test(s)) return +s; const c = parseClock(s); return Number.isNaN(c) ? null : c }
+const _cdShow = x => { const v = _cdSecs(x); return v == null ? '' : ` value="${escapeHtml(fmtClock(v))}"` }
 function parseRest(str) {
   if (!str) return 0
   str = String(str)
   const parts = str.split(':')
+  if (parts.length === 3) return (parseInt(parts[0])||0)*3600 + (parseInt(parts[1])||0)*60 + (parseInt(parts[2])||0)     // h:mm:ss (2026-12-06)
   if (parts.length === 2) return (parseInt(parts[0])||0)*60 + (parseInt(parts[1])||0)
   const n = str.replace(/\D/g,'')
   if (n.length >= 3) return (parseInt(n.slice(0,-2))||0)*60 + (parseInt(n.slice(-2))||0)
@@ -2151,7 +2162,7 @@ function flushTemplateSets(containerId) {
     s.effortMin    = document.getElementById(`ts-emin-${i}`)?.value     ?? s.effortMin
     s.effortMax    = document.getElementById(`ts-emax-${i}`)?.value     ?? s.effortMax
     s.tempo        = document.getElementById(`ts-tempo-${i}`)?.value    ?? s.tempo
-    s.countdown    = document.getElementById(`ts-cd-${i}`)?.value       ?? s.countdown
+    s.countdown    = (el => (el ? String(_cdSecs(el.value) ?? '') : s.countdown))(document.getElementById(`ts-cd-${i}`))      // 0:10 typed, '10' stored
     s.duration     = document.getElementById(`ts-duration-${i}`)?.value ?? s.duration
     // METRES (2026-07-22). `s.distance` (km) is legacy-read-only and deliberately never written here —
     // see _cardioDistanceM. A missing input leaves the existing value alone, per the ?? pattern above.
@@ -2505,7 +2516,7 @@ function _tsGroupedHtml({ containerId, topMode, sets, ui }) {
       gmini(`ts-emin-${i}`, 'type="number" step="0.5" min="0" max="10" placeholder="Min"' + sync + (_hasNumVal(sets[i].effortMin) ? ` value="${esc(String(sets[i].effortMin))}"` : '')) + dash +
       gmini(`ts-emax-${i}`, 'type="number" step="0.5" min="0" max="10" placeholder="Max"' + sync + (_hasNumVal(sets[i].effortMax) ? ` value="${esc(String(sets[i].effortMax))}"` : '')) + `</div></div>`
   }
-  const tempoCd = i => `<div class="ts-grid">${cell('Tempo', gmini(`ts-tempo-${i}`, 'type="text" maxlength="4" placeholder="e.g. 3011"' + val(sets[i].tempo)))}${cell('Countdown (s)', gmini(`ts-cd-${i}`, 'type="number" placeholder="—"' + val(sets[i].countdown)))}</div>`
+  const tempoCd = i => `<div class="ts-grid">${cell('Tempo', gmini(`ts-tempo-${i}`, 'type="text" maxlength="4" placeholder="e.g. 3011"' + val(sets[i].tempo)))}${cell('Countdown', gmini(`ts-cd-${i}`, 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"' + _cdShow(sets[i].countdown)))}</div>`
   const stepper = (label) => {
     const n = sets.length - _tsGroupStart(topMode)
     return `<div class="ts-cell"><label>${label}</label><div class="wb-step"><button type="button" id="ts-step-dec" aria-label="One fewer set" onclick="tsStep(-1,'${containerId}')">−</button><output id="ts-step-n" aria-live="polite">${n}</output><button type="button" id="ts-step-inc" aria-label="One more set" onclick="tsStep(1,'${containerId}')">+</button></div></div>`
@@ -2868,7 +2879,7 @@ function _sfRender(container, containerId, type) {
     // A per-set flag the tiles cannot edit (AMRAP / bodyweight on one set, a different base) is still SHOWN, never invisible (review C).
     const tileTags = (s, i) => [s.amrap && i !== sets.length - 1 ? 'AMRAP' : '', s.bodyweight && !sets[_tsGroupStart(top)]?.bodyweight ? 'BW' : '', type === 'weight_reps' && (_hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)) ? esc(_intensityBasisShort(s.intensityBasis)) : ''].filter(Boolean).map(t => `<em class="sf-tag">${t}</em>`).join('')
     const line = (lo, hi) => (_hasNumVal(lo) && _hasNumVal(hi) && String(lo) !== String(hi) ? `${lo}–${hi}` : (_hasNumVal(lo) ? String(lo) : (_hasNumVal(hi) ? String(hi) : '—')))
-    html += `<p class="sf-lab">Each set different: tap a set to change it</p><div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${cid}')"><b>${name(i)}</b><span>${esc(line(s.repsMin, s.repsMax))} reps</span><span>${(s.effortType === 'rir' ? 'RIR ' : 'RPE ') + esc(line(s.effortMin, s.effortMax))}</span>${tileTags(s, i)}<span>${esc(line(s.restMin, s.restMax))}</span></button>`).join('')}</div>`
+    html += `<p class="sf-lab">Each set different: tap a set to change it</p><div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${cid}')"><b>${name(i)}</b><span>${esc(line(s.repsMin, s.repsMax))} reps</span><span>${(s.effortType === 'rir' ? 'RIR ' : 'RPE ') + esc(line(s.effortMin, s.effortMax))}</span>${tileTags(s, i)}<span>${esc(line(_hasNumVal(s.restMin) ? fmtRestValue(s.restMin) : s.restMin, _hasNumVal(s.restMax) ? fmtRestValue(s.restMax) : s.restMax))}</span></button>`).join('')}</div>`
     const canDel = sets.length > 1 && !(top && sel === 0)
     const nameCell = `<div class="sf-fld"><p class="sf-lab">Set</p><div class="sf-pills"></div><div class="sf-setname"><span>${name(sel)}</span>${canDel ? `<button type="button" class="sf-x" id="sf-del-${sel}" aria-label="Delete ${name(sel)}" onclick="sfDeleteSet(${sel},'${cid}')">&times;</button>` : ''}</div></div>`
     html += `<div class="sf-sec">${fourFields(sel, nameCell)}`
@@ -2921,8 +2932,8 @@ function _sfRender(container, containerId, type) {
     boxes += `<div class="sf-opt" id="sf-opt-tempo"><div class="sf-opt-head"><b>Tempo</b>${xBtn('tempo', 'tempo')}</div><div class="sf-grid">${custom ? tIn(ui.sel, 'Tempo') : top ? tIn(0, 'Top set') + (sets[1] ? tIn(1, 'Back-offs') : '') : tIn(0, 'Tempo')}</div></div>`
   }
   if (cdOn) {
-    const cIn = (i, lab) => fld(lab, '', `<input id="ts-cd-${i}" class="field-input sf-box" type="number" inputmode="numeric" min="0" aria-label="Countdown in seconds${top ? ` (${lab})` : ''}" placeholder="—"${v(sets[i]?.countdown)}>`)
-    boxes += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown (s)</b>${xBtn('countdown', 'countdown')}</div><div class="sf-grid">${custom ? cIn(ui.sel, 'Seconds') : top ? cIn(0, 'Top set') + (sets[1] ? cIn(1, 'Back-offs') : '') : cIn(0, 'Seconds')}</div></div>`
+    const cIn = (i, lab) => fld(lab, '', `<input id="ts-cd-${i}" class="field-input sf-box" type="text" inputmode="numeric" aria-label="Countdown${top ? ` (${lab})` : ''}" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"${_cdShow(sets[i]?.countdown)}>`)
+    boxes += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown</b>${xBtn('countdown', 'countdown')}</div><div class="sf-grid">${custom ? cIn(ui.sel, 'Time') : top ? cIn(0, 'Top set') + (sets[1] ? cIn(1, 'Back-offs') : '') : cIn(0, 'Time')}</div></div>`
   }
   html += `<div class="sf-sec"><p class="sf-lab">More options</p><div class="sf-chips">${chips}</div>${boxes}</div>`
   if (_sfWin._sfCopiedFrom) html = `<p class="wb-hint sf-copied" id="sf-copied">Sets, reps, effort and rest copied from ${esc(_sfWin._sfCopiedFrom)}.</p>` + html
@@ -3082,7 +3093,7 @@ function renderTemplateSets(containerId, type) {
         ${row('Watts', mini(`ts-wattsmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMin?` value="${escapeHtml(String(s.wattsMin))}"`:'')) + dash + mini(`ts-wattsmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMax?` value="${escapeHtml(String(s.wattsMax))}"`:'')))}
         ${row('HR Zone (BPM)', mini(`ts-hrzmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMin?` value="${escapeHtml(String(s.hrZoneMin))}"`:'')) + dash + mini(`ts-hrzmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMax?` value="${escapeHtml(String(s.hrZoneMax))}"`:'')))}
         ${row('Rest HR max (BPM)', mini(`ts-resthr-${i}`, 'type="number" inputmode="numeric" placeholder="—"'+(s.restHrMax ? ` value="${escapeHtml(String(s.restHrMax))}"` : '')))}
-        ${(_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) ? row('Pace / km <span style="font-weight:500;color:var(--text-muted)">(legacy)</span>', mini(`ts-pkmmin-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${escapeHtml(s.paceKmMin||'')}"`) + dash + mini(`ts-pkmmax-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${escapeHtml(s.paceKmMax||'')}"`)) : ''}
+        ${(_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) ? row('Pace / km <span style="font-weight:500;color:var(--text-muted)">(legacy)</span>', mini(`ts-pkmmin-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${escapeHtml(s.paceKmMin||'')}"`) + dash + mini(`ts-pkmmax-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${escapeHtml(s.paceKmMax||'')}"`)) : ''}
         ${row('Stroke rate (spm)', mini(`ts-srmin-${i}`, 'type="number" inputmode="numeric" placeholder="—"'+(s.strokeRateMin?` value="${escapeHtml(String(s.strokeRateMin))}"`:'')) + dash + mini(`ts-srmax-${i}`, 'type="number" inputmode="numeric" placeholder="—"'+(s.strokeRateMax?` value="${escapeHtml(String(s.strokeRateMax))}"`:'')))}
       `)}
     </div>`
@@ -3216,7 +3227,7 @@ function renderTemplateSets(containerId, type) {
                 template that already has a value: the runner would keep showing its "x /km" chip with
                 no way left to edit or clear it (les-043 — removing a control removes the ability to
                 undo what it set). So it renders for legacy sets ONLY, purely as an escape hatch. */''}
-          ${(_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) ? row('Pace / km <span style="font-weight:500;color:var(--text-muted)">(legacy)</span>', mini(`ts-pkmmin-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${escapeHtml(s.paceKmMin||'')}"`) + dash + mini(`ts-pkmmax-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${escapeHtml(s.paceKmMax||'')}"`)) : ''}
+          ${(_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) ? row('Pace / km <span style="font-weight:500;color:var(--text-muted)">(legacy)</span>', mini(`ts-pkmmin-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${escapeHtml(s.paceKmMin||'')}"`) + dash + mini(`ts-pkmmax-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${escapeHtml(s.paceKmMax||'')}"`)) : ''}
           ${row('Stroke rate (spm)', mini(`ts-srmin-${i}`, 'type="number" inputmode="numeric" placeholder="—"'+(s.strokeRateMin?` value="${escapeHtml(String(s.strokeRateMin))}"`:'')) + dash + mini(`ts-srmax-${i}`, 'type="number" inputmode="numeric" placeholder="—"'+(s.strokeRateMax?` value="${escapeHtml(String(s.strokeRateMax))}"`:'')))}
         `)}
       ` : isTimedHold ? `
@@ -3260,7 +3271,7 @@ function renderTemplateSets(containerId, type) {
           <div class="ts-grid">
             ${showBasis ? `<div class="wb-load" style="grid-column:1/-1">${pctCell}${basisCell}</div>` : pctCell}
             ${cell('Tempo', gmini(`ts-tempo-${i}`,'type="text" maxlength="4" placeholder="e.g. 3011"'+(s.tempo?` value="${escapeHtml(String(s.tempo))}"`:'')))}
-            ${cell('Countdown (s)', gmini(`ts-cd-${i}`,'type="number" placeholder="—"'+(s.countdown?` value="${escapeHtml(String(s.countdown))}"`:'')))}
+            ${cell('Countdown', gmini(`ts-cd-${i}`, 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"' + _cdShow(s.countdown)))}
           </div>
         `)}
       `}

@@ -1012,6 +1012,26 @@ async function _saveQuickPrefs() {
 const NO_SESSIONS_EMPTY_STATE =
   '<div style="padding:10px 14px;font-size:12px;color:var(--text-muted)">No sessions added to this block yet</div>'
 
+// ─── Every time in the app reads one way (Jake, 2026-12-06: "There is no decimal place in the cardio times, or for ANY timed exercise on the app") ───
+// Whole seconds, h:mm:ss from an hour up and m:ss below it: 22:50, 0:45, 1:02:30. Every time formatter in the app calls this one.
+/** @param {unknown} secs @returns {string} */
+function fmtClock(secs) {
+  const n = Number(secs)
+  if (secs == null || secs === '' || !Number.isFinite(n)) return '—'
+  const t = Math.round(Math.abs(n)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
+  const p = x => String(x).padStart(2, '0')
+  return (n < 0 && t ? '−' : '') + (h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`)
+}
+// A typed time: m:ss or h:mm:ss to seconds; NaN for anything else (a decimal, letters, a part of 60 or more).
+/** @param {unknown} str @returns {number} */
+function parseClock(str) {
+  const s = String(str ?? '').trim()
+  if (!/^\d+(:\d{1,2}){1,2}$/.test(s)) return NaN
+  const parts = s.split(':').map(Number)
+  if (parts.slice(1).some(n => n >= 60)) return NaN
+  return parts.reduce((t, n) => t * 60 + n, 0)
+}
+
 /** Anything in, safe HTML text out; falsy (null/undefined/''/0) gives ''.  @param {unknown} str  @returns {string} */
 function escapeHtml(str) {
   if (!str) return ''
@@ -2172,7 +2192,8 @@ document.addEventListener('wheel', (e) => {
 document.addEventListener('focusin', (e) => {
   const t = e.target
   if (!t || t.tagName !== 'INPUT' || !t.value) return
-  const numeric = t.type === 'number' || /^(numeric|decimal)$/.test(t.getAttribute('inputmode') || '')
+  // A time box (fmtRestInput) too, with or without an inputmode: typing over a filled 2:00 must replace it, not run on into 20:01:30 now that a time can take hours (review, 2026-12-06).
+  const numeric = t.type === 'number' || /^(numeric|decimal)$/.test(t.getAttribute('inputmode') || '') || /fmtRestInput/.test(t.getAttribute('oninput') || '')
   if (!numeric) return
   // select() rather than setSelectionRange(): a type="number" input throws on the latter in Chrome.
   // Wrapped because an element being torn down mid-focus can throw, and losing focus over a

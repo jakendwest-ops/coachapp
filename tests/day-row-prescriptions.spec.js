@@ -94,7 +94,7 @@ test.describe('Set prescription formatting', () => {
     expect(r.jump).toContain('3 jumps')
     expect(r.legacyKeys).toContain('12 reps')
     expect(r.legacyKeys).toContain('RPE 7')
-    expect(r.legacyKeys).toContain('90s rest')
+    expect(r.legacyKeys).toContain('1:30 rest')      // a time reads m:ss since 2026-12-06, not '90s'
     expect(r.halfRangeStroke).toContain('24 spm')
     expect(r.halfRangeStroke).not.toContain('?')
     expect(r.halfRangeHr).toContain('HR 150')

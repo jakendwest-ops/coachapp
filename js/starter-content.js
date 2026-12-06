@@ -51,10 +51,10 @@ const STARTER_TEMPLATE = {
   exercises: [
     { exercise_name: 'Back Squat', exercise_type: 'strength', order_index: 0, sets: 3, set: { repsMin: '8', repsMax: '10', restMin: '2:00', effortType: 'rpe', effortMin: '7' } },
     { exercise_name: 'Barbell Bench Press', exercise_type: 'strength', order_index: 1, sets: 3, set: { repsMin: '8', repsMax: '10', restMin: '2:00', effortType: 'rpe', effortMin: '7' } },
-    { exercise_name: 'Bent-Over Barbell Row', exercise_type: 'strength', order_index: 2, sets: 3, set: { repsMin: '8', repsMax: '10', restMin: '90' } },
-    { exercise_name: 'Overhead Press', exercise_type: 'strength', order_index: 3, sets: 3, set: { repsMin: '8', repsMax: '12', restMin: '90' } },
-    { exercise_name: 'Romanian Deadlift', exercise_type: 'strength', order_index: 4, sets: 3, set: { repsMin: '10', repsMax: '12', restMin: '90' } },
-    { exercise_name: 'Plank', exercise_type: 'strength', order_index: 5, sets: 3, set: { timed: true, duration: '0:40', restMin: '60' } },
+    { exercise_name: 'Bent-Over Barbell Row', exercise_type: 'strength', order_index: 2, sets: 3, set: { repsMin: '8', repsMax: '10', restMin: '1:30' } },
+    { exercise_name: 'Overhead Press', exercise_type: 'strength', order_index: 3, sets: 3, set: { repsMin: '8', repsMax: '12', restMin: '1:30' } },
+    { exercise_name: 'Romanian Deadlift', exercise_type: 'strength', order_index: 4, sets: 3, set: { repsMin: '10', repsMax: '12', restMin: '1:30' } },
+    { exercise_name: 'Plank', exercise_type: 'strength', order_index: 5, sets: 3, set: { timed: true, duration: '0:40', restMin: '1:00' } },
   ],
 }
 

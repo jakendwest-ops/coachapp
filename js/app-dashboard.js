@@ -762,7 +762,7 @@ function _dashGoalsHtml(goals, todayStr, isClient) {
   const sorted = [...list].sort((a, b) => (a.target_date || '9999').localeCompare(b.target_date || '9999'))
   return `<section class="dash-card dash-tap" id="dash-goals" onclick="_dashOpenGoals(${isClient})">${head}` +
     sorted.slice(0, 2).map(g => { const pct = _goalPct(g), n = pct == null ? _goalNums(g) : null
-      const toGo = n ? `${_glFmt(_goalToGo(n))}${g.metric_unit ? ' ' + escapeHtml(_glUnit(g.metric_unit)) : ''} to go` : ''
+      const toGo = n ? `${_glFmt(_goalToGo(n), g.metric_unit)}${_glUnitSp(g.metric_unit)} to go` : ''
       return `<div class="dash-goal"><div class="dash-goal-head"><b>${escapeHtml(g.title)}</b><span>${g._liveFailed ? 'Not updated' : g.target_date ? _dashDaysUntil(g.target_date, todayStr) : pct == null ? toGo : pct + '%'}</span></div>` +
         (pct == null ? (g.target_date && toGo ? `<div class="dash-sub" data-goal-togo>${toGo}</div>` : '') : `<div class="dash-meter"><i style="width:${pct}%"></i></div>`) + '</div>' }).join('') +
     (list.length > 2 ? `<p class="dash-sub">+${list.length - 2} more</p>` : '') +

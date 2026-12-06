@@ -167,8 +167,7 @@ function _startRunnerTimerTick() {
 }
 
 function fmtRunnerTime(startTime) {
-  const s = Math.floor((Date.now() - startTime) / 1000)
-  return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`
+  return fmtClock(Math.floor((Date.now() - startTime) / 1000))      // 1:05:12 past an hour (2026-12-06), not 65:12
 }
 
 // ─── Session-state persistence (localStorage draft) ──────────────────────
@@ -1346,7 +1345,7 @@ function _buildTargetCols(tgt, ex) {
   const cols = []
   if (tgt.timed) {
     const secs = _hasTimeTarget(tgt.duration) ? (parseRest(tgt.duration)||0) : (tgt.repsMin ? parseInt(tgt.repsMin) : null)
-    const durDisplay = secs != null ? (Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0')) : null
+    const durDisplay = secs != null ? fmtClock(secs) : null
     if (durDisplay) cols.push({ val: durDisplay, label: 'DURATION', accent: true })
   }
   // Jump targets (2026-07-22). Until now there was no jump branch at all, so jump_height/jump_distance
@@ -1420,7 +1419,7 @@ function _buildTargetCols(tgt, ex) {
   const effortTxt = _effortRange(tgt.effortMin, tgt.effortMax)
   if (effortTxt !== null) cols.push({ val: escapeHtml(effortTxt), label: tgt.effortType==='rir'?'RIR':'RPE' })
   // _hasTimeTarget for the maximum too: the builder stores an unfilled box as '0:00', which is truthy and read "3:00–0:00" here.
-  if (tgt.restMin && tgt.restMin !== '0:00') cols.push({ val: escapeHtml(tgt.restMin+(_hasTimeTarget(tgt.restMax)&&tgt.restMax!==tgt.restMin?'–'+tgt.restMax:'')), label: 'REST' })
+  if (tgt.restMin && tgt.restMin !== '0:00') cols.push({ val: escapeHtml(fmtRestValue(tgt.restMin)+(_hasTimeTarget(tgt.restMax)&&tgt.restMax!==tgt.restMin?'–'+fmtRestValue(tgt.restMax):'')), label: 'REST' })
   if (tgt.tempo && takesLoad) cols.push({ val: escapeHtml(tgt.tempo), label: 'TEMPO' })
   return { cols, needsOneRM }
 }
@@ -2015,7 +2014,7 @@ function renderRunner() {
             ${_hasTimeTarget(tgt.paceKmMin) ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--accent);color:var(--on-accent);font-weight:600">${escapeHtml(String(tgt.paceKmMin))}${tgt.paceKmMax && tgt.paceKmMax!==tgt.paceKmMin?'–'+escapeHtml(String(tgt.paceKmMax)):''} /km</span>` : ''}
             ${tgt.wattsMin ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--accent);color:var(--on-accent);font-weight:600">${escapeHtml(String(tgt.wattsMin))}${tgt.wattsMax && tgt.wattsMax!==tgt.wattsMin?'–'+escapeHtml(String(tgt.wattsMax)):''} W</span>` : ''}
             ${tgt.hrZoneMin ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">HR: ${escapeHtml(String(tgt.hrZoneMin))}${tgt.hrZoneMax?'–'+escapeHtml(String(tgt.hrZoneMax)):''} bpm</span>` : ''}
-            ${effRestMin && effRestMin !== '0:00' ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Rest: ${typeof effRestMin === 'number' ? fmtDuration(effRestMin) : escapeHtml(effRestMin)}</span>` : ''}
+            ${effRestMin && effRestMin !== '0:00' ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Rest: ${escapeHtml(fmtRestValue(effRestMin))}</span>` : ''}
             ${tgt.strokeRateMin ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">${escapeHtml(String(tgt.strokeRateMin))}${tgt.strokeRateMax?'–'+escapeHtml(String(tgt.strokeRateMax)):''} spm</span>` : ''}
             ${tgt.restHrMax ? `<span style="font-size:var(--text-md, 12px);padding:3px 8px;border-radius:var(--radius-xl, 20px);background:var(--surface-2);color:var(--text-muted);font-weight:600">Rest HR &lt;${escapeHtml(String(tgt.restHrMax))}</span>` : ''}
           </div>
@@ -3077,7 +3076,7 @@ function _restTick() {
     if (el) {
       const r = _runner.restRemaining
       const inTableMode = _isPlainStrengthExercise(_runner.exercises[_runner.exIdx])
-      el.textContent = inTableMode ? fmtRestCountdown(r) : (r < 60 ? r+'s' : fmtRestCountdown(r))
+      el.textContent = fmtRestCountdown(r)      // 0:45, not 45s (2026-12-06)
       el.style.color = r <= 3 ? '#ef4444' : 'var(--accent)'
     }
     const ring = onScreen ? document.getElementById('rt-ring') : null
@@ -3091,8 +3090,9 @@ function _restTick() {
   }
 }
 
+// Every rest, pace, hold and duration display: whole seconds, hours past an hour (fmtClock, app-core.js). It printed 4:19.615384615384613/km for a mean pace.
 function fmtRestCountdown(secs) {
-  return `${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}`
+  return fmtClock(secs)
 }
 
 function skipRestTimer() {
@@ -3145,7 +3145,7 @@ function renderRestTimer() {
           stroke-linecap="round" transform="rotate(-90 22 22)"
           style="transition:stroke-dashoffset .9s linear"/>
       </svg>
-      <div id="rt-countdown" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--text-lg, 14px);font-weight:800;color:var(--accent)">${secs < 60 ? secs+'s' : fmtRestCountdown(secs)}</div>
+      <div id="rt-countdown" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--text-lg, 14px);font-weight:800;color:var(--accent)">${fmtRestCountdown(secs)}</div>
     </div>
     <div style="flex:1;min-width:0">
       <div style="font-size:var(--text-xs, 10px);font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)">Rest</div>
@@ -3297,7 +3297,7 @@ function renderCardioCaptureCard(ex, onContinue, prefill = {}) {
           </div>`).join('')}</div>` : ''}
         ${t.hr ? `<div style="display:flex;gap:8px;margin-bottom:10px">${field('Avg HR (bpm)', 'wr-capture-avg-hr', prefill.avgHr, `type="number" inputmode="numeric" step="1" min="20" max="250" placeholder="${escapeHtml(String(tgt.hrZoneMin||''))}"`, 'flex:1')}${field('Max HR (bpm)', 'wr-capture-max-hr', prefill.maxHr, `type="number" inputmode="numeric" step="1" min="20" max="250" placeholder="${escapeHtml(String(tgt.hrZoneMax||''))}"`, 'flex:1')}</div>` : ''}
         ${t.watts ? field('Avg watts', 'wr-capture-watts', prefill.watts, `type="number" inputmode="numeric" step="1" min="0" max="2000" placeholder="${escapeHtml(String(tgt.wattsMin||''))}"`) : ''}
-        ${t.pace ? field('Pace /500m', 'wr-capture-pace', prefill.pace, 'type="text" inputmode="numeric" placeholder="e.g. 2:07" oninput="this.value=fmtRestInput(this.value)"') : ''}
+        ${t.pace ? field('Pace /500m', 'wr-capture-pace', prefill.pace, 'type="text" inputmode="numeric" placeholder="e.g. 2:07" oninput="this.value=fmtRestInput(this.value, 4)"') : ''}
         ${t.strokeRate ? field('Stroke rate (spm)', 'wr-capture-stroke-rate', prefill.strokeRate, 'type="number" inputmode="numeric" step="1" min="0" max="100"') : ''}
         ${!t.hr && !t.watts && !t.pace && !t.strokeRate && !rounds.length ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px);text-align:center;padding:24px 0">Nothing toggled on — tap a chip above, or just continue.</p>` : ''}
       </div>
@@ -3399,7 +3399,7 @@ function editRunnerSet(exIdx, setIdx) {
         ${_isCardioSetShape(s) ? `
         <div style="flex:1">
           <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">Time</label>
-          <input id="wr-edit-duration" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${escapeHtml(s.duration || '')}" placeholder="0:00" inputmode="numeric">
+          <input id="wr-edit-duration" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${escapeHtml(s.duration || '')}" placeholder="0:00" inputmode="numeric" oninput="this.value=fmtRestInput(this.value)">
         </div>
         <div style="flex:1">
           <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">Distance (m)</label>

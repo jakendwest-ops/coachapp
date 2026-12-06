@@ -14,7 +14,7 @@ with coach/client/solo roles. See [vision.md](vision.md).
 ## Current Release Cycle
 
 Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes.
-Jake's 2026-12-06 rows (`docs/bugs/2026-12-06-*`): six built (mm:ss times, the chart look), three in a prototype. See [current-sprint.md](current-sprint.md).
+Jake's 2026-12-06 rows (`docs/bugs/2026-12-06-*`): seven built (times, charts), three in a prototype.
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 

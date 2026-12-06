@@ -165,7 +165,7 @@ test.describe('Personal Bests consolidation', () => {
       document.getElementById('pl-category').value = 'cardio'
       updatePerfUnits()
       document.getElementById('pl-name').value = name
-      document.getElementById('pl-value').value = '24.5'
+      document.getElementById('pl-value').value = '24:30'      // a time is m:ss, never a decimal (2026-12-06)
       document.getElementById('pl-unit').value = 'min'
       document.getElementById('pl-date').value = '2026-08-17'
       document.getElementById('pl-notes').value = 'felt strong'
@@ -207,7 +207,7 @@ test.describe('Personal Bests consolidation', () => {
       document.getElementById('pl-category').value = 'cardio'
       updatePerfUnits()
       document.getElementById('pl-name').value = name
-      document.getElementById('pl-value').value = '24.5'
+      document.getElementById('pl-value').value = '24:30'      // a time is m:ss, never a decimal (2026-12-06)
       document.getElementById('pl-unit').value = 'min'
       document.getElementById('pl-date').value = '2026-08-17'
 
@@ -319,7 +319,7 @@ test.describe('Personal Bests consolidation', () => {
         document.getElementById('pl-category').value = 'cardio'
         updatePerfUnits()
         document.getElementById('pl-name').value = n
-        document.getElementById('pl-value').value = '24.5'
+        document.getElementById('pl-value').value = '24:30'      // a time is m:ss, never a decimal (2026-12-06)
         document.getElementById('pl-unit').value = 'min'
         document.getElementById('pl-date').value = new Date().toLocaleDateString('en-CA')
         await savePerformanceLog(clientId)

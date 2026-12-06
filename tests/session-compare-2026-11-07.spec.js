@@ -177,7 +177,7 @@ test.describe('Sessions: vs last time', () => {
     await show(page, [log('a', '2026-11-05', 'Core', 'F', [plank(60)]), log('b', '2026-10-29', 'Core', 'F', [plank(45)])])
     await open(page, 0)
     await expect(exRow(page, 'Plank').locator('[data-sc-verdict]')).toHaveText('Changed')
-    await expect(exRow(page, 'Plank').locator('[data-sc-mark]')).toHaveText('+15 s')
+    await expect(exRow(page, 'Plank').locator('[data-sc-mark]')).toHaveText('+0:15')      // m:ss since 2026-12-06
     await expect(exRow(page, 'Plank').locator('[data-sc-total]'), 'nothing to weigh: never "Total 0 kg → 0 kg"').toHaveCount(0)
     await expect(vsLines(page).first()).toHaveText('vs last time')
   })
