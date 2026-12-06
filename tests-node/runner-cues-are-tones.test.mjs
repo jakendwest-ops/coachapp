@@ -522,3 +522,318 @@ describe('coming back to the page settles the sound engine without a tap', () =>
     }
   })
 })
+
+// 2026-12-06 (Jake approved options 1-3 of the investigation in docs/bugs/2026-10-28-runner-beeps-...): an interruption while the app
+// stays on screen is treated like a return; a finish beep asked for while the sound is unproven is held, then played or dropped; a late
+// resume plays only on the engine it was asked of; and what happened is kept in a small on-phone log Jake can read in ⋯ → Sound check.
+describe('interruptions on screen, held finish beeps and the sound log', () => {
+  let made, closes, now, realNow, pending, bar, startsOnResume, tones
+  const real = {}
+  const install = (firstState) => {
+    made = []; closes = 0; tones = []
+    let n = 0
+    ctx.AudioContext = class {
+      constructor () { this.state = n++ === 0 ? firstState : 'suspended'; this.currentTime = 0; this.destination = {}; this._l = []; made.push(this) }
+      addEventListener (ev, fn) { if (ev === 'statechange') this._l.push(fn) }
+      _set (state) { this.state = state; for (const fn of this._l) fn() }
+      resume () { if (startsOnResume || made.indexOf(this) === 0) this.state = 'running'; return Promise.resolve() }
+      close () { closes++; this.state = 'closed'; return Promise.resolve() }
+      createGain () { return { connect () {}, gain: { setValueAtTime () {}, exponentialRampToValueAtTime () {} } } }
+      createOscillator () { const o = { type: '', frequency: { value: 0 }, connect () {}, start () {}, stop () {}, ctx: this }; tones.push(o); return o }
+    }
+    run('_audioCtx = null; _audioStale = false; _audioProbe = null; _audioReturnTimer = null; _audioNeedsTap = false; _audioHeldBeep = null; _audioHiddenAt = null')
+  }
+  const pass = (ms, alive = []) => {
+    now += ms
+    for (const e of alive) e.currentTime += ms / 1000
+    const due = pending.filter(t => t.at <= now); pending = pending.filter(t => t.at > now)
+    for (const t of due) t.fn()
+  }
+  const leave = () => { ctx.document.visibilityState = 'hidden'; run('_noteAudioHidden(); _audioReturnTimer = _cancelTimeout(_audioReturnTimer)') }
+  const back = () => { ctx.document.visibilityState = 'visible'; run('_audioOnReturn()') }
+  const tap = () => { run('_unlockAudio()'); made[made.length - 1].state = 'running' }
+  const logged = () => JSON.parse(ctx.localStorage.getItem('coachapp.soundlog') || '[]')
+  const freqs = () => tones.map(o => o.frequency.value)
+
+  beforeEach(() => {
+    realNow = Date.now; now = 9_000_000; Date.now = () => now
+    pending = []; bar = null; startsOnResume = false
+    let id = 0
+    real.setTimeout = ctx.setTimeout; real.clearTimeout = ctx.clearTimeout
+    real.getElementById = ctx.document.getElementById; real.createElement = ctx.document.createElement; real.append = ctx.document.body.appendChild
+    ctx.setTimeout = (fn, ms) => { const t = { id: ++id, fn, at: now + (ms || 0) }; pending.push(t); return t.id }
+    ctx.clearTimeout = (i) => { pending = pending.filter(t => t.id !== i) }
+    ctx.document.getElementById = (x) => (x === 'wr-audio-tap' ? bar : null)
+    ctx.document.createElement = () => { const el = { style: {}, dataset: {}, remove () { if (bar === el) bar = null } }; return el }
+    ctx.document.body.appendChild = (el) => { bar = el }
+    ctx.document.visibilityState = 'visible'
+    ctx.localStorage.removeItem('coachapp.soundlog')
+    run('_runner = { _restInterval: 1 }')
+  })
+  afterEach(() => {
+    Date.now = realNow
+    ctx.setTimeout = real.setTimeout; ctx.clearTimeout = real.clearTimeout
+    ctx.document.getElementById = real.getElementById; ctx.document.createElement = real.createElement; ctx.document.body.appendChild = real.append
+    delete ctx.document.visibilityState
+    run('_runner = null; _audioReturnTimer = null; _audioNeedsTap = false; _audioHeldBeep = null')
+  })
+
+  // ── Option 2: an interruption while the app stays on screen ──
+  test('an engine interrupted on screen is untrusted, replaced with no tap, and the bar asks for a tap if iOS refuses', () => {
+    install('running'); tap()
+    made[0]._set('interrupted')
+    assert.equal(made.length, 1, 'nothing before the settle wait'); pass(250)
+    assert.equal(run('_audioStale'), true)
+    assert.equal(made.length, 2, 'rebuilt without a tap, as on a return'); assert.equal(closes, 1)
+    pass(1000)
+    assert.ok(bar, 'the new engine did not start: the bar asks for a tap')
+    assert.deepEqual(logged().map(e => e.event), ['interrupted', 'check'])
+    assert.equal(logged()[1].why, 'interruption'); assert.equal(logged()[1].result, 'needs-tap')
+  })
+
+  test('after an interruption on screen, a plain tap anywhere rebuilds the engine (it used to do nothing)', () => {
+    install('running'); tap()
+    made[0]._set('interrupted'); pass(250); pass(1000)
+    run('_audioTapUnlock()'); made[made.length - 1].state = 'running'
+    assert.equal(made.length, 3); assert.equal(run('_audioStale'), false)
+  })
+
+  test('a suspension on screen is treated the same way (the runner never suspends the engine itself)', () => {
+    install('running'); tap()
+    made[0]._set('suspended'); pass(250)
+    assert.equal(run('_audioStale'), true); assert.equal(logged()[0].event, 'interrupted')
+  })
+
+  test('an interruption reported while the page is being hidden is left to the return check', () => {
+    install('running'); tap()
+    made[0]._set('interrupted'); leave(); pass(250)
+    assert.equal(made.length, 1, 'no rebuild while hidden'); assert.equal(logged().length, 0)
+  })
+
+  test('an interruption that is over within the settle wait is ignored', () => {
+    install('running'); tap()
+    made[0]._set('interrupted'); made[0]._set('running'); pass(250)
+    assert.equal(made.length, 1); assert.equal(run('_audioStale'), false)
+  })
+
+  test("an old engine's state change (closing it on a rebuild) is ignored", () => {
+    install('running'); tap()
+    leave(); ctx.document.visibilityState = 'visible'; tap()   // back, and a tap rebuilds the stale engine; made[0] is now the old one
+    made[0]._set('suspended'); pass(250)
+    assert.equal(made.length, 2); assert.equal(logged().filter(e => e.event === 'interrupted').length, 0)
+  })
+
+  test('no workout open: an interruption does nothing', () => {
+    install('running'); tap(); run('_runner = null')
+    made[0]._set('interrupted'); pass(250)
+    assert.equal(made.length, 1)
+  })
+
+  test('an interruption while the engine is already untrusted starts no second check (caps a long call)', () => {
+    install('running'); tap()
+    made[0]._set('interrupted'); pass(250); pass(1000)          // first check: rebuilt, iOS refused, bar up
+    const engines = made.length
+    made[made.length - 1]._set('interrupted'); pass(250); pass(1000)
+    assert.equal(made.length, engines, 'no rebuild loop'); assert.equal(logged().filter(e => e.event === 'interrupted').length, 1)
+  })
+
+  test('a settle timer that fires after the page was hidden and shown again leaves the engine to the return check', () => {
+    install('running'); tap()
+    made[0]._set('interrupted'); leave(); ctx.document.visibilityState = 'visible'
+    pass(250)
+    assert.equal(logged().filter(e => e.event === 'interrupted').length, 0, 'not logged as an on-screen interruption')
+  })
+
+  // ── Option 3: the finish beep while the sound is unproven ──
+  test('a trusted engine plays the finish beep at once', () => {
+    install('running'); tap()
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now())')
+    assert.deepEqual(freqs(), [1046]); assert.equal(run('_audioHeldBeep'), null)
+  })
+
+  test('a finish beep asked for while the engine is untrusted is held, and a tap plays it', async () => {
+    install('running'); tap()
+    leave(); ctx.document.visibilityState = 'visible'
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now())')
+    assert.deepEqual(freqs(), [], 'not fired into the dead engine')
+    pass(1000); tap()
+    await new Promise(r => real.setTimeout(r, 0))   // the tap's new engine starts through resume()
+    assert.deepEqual(freqs(), [1046]); assert.equal(tones[0].ctx, made[made.length - 1], 'on the new engine')
+    assert.deepEqual(logged().map(e => e.event), ['finish-held', 'tap-rebuilt', 'finish-played-late'])
+  })
+
+  test('the return check plays a held beep once it proves the old engine alive', () => {
+    install('running'); tap()
+    leave(); back()
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now())')
+    pass(1000, [made[0]])
+    assert.deepEqual(freqs(), [1046])
+  })
+
+  test('the return check plays a held beep on an engine it rebuilt with no tap', () => {
+    install('running'); tap()
+    leave(); back(); startsOnResume = true
+    run('playFinishBeep(1318, 0.2, 0.9, Date.now())')
+    pass(1000); pass(1000, [made[1]])
+    assert.deepEqual(freqs(), [1318]); assert.equal(tones[0].ctx, made[1])
+  })
+
+  test('a rest that ends while the page is hidden still beeps at once (a desktop or Android tab keeps its engine alive)', () => {
+    install('running'); tap()
+    leave()
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now())')
+    assert.deepEqual(freqs(), [1046]); assert.equal(run('_audioHeldBeep'), null)
+  })
+
+  test('a held beep more than 5 s after the timer really ended is dropped, and logged', () => {
+    install('running'); tap()
+    leave(); ctx.document.visibilityState = 'visible'
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now() - 6000)')
+    tap()
+    assert.deepEqual(freqs(), [])
+    const e = logged().find(x => x.event === 'finish-dropped'); assert.ok(e); assert.equal(e.lateSecs, 6)
+  })
+
+  test('a held beep is played once, not on every later proof', async () => {
+    install('running'); tap()
+    leave(); ctx.document.visibilityState = 'visible'
+    run('playFinishBeep(1046, 0.5, 0.95, Date.now())')
+    tap(); tap()
+    await new Promise(r => real.setTimeout(r, 0))
+    assert.deepEqual(freqs(), [1046])
+  })
+
+  test('every timer finish goes through playFinishBeep (none fires a bare finish tone)', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const bare = src.split('\n').map((l, i) => [l, i + 1]).filter(([l]) => /playBeep\((1046|1318)\b/.test(l))
+    assert.deepEqual(bare.map(([, n]) => n), [], 'a finish beep that bypasses the hold is lost on return')
+    assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 5, 'rest, set timer, GET READY, cardio and interval phase')
+  })
+
+  test('workout finish and discard drop a held beep and stop the trial', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    for (const fn of ['function discardRunner(', 'async function showRunnerFinish(']) {
+      const i = src.indexOf(fn); const body = src.slice(i, src.indexOf('\n}', i))
+      assert.ok(body.includes('_audioHeldBeep = null') && body.includes('stopSoundTrial()'), fn)
+    }
+  })
+
+  // ── A late resume plays only on the engine it was asked of ──
+  test('a beep waiting on a resume is not played on an engine built since', async () => {
+    install('running'); tap()
+    let release
+    made[0].state = 'suspended'
+    made[0].resume = () => new Promise(r => { release = () => { made[0].state = 'running'; r() } })
+    run('playBeep(1046, 0.5, 0.95)')                 // no deadline: it used to sound whenever resume() came back, on the CURRENT engine
+    leave(); tap()                                    // replaced meanwhile
+    release(); await new Promise(r => real.setTimeout(r, 0))
+    assert.deepEqual(freqs(), [])
+  })
+
+  test('a beep waiting on a resume of the engine still in use plays on it', async () => {
+    install('running'); tap()
+    let release
+    made[0].state = 'suspended'
+    made[0].resume = () => new Promise(r => { release = () => { made[0].state = 'running'; r() } })
+    run('playBeep(1046, 0.5, 0.95)')
+    release(); await new Promise(r => real.setTimeout(r, 0))
+    assert.deepEqual(freqs(), [1046]); assert.equal(tones[0].ctx, made[0])
+  })
+
+  // ── Option 1: the sound log ──
+  test('a return check is logged with what happened, how long the page was away and the engine state found', () => {
+    install('running'); tap()
+    leave(); now += 45_000; back(); pass(1000); pass(1000)
+    const e = logged().find(x => x.event === 'check')
+    assert.equal(e.why, 'return'); assert.equal(e.result, 'needs-tap'); assert.equal(e.awaySecs, 45); assert.equal(e.state, 'running'); assert.equal(e.timer, true)
+  })
+
+  test('the log keeps the newest 30 entries and holds only event fields (no names, no workout content)', () => {
+    install('running')
+    for (let i = 0; i < 40; i++) run(`_soundLog('finish-dropped', { lateSecs: ${i} })`)
+    const list = logged()
+    assert.equal(list.length, 30); assert.equal(list[0].lateSecs, 10); assert.equal(list[29].lateSecs, 39)
+    const allowed = new Set(['at', 'event', 'timer', 'why', 'result', 'state', 'awaySecs', 'bar', 'lateSecs', 'how', 'err'])
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    for (const m of src.matchAll(/_soundLog\('[a-z-]+'(?:, \{([^}]*)\})?\)/g)) {
+      for (const k of (m[1] || '').split(',').map(s => s.split(':')[0].trim()).filter(Boolean)) assert.ok(allowed.has(k), 'unexpected log field ' + k)
+    }
+  })
+
+  test('a broken log in storage does not break the sound', () => {
+    install('running'); tap()
+    ctx.localStorage.setItem('coachapp.soundlog', '{not json')
+    leave(); back(); pass(1000, [made[0]])
+    assert.equal(run('_audioStale'), false); assert.equal(logged().length, 1)
+  })
+
+  test('a tampered log with non-object entries still opens: they are skipped', () => {
+    ctx.localStorage.setItem('coachapp.soundlog', JSON.stringify([null, 3, 'x', { at: '2026-12-06T10:00:00Z', event: 'interrupted' }]))
+    const read = run('_soundLogRead()')
+    assert.equal(read.length, 1)
+    assert.doesNotThrow(() => run('_soundLogRead().map(_soundLogLine)'))
+  })
+
+  test('signing out wipes the sound log (it belongs to the phone, not the account)', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-core.js'), 'utf8'))
+    const i = src.indexOf('async function signOutAndClearDrafts')
+    const body = src.slice(i, src.indexOf('\n}', i))
+    assert.match(body, /localStorage\.removeItem\('coachapp\.soundlog'\)/)
+  })
+
+  test('the Sound check lines say what happened in words', () => {
+    const line = (e) => run(`_soundLogLine(${JSON.stringify({ at: '2026-12-06T10:00:00Z', ...e })})`)
+    assert.match(line({ event: 'check', why: 'return', result: 'needs-tap', timer: true, awaySecs: 40 }), /Came back: iOS refused, the bar asked for a tap \(away 40 s/)
+    assert.match(line({ event: 'check', why: 'interruption', result: 'rebuilt-without-tap' }), /After an interruption: sound restarted with no tap/)
+    assert.match(line({ event: 'check', why: 'return', result: 'needs-tap', timer: false }), /no timer running/)
+    assert.match(line({ event: 'trial-played', how: 'no-tap' }), /with NO tap/)
+    assert.match(line({ event: 'trial-refused', how: 'no-tap', err: 'NotAllowedError' }), /refused.*NotAllowedError/)
+    assert.match(line({ event: 'finish-played-late', lateSecs: 2 }), /2 s late/)
+  })
+
+  test('the runner menu offers Sound check', () => {
+    assert.match(run('openRunnerMenu.toString()'), /wr-sound-btn', 'sound'/)
+    assert.match(run('runnerMenuDo.toString()'), /kind === 'sound'\) openSoundCheck\(\)/)
+  })
+
+  // ── Option 1: the sound-file trial ──
+  test('the trial plays from the tap, tries again with no tap on each return, logs both, and restores the audio session', async () => {
+    const plays = []
+    let allow = true
+    ctx.Audio = function () { this.currentTime = 5; this.play = () => { plays.push(this.currentTime); return allow ? Promise.resolve() : Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) }; this.pause = () => {} }
+    ctx.Blob = function () {}
+    const realURL = ctx.URL; ctx.URL = { createObjectURL: () => 'blob:x', revokeObjectURL () {} }
+    ctx.navigator.audioSession = { type: 'auto' }
+    try {
+      run('startSoundTrial()')
+      assert.equal(ctx.navigator.audioSession.type, 'ambient')
+      allow = false; run("_audioTrialPlay('no-tap')")
+      await new Promise(r => real.setTimeout(r, 0))
+      assert.deepEqual(plays, [0, 0], 'rewound each time')
+      assert.deepEqual(logged().map(e => [e.event, e.how]), [['trial-played', 'tap'], ['trial-refused', 'no-tap']])
+      run('stopSoundTrial()')
+      assert.equal(ctx.navigator.audioSession.type, 'auto'); assert.equal(run('_audioTrial'), null)
+    } finally { ctx.URL = realURL; delete ctx.navigator.audioSession; delete ctx.Audio; delete ctx.Blob; run('_audioTrial = null') }
+  })
+
+  test('the beep file is a valid 16-bit mono WAV', () => {
+    let parts
+    ctx.Blob = function (p) { parts = p }
+    const realURL = ctx.URL; ctx.URL = { createObjectURL: () => 'blob:x' }
+    try {
+      run('_beepWavUrl()')
+      const v = new DataView(parts[0])
+      const tag = (o) => String.fromCharCode(...new Uint8Array(parts[0], o, 4))
+      assert.equal(tag(0), 'RIFF'); assert.equal(tag(8), 'WAVE'); assert.equal(tag(36), 'data')
+      assert.equal(v.getUint16(22, true), 1); assert.equal(v.getUint16(34, true), 16)
+      assert.equal(v.getUint32(40, true) + 44, parts[0].byteLength)
+    } finally { ctx.URL = realURL; delete ctx.Blob }
+  })
+
+  test('the trial plays on return only while it is on (the visibilitychange listener)', () => {
+    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const i = src.indexOf("addEventListener('visibilitychange'")
+    const body = src.slice(i, src.indexOf('\n})', i))
+    assert.match(body, /if \(_audioTrial\) _audioTrialPlay\('no-tap'\)/)
+  })
+})

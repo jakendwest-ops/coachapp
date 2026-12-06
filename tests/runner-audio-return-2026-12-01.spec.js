@@ -28,6 +28,8 @@ test.describe('runner sound engine on return', () => {
         // Started inside a tap (built or resumed during one), or outside one only when iOS is allowed to.
         resume () { if (window.__inTap || this._inTap || window.__allowStart) { this.state = 'running'; this._from = performance.now() } return Promise.resolve() }
         close () { this.state = 'closed'; return Promise.resolve() }
+        addEventListener (ev, fn) { if (ev === 'statechange') (this._l = this._l || []).push(fn) }
+        __set (state) { this.state = state; for (const fn of this._l || []) fn() }
         createGain () { return { connect () {}, gain: { setValueAtTime () {}, exponentialRampToValueAtTime () {} } } }
         createOscillator () { return { type: '', frequency: { value: 0 }, connect () {}, start () {}, stop () {} } }
       }
@@ -90,5 +92,38 @@ test.describe('runner sound engine on return', () => {
     await expect.poll(() => page.evaluate(() => _audioStale), { message: 'trusted again after the check', timeout: 6000 }).toBe(false)
     expect(await page.evaluate(() => window.__engines.length), 'no rebuild').toBe(before)
     expect(await page.locator('#wr-audio-tap').count()).toBe(0)
+  })
+
+
+  // 2026-12-06: an interruption while the app stays ON SCREEN (a call banner, Siri, headphones) fires no visibilitychange. It used to leave
+  // the engine trusted, so a plain tap did nothing and no bar showed. Now it is treated like a return.
+  test('an interruption on screen mid-rest brings the bar when iOS refuses a tap-less start, and the tap clears it', async ({ page }) => {
+    await wk.start()
+    await expect(page.locator('#wr-menu-btn')).toBeVisible({ timeout: 12000 })
+    expect(await logTableSet(page, { weight: '60', reps: '8' })).toBe(true)
+    await expect.poll(() => page.evaluate(() => window.__engines.some(e => e.state === 'running'))).toBe(true)
+    await page.evaluate(() => { window.__kill(); _audioCtx.__set('interrupted') })
+    const bar = page.locator('#wr-audio-tap')
+    await expect(bar, 'the bar is up without the page ever being hidden').toBeVisible({ timeout: 6000 })
+    await bar.click()
+    await expect(bar).toHaveCount(0)
+    expect(await page.evaluate(() => _audioCtx.state === 'running' && _audioCtx === window.__engines[window.__engines.length - 1])).toBe(true)
+  })
+
+  // ⋯ → Sound check shows Jake, on his phone, what the checks found: the one answer only his phone can give.
+  test('Sound check in the menu lists the return check in words, and offers Copy and the sound-file trial', async ({ page }) => {
+    await page.evaluate(() => localStorage.removeItem('coachapp.soundlog'))
+    await leaveAndReturnMidRest(page)
+    await expect(page.locator('#wr-audio-tap')).toBeVisible({ timeout: 6000 })
+    await page.locator('#wr-audio-tap').click()
+    await expect(page.locator('#wr-audio-tap')).toHaveCount(0)
+    await page.locator('#wr-menu-btn').click()
+    await page.locator('#wr-sound-btn').click()
+    const list = page.locator('#sound-check-list')
+    await expect(list).toBeVisible()
+    await expect(list).toContainText('Came back: iOS refused, the bar asked for a tap')
+    await expect(list).toContainText('Your tap on the bar restarted the sound')
+    await expect(page.locator('#sound-check-copy')).toBeVisible()
+    await expect(page.locator('#sound-check-trial')).toHaveText('Try sound-file beeps')
   })
 })

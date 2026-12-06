@@ -1826,6 +1826,7 @@ async function signOutAndClearDrafts ({ ask = false } = {}) {
   if (unsaved && !(await confirmDialog(`${unsaved === 1 ? '1 workout has' : unsaved + ' workouts have'} not been saved yet and will be lost if you sign out. Sign out anyway?`, { title: 'Workout not saved', confirmLabel: 'Sign out', danger: true }))) return false
   try {
     Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).forEach(k => localStorage.removeItem(k))
+    localStorage.removeItem('coachapp.soundlog')   // the runner's Sound check log is per phone, not per account: do not hand it to the next sign-in
   } catch (e) { console.warn('[signOut] could not clear runner drafts', e?.name) }
   await db.auth.signOut()
   return true

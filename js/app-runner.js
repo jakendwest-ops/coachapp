@@ -143,6 +143,7 @@ document.addEventListener('visibilitychange', () => {
   _intervalTick()   // the cardio/interval clock and GET READY count to end times too (2026-12-01): show the truth now
   _countInTick()
   _audioOnReturn()   // settle the sound engine without waiting for a tap (see _audioOnReturn)
+  if (_audioTrial) _audioTrialPlay('no-tap')   // the sound-file trial, only while Jake has it on (see startSoundTrial)
 })
 
 function _startRunnerTimerTick() {
@@ -892,6 +893,7 @@ function openRunnerMenu() {
         ${row('wr-swap-btn', 'swap', '⇄ Swap exercise')}
         ${row('wr-add-btn', 'add', '+ Add exercise')}
         ${_runner?.exercises?.length > 1 ? row('wr-remove-btn', 'remove', '✕ Remove this exercise') : ''}
+        ${row('wr-sound-btn', 'sound', '🔊 Sound check')}
         ${row('wr-finish-btn', 'finish', '🏁 Finish workout')}
         ${row('wr-discard-btn', 'discard', '<span style="color:var(--danger-text, #f87171)">Discard workout</span>')}
       </div>
@@ -903,6 +905,7 @@ function runnerMenuDo(kind) {
   closeRunnerMenu()
   if (kind === 'prefs') _openQuickPrefsPopover()
   else if (kind === 'remove') removeRunnerExercise()
+  else if (kind === 'sound') openSoundCheck()
   else if (kind === 'finish') confirmEndRunner()
   else if (kind === 'discard') confirmDiscardRunner()
   else showExercisePicker(kind)
@@ -2189,14 +2192,61 @@ function logRunnerSet() {
 let _audioCtx = null
 let _audioStale = false   // the page was hidden since the engine was last proven alive: do not trust it
 let _audioProbe = null    // { ct, wall }: the engine's own clock and the wall clock at the last tap, to see whether that clock is really moving
+let _audioHiddenAt = null // when the page was last hidden, for the sound log's "away" seconds
 
-function _newAudioCtx() { return new (window.AudioContext || window.webkitAudioContext)() }
+// Every engine reports its own state changes (2026-12-06): an interruption while the app stays ON SCREEN (a call or Siri banner, an
+// alarm, headphones) fires no visibilitychange, so without this nothing marked the engine untrustworthy and a plain tap did nothing.
+function _newAudioCtx() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)()
+  try { if (ctx.addEventListener) ctx.addEventListener('statechange', () => _audioStateChanged(ctx)) } catch (e) {}
+  return ctx
+}
+
+// ─── THE SOUND LOG (2026-12-06) ─────────────────────────────────────────────────────────────────────────────────────────────
+// What happened to the sound, kept on THIS phone only (localStorage, last SOUND_LOG_MAX entries), shown by ⋯ → Sound check with a Copy
+// button. It exists because the one question no test can answer, whether iOS restarts the sound without a tap, was only ever written to
+// the console, which Jake cannot see. Event names and numbers only: no names, no workout content.
+const SOUND_LOG_KEY = 'coachapp.soundlog'
+const SOUND_LOG_MAX = 30
+function _soundLogRead() {
+  try { const v = JSON.parse(localStorage.getItem(SOUND_LOG_KEY) || '[]'); return Array.isArray(v) ? v.filter(e => e && typeof e === 'object') : [] } catch (e) { return [] }
+}
+function _soundLog(event, extra = {}) {
+  try {
+    const list = _soundLogRead()
+    list.push({ at: new Date().toISOString(), event, timer: _runnerTimerRunning(), ...extra })
+    while (list.length > SOUND_LOG_MAX) list.shift()
+    localStorage.setItem(SOUND_LOG_KEY, JSON.stringify(list))
+  } catch (e) {}
+}
 
 // THE SOUND ENGINE DIES WHEN SAFARI IS LEFT (measured on Jake's iPhone, iOS 18.7, 2026-10-28; bug ledger
 // 2026-10-28-runner-beeps-worked-for-two-exercises-then-were-never-heard-again). After a switch to Spotify the engine's
 // clock stops while its state still says 'running' (or 'interrupted'), every beep goes nowhere, and resume() does NOT bring
 // it back; only a brand-new engine does. So an engine that has been out of sight is replaced at the next tap, never resumed.
-function _noteAudioHidden() { _audioStale = true }
+function _noteAudioHidden() { _audioStale = true; _audioHiddenAt = Date.now() }
+
+// The engine in use was interrupted (or suspended: the runner never suspends it itself) while the page is on screen. Treated like a
+// return: marked untrusted, so any tap rebuilds it, and the return check runs, which rebuilds with no tap where iOS allows it and
+// otherwise shows the bar while a timer counts. A moment's wait first: leaving the app may report the interruption before the page-hide,
+// and that case belongs to the return check. Only the engine in use counts (closing an old one also fires this).
+const AUDIO_INTERRUPT_SETTLE_MS = 250
+function _audioStateChanged(ctx) {
+  if (ctx !== _audioCtx || !_runner) return
+  if (ctx.state !== 'interrupted' && ctx.state !== 'suspended') return
+  setTimeout(() => {
+    if (ctx !== _audioCtx || !_runner || document.visibilityState === 'hidden') return
+    if (ctx.state !== 'interrupted' && ctx.state !== 'suspended') return
+    if (_audioReturnTimer != null) return   // a check is already under way
+    // Already untrusted: a tap or the bar is the next step, so no further rebuilds. This caps a long call (each rebuilt engine
+    // interrupted again would otherwise be replaced every ~1.25 s) and ignores a settle timer frozen by a page-hide that fires on
+    // return before the return check (review, 2026-12-06).
+    if (_audioStale) return
+    _audioStale = true
+    _soundLog('interrupted', { state: ctx.state })
+    _audioOnReturn('interruption')
+  }, AUDIO_INTERRUPT_SETTLE_MS)
+}
 
 // 'running' with a clock that is not keeping up with the wall clock is the dead engine's signature (it moved 0 s in 2 s on the
 // phone). Needs a few seconds of history so a tap right after another tap proves nothing.
@@ -2222,13 +2272,17 @@ function _rebuildAudio() {
 function _unlockAudio(fromTap = true) {
   try {
     if (!_audioCtx) _audioCtx = _newAudioCtx()
-    else if (fromTap && (_audioStale || _audioCtx.state === 'closed' || _audioCtx.state === 'interrupted' || _audioLooksDead())) _rebuildAudio()
+    else if (fromTap && (_audioStale || _audioCtx.state === 'closed' || _audioCtx.state === 'interrupted' || _audioLooksDead())) {
+      if (_runner) _soundLog('tap-rebuilt', { bar: _audioNeedsTap, state: _audioCtx.state })
+      _rebuildAudio()
+    }
     if (_audioCtx.state !== 'running') { const p = _audioCtx.resume(); if (p && p.catch) p.catch(() => {}) }
     if (fromTap) {
       _audioStale = false
       _audioProbe = { ct: _audioCtx.currentTime, wall: Date.now() }
       _audioReturnTimer = _cancelTimeout(_audioReturnTimer)   // a tap has settled it: the return check below has nothing left to decide
       _setAudioNeedsTap(false)
+      _playHeldFinishBeep()   // a tap starts an engine: a finish beep held while the sound was unproven sounds now, if still fresh
     }
   } catch(e) {}
 }
@@ -2266,10 +2320,14 @@ function _runnerTimerRunning() {
   return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._setTimerInterval || _runner._countInInterval || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
 }
 
-function _audioOnReturn() {
+// why: 'return' (the page came back) or 'interruption' (_audioStateChanged); it only labels the sound log.
+function _audioOnReturn(why = 'return') {
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   // Nothing to settle: no workout open, no engine yet (the first tap builds one), or the page was never hidden since the last tap.
   if (!_runner || !_audioCtx || !_audioStale) return
+  const awaySecs = why === 'return' && _audioHiddenAt != null ? Math.round((Date.now() - _audioHiddenAt) / 1000) : null
+  const firstState = _audioCtx.state
+  const note = (result) => _soundLog('check', { why, result, state: firstState, awaySecs })
   const watch = (stage) => {
     const ctx = _audioCtx
     const probe = { ct: ctx.currentTime, wall: Date.now() }
@@ -2281,10 +2339,13 @@ function _audioOnReturn() {
         _audioStale = false
         _audioProbe = { ct: ctx.currentTime, wall: Date.now() }
         log.info('audio', 'sound on return', { result: stage === 'old' ? 'kept' : 'rebuilt-without-tap' })
+        note(stage === 'old' ? 'kept' : 'rebuilt-without-tap')
+        _playHeldFinishBeep()
         return
       }
       if (stage === 'old') { _audioRebuildWithoutTap(); return }
       log.info('audio', 'sound on return', { result: 'needs-tap' })
+      note('needs-tap')
       if (_runnerTimerRunning()) _setAudioNeedsTap(true)
     }, AUDIO_RETURN_CHECK_MS)
   }
@@ -2336,6 +2397,124 @@ function _setAudioNeedsTap(on, now = false) {
   document.body.appendChild(bar)
 }
 
+// ─── THE SOUND-FILE TRIAL (2026-12-06) ─────────────────────────────────────────────────────────────────────────────────────────
+// A MEASUREMENT, off unless Jake turns it on in ⋯ → Sound check, and off again when the workout ends. WebKit lets a media element that
+// has played once from a tap play again later WITHOUT a tap, which a Web Audio engine killed by iOS cannot do. So while the trial is on,
+// one beep from a short sound file (built here, nothing downloaded) plays each time the page comes back, and the log records whether iOS
+// allowed it. Whether Spotify kept playing is Jake's to note: a media element may take the audio session that Web Audio shares, which
+// is why this is a trial and not the beeps. The page's audio session is 'ambient' while it runs (measured 2026-10-25: Web Audio beeps
+// in 'ambient' kept the music playing) and goes back to what it was after.
+let _audioTrial = null   // { el, url, prevSession } while the trial is on
+
+// One 880 Hz beep, 0.15 s, 16-bit mono WAV, fading out so it does not click.
+function _beepWavUrl() {
+  const rate = 22050, n = Math.round(rate * 0.15)
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf)
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)) }
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true)
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true)
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 880 * i / rate) * (1 - i / n) * 0.8 * 32767), true)
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
+}
+
+function _audioTrialPlay(how) {
+  const el = _audioTrial && _audioTrial.el
+  if (!el) return
+  const refused = (e) => _soundLog('trial-refused', { how, err: (e && e.name) || 'error' })
+  try { el.currentTime = 0 } catch (e) {}
+  let p
+  try { p = el.play() } catch (e) { refused(e); return }
+  if (p && p.then) p.then(() => _soundLog('trial-played', { how }), refused)
+  else _soundLog('trial-played', { how })
+}
+
+// From the tap on the sheet's button: that tap is what lets the element play.
+function startSoundTrial() {
+  if (_audioTrial) return
+  try {
+    const prevSession = navigator.audioSession ? navigator.audioSession.type : null
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient'
+    const url = _beepWavUrl()
+    const el = new Audio(url)
+    el.preload = 'auto'
+    _audioTrial = { el, url, prevSession }
+  } catch (e) { _soundLog('trial-refused', { how: 'tap', err: (e && e.name) || 'error' }); return }
+  _audioTrialPlay('tap')
+}
+
+function stopSoundTrial() {
+  const t = _audioTrial
+  if (!t) return
+  _audioTrial = null
+  try { t.el.pause() } catch (e) {}
+  try { URL.revokeObjectURL(t.url) } catch (e) {}
+  try { if (navigator.audioSession && t.prevSession) navigator.audioSession.type = t.prevSession } catch (e) {}
+}
+
+// ─── ⋯ → SOUND CHECK (2026-12-06) ──────────────────────────────────────────────────────────────────────────────────────────────
+function _soundLogLine(e) {
+  const t = new Date(e.at)
+  const hh = isNaN(t) ? '--:--:--' : t.toTimeString().slice(0, 8)
+  const from = e.why === 'interruption' ? 'After an interruption' : 'Came back'
+  let what
+  switch (e.event) {
+    case 'check':
+      what = e.result === 'kept' ? `${from}: sound still working`
+        : e.result === 'rebuilt-without-tap' ? `${from}: sound restarted with no tap`
+        : e.timer ? `${from}: iOS refused, the bar asked for a tap` : `${from}: iOS refused (no timer running, the next tap fixes it)`
+      break
+    case 'interrupted': what = 'Interrupted on screen (a call, Siri, an alarm or headphones)'; break
+    case 'tap-rebuilt': what = e.bar ? 'Your tap on the bar restarted the sound' : 'A tap restarted the sound'; break
+    case 'finish-held': what = 'A finish beep was held until the sound was checked'; break
+    case 'finish-played-late': what = `The held finish beep played, ${e.lateSecs} s late`; break
+    case 'finish-dropped': what = `The held finish beep was dropped, ${e.lateSecs} s late`; break
+    case 'trial-played': what = e.how === 'tap' ? 'Sound-file beep played (from your tap)' : 'Sound-file beep played with NO tap'; break
+    case 'trial-refused': what = `iOS refused the sound-file beep (${e.how === 'tap' ? 'from your tap' : 'no tap'}: ${e.err})`; break
+    default: what = String(e.event)
+  }
+  const bits = []
+  if (e.awaySecs != null) bits.push(`away ${e.awaySecs} s`)
+  if (e.state) bits.push(`engine ${e.state}`)
+  if (e.timer && e.event !== 'check') bits.push('timer running')
+  return `${hh}  ${what}${bits.length ? ' (' + bits.join(', ') + ')' : ''}`
+}
+
+function openSoundCheck() {
+  document.getElementById('sound-check-modal')?.remove()
+  const lines = _soundLogRead().map(_soundLogLine).reverse()
+  const overlay = document.createElement('div')
+  overlay.id = 'sound-check-modal'
+  overlay.className = 'modal-overlay'
+  overlay.style.zIndex = '1000'
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove() }
+  const btn = 'min-height:48px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-lg, 14px);font-weight:700;color:var(--text);cursor:pointer;font-family:inherit'
+  overlay.innerHTML = `
+    <div class="modal" role="dialog" aria-label="Sound check">
+      <div class="modal-header"><h2 class="modal-title">Sound check</h2><button class="modal-close" onclick="document.getElementById('sound-check-modal')?.remove()" aria-label="Close">✕</button></div>
+      <p style="margin:0 0 10px;font-size:var(--text-base, 13px);color:var(--text-muted)">What happened to the beeps on this phone, newest first. Kept on this phone only.</p>
+      <div id="sound-check-list" style="max-height:40vh;overflow:auto;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm, 8px);background:var(--bg);font-family:ui-monospace,Menlo,monospace;font-size:var(--text-sm, 12px);line-height:1.5;white-space:pre-wrap">${lines.length ? lines.map(escapeHtml).join('\n') : 'Nothing yet. Leave the app during a rest and come back.'}</div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button id="sound-check-copy" type="button" style="${btn};flex:1" onclick="copySoundCheck()">Copy</button>
+      </div>
+      <p style="margin:14px 0 6px;font-size:var(--text-base, 13px);color:var(--text-muted)">${_audioTrial ? 'Sound-file trial is ON: each time you come back, one beep from a sound file plays with no tap. Note whether you heard it and whether Spotify kept playing.' : 'Sound-file trial: plays one beep from a sound file each time you come back, with no tap, until the workout ends. Note whether you hear it and whether Spotify keeps playing.'}</p>
+      <button id="sound-check-trial" type="button" style="${btn};width:100%" onclick="toggleSoundTrial()">${_audioTrial ? 'Stop the sound-file trial' : 'Try sound-file beeps'}</button>
+    </div>`
+  mountModal(overlay)
+}
+
+function toggleSoundTrial() {
+  if (_audioTrial) stopSoundTrial()
+  else startSoundTrial()
+  openSoundCheck()   // repaint the button and the explanation
+}
+
+async function copySoundCheck() {
+  const text = _soundLogRead().map(_soundLogLine).join('\n') || 'Sound check: nothing logged yet'
+  try { await navigator.clipboard.writeText(text); showToast('Sound check copied', 'success') }
+  catch (e) { showToast('Could not copy. Select the text and copy it instead', 'warn') }
+}
+
 // Timer cues are TONES, never speech. On iOS 18 any speechSynthesis call — even a silent one — stops the
 // lifter's music in Spotify, and Web Audio tones mix with it (measured on a phone 2026-10-25; bug ledger
 // 2026-10-25-runner-sounds-stop-the-music-in-spotify-since-the-ios-safari-update). Do not bring speech back.
@@ -2347,9 +2526,11 @@ function playBeep(freq = 880, duration = 0.15, volume = 0.8, maxLateMs = Infinit
   try {
     if (!_audioCtx) _audioCtx = _newAudioCtx()
     const asked = Date.now()
+    // The engine this beep was asked of. A resume() that resolves late must play on IT, never on whatever engine replaced it since
+    // (2026-12-06): an old engine's late resume would otherwise sound a stale finish beep, with no deadline, on the new one.
+    const ctx = _audioCtx
     const _fire = () => {
       try {
-        const ctx = _audioCtx
         const osc = ctx.createOscillator()
         const gain = ctx.createGain()
         osc.connect(gain)
@@ -2362,13 +2543,42 @@ function playBeep(freq = 880, duration = 0.15, volume = 0.8, maxLateMs = Infinit
         osc.stop(ctx.currentTime + duration)
       } catch(e) {}
     }
-    if (_audioCtx.state !== 'running') {
-      // The finish beeps pass no deadline: a rest that ended is worth announcing however late.
-      _audioCtx.resume().then(() => { if (Date.now() - asked <= maxLateMs) _fire() }).catch(() => {})
+    if (ctx.state !== 'running') {
+      // Here the finish beeps pass no deadline (a rest that ended is worth announcing once the engine runs); a beep HELD while the
+      // sound was unproven has its own 5 s limit (playFinishBeep).
+      ctx.resume().then(() => { if (ctx === _audioCtx && Date.now() - asked <= maxLateMs) _fire() }).catch(() => {})
     } else {
       _fire()
     }
   } catch(e) {}
+}
+
+// ─── THE FINISH BEEP WHILE THE SOUND IS UNPROVEN (2026-12-06) ──────────────────────────────────────────────────────────────────
+// Coming back, the visibilitychange handler brings the timers up to date BEFORE the sound check has an engine it trusts, so a rest
+// that had just ended fired its finish beep into the dead engine and it was lost. Now a finish beep asked for while the engine is
+// untrusted (_audioStale) is HELD, and played once an engine is proven (the return check, or a tap), unless it would be more than
+// HELD_BEEP_MAX_LATE_MS after the timer really ended. One at a time: a later finish replaces an earlier one.
+const HELD_BEEP_MAX_LATE_MS = 5000
+let _audioHeldBeep = null   // { freq, duration, volume, endedAt }
+// Held only while the page is ON SCREEN. A desktop or Android tab keeps its engine and timers alive while hidden, so a rest that ends
+// there still beeps as it always did (review, 2026-12-06: holding it then dropped it on return). On iOS a hidden page runs nothing, and
+// its timers catch up once the page is visible again, which is when the hold applies.
+function playFinishBeep(freq, duration, volume, endedAt = Date.now()) {
+  if (_audioStale && _audioCtx && document.visibilityState !== 'hidden') {
+    _audioHeldBeep = { freq, duration, volume, endedAt }
+    _soundLog('finish-held')
+    return
+  }
+  playBeep(freq, duration, volume)
+}
+function _playHeldFinishBeep() {
+  const b = _audioHeldBeep
+  if (!b) return
+  _audioHeldBeep = null
+  const lateMs = Date.now() - b.endedAt
+  if (lateMs > HELD_BEEP_MAX_LATE_MS) { _soundLog('finish-dropped', { lateSecs: Math.round(lateMs / 1000) }); return }
+  _soundLog('finish-played-late', { lateSecs: Math.round(lateMs / 1000) })
+  playBeep(b.freq, b.duration, b.volume)
 }
 
 function startStrengthSetTimer() {
@@ -2390,7 +2600,7 @@ function startStrengthSetTimer() {
       _runner._setTimerActive = false
       _runner._setTimerDone = true
       document.getElementById('wr-set-timer-overlay')?.remove()
-      playBeep(1046, 0.5, 0.95)
+      playFinishBeep(1046, 0.5, 0.95)
       renderRunner()
       // pre-fill duration after render
       const dur = normalizeDuration(tgt.duration)
@@ -2494,7 +2704,7 @@ function _countInTick() {
     _runner._countInInterval = clearTimer(_runner._countInInterval)
     _runner._countInEndsAt = null
     document.getElementById('wr-countin-overlay')?.remove()
-    playBeep(1318, 0.2, 0.9) // short, higher blip — audibly distinct from the 1046Hz/0.5s interval-end beep
+    playFinishBeep(1318, 0.2, 0.9, endedAt) // short, higher blip — audibly distinct from the 1046Hz/0.5s interval-end beep
     startIntervalTimer(_runner._countInWorkSecs, endedAt)   // the work starts when GET READY ended, even if the phone was locked
     return
   }
@@ -2637,11 +2847,11 @@ function _intervalTypedDistance() { return /** @type {HTMLInputElement|null} */ 
 
 function startIntervalTimer(secs, startAt) {
   stopIntervalTimer()
-  _startIntervalClock(secs, startAt, () => {
+  _startIntervalClock(secs, startAt, (endedAt) => {
       // The optional distance box lives in the overlay stopIntervalTimer removes: read it first (2026-12-05, it always saved empty).
       const typedDist = _intervalTypedDistance()
       stopIntervalTimer()
-      playBeep(1046, 0.5, 0.95)
+      playFinishBeep(1046, 0.5, 0.95, endedAt)
       // auto-log with the target duration
       const ex = _runner.exercises[_runner.exIdx]
       const tgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
@@ -2836,7 +3046,7 @@ function startIntervalPhaseTimer(secs, startAt) {
   _startIntervalClock(secs, startAt, (endedAt, late) => {
       const typedDist = _intervalTypedDistance()   // before stopIntervalTimer removes the box
       stopIntervalTimer()
-      if (!late) playBeep(1046, 0.5, 0.95)   // a round that ended while the phone was locked: no burst of finish beeps on return
+      if (!late) playFinishBeep(1046, 0.5, 0.95, endedAt)   // a round that ended while the phone was locked: no burst of finish beeps on return
       const p = (_runner.exercises[_runner.exIdx].phases || [])[_runner._phaseIdx] || {}
       if (p.phase === 'work' || p.phase === 'warmup' || p.phase === 'cooldown') _logIntervalPhase(p, null, typedDist)
       // _advancePhase() already rendered whatever the walk needed (next phase's overlay, the next
@@ -3048,7 +3258,7 @@ function _restTick() {
     const endedAt = _runner._restEndsAt
     // Higher, longer beep on finish — fires regardless of which exercise is on screen. Dropped only for an interval block's rest phase
     // that ended well before now (a locked phone catching up), so coming back does not play one finish per round already gone.
-    if (!(_runner._restIsPhase && Date.now() - endedAt > _LATE_END_MS)) playBeep(1046, 0.5, 0.95)
+    if (!(_runner._restIsPhase && Date.now() - endedAt > _LATE_END_MS)) playFinishBeep(1046, 0.5, 0.95, endedAt)
     if (_runner.exIdx === _runner._restForExIdx) {
       // Common case, and the ONLY case before this fix: the athlete is still looking at the
       // resting exercise. Behaviour unchanged from before this change.
@@ -3903,6 +4113,7 @@ async function showRunnerFinish() {
   document.getElementById('rest-timer-overlay')?.remove()
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   _setAudioNeedsTap(false, true)   // no timer runs on the finish screen, so the bar would only cover it
+  _audioHeldBeep = null; stopSoundTrial()   // nothing left to announce, and the trial lasts one workout
 
   const el = document.getElementById('workout-runner')
   if (!el) return
@@ -4195,6 +4406,7 @@ function discardRunner() {
   document.getElementById('wr-set-timer-overlay')?.remove()
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   _setAudioNeedsTap(false, true)
+  _audioHeldBeep = null; stopSoundTrial()
   _runner = null
   _refreshPendingSaveBar()
 }
