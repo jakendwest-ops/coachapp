@@ -2433,8 +2433,9 @@ function _audioTrialPlay(how) {
 function startSoundTrial() {
   if (_audioTrial) return
   try {
-    const prevSession = navigator.audioSession ? navigator.audioSession.type : null
-    if (navigator.audioSession) navigator.audioSession.type = 'ambient'
+    const session = /** @type {any} */ (navigator).audioSession   // Safari 16.4+ only; not in the DOM types
+    const prevSession = session ? session.type : null
+    if (session) session.type = 'ambient'
     const url = _beepWavUrl()
     const el = new Audio(url)
     el.preload = 'auto'
@@ -2449,13 +2450,13 @@ function stopSoundTrial() {
   _audioTrial = null
   try { t.el.pause() } catch (e) {}
   try { URL.revokeObjectURL(t.url) } catch (e) {}
-  try { if (navigator.audioSession && t.prevSession) navigator.audioSession.type = t.prevSession } catch (e) {}
+  try { const session = /** @type {any} */ (navigator).audioSession; if (session && t.prevSession) session.type = t.prevSession } catch (e) {}
 }
 
 // ─── ⋯ → SOUND CHECK (2026-12-06) ──────────────────────────────────────────────────────────────────────────────────────────────
 function _soundLogLine(e) {
   const t = new Date(e.at)
-  const hh = isNaN(t) ? '--:--:--' : t.toTimeString().slice(0, 8)
+  const hh = isNaN(t.getTime()) ? '--:--:--' : t.toTimeString().slice(0, 8)
   const from = e.why === 'interruption' ? 'After an interruption' : 'Came back'
   let what
   switch (e.event) {
