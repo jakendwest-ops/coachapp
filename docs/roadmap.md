@@ -15,7 +15,7 @@ Built: R4a, installable app, four-destination nav (MVP 7). Next: the 2026-10-31 
 
 ## Current priorities
 
-- **Next builds (Jake, 2026-12-01):** calories-for-time cardio, its Progress view, then supersets ([current-sprint.md](current-sprint.md)).
+- **Next builds (Jake, 2026-12-01):** calories on Progress (C2), then supersets ([current-sprint.md](current-sprint.md)).
 - **Open product question:** should Sign out end only this device's session? Today it ends every session for the account
   ([row](bugs/2026-10-03-sign-out-ends-every-device-session.md)).
 - **The release plans:** R1, R2a/b/d and R4b shipped; the rest is not started

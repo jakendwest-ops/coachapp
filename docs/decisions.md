@@ -10,7 +10,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 "this day only" plan-bound copies). A lift goal follows its best e1RM or heaviest set, by choice; Edit can switch tracking on.
 Charts: a gradient under the main line, no grid, a dot on the latest point, a caption (replaces 2026-08's grid and points; bars rejected).
 Every time reads m:ss, h:mm:ss from an hour, whole seconds, no decimal (one formatter, fmtClock); storage unchanged.
-Today has no Strength card (rejected: moving a slimmer one to Records). Personal Progress is three pills, Goals · Records · Body weight: Cardio
+Today has no Strength card (rejected: moving a slimmer one to Records). Personal Progress is three pills (replaces 2026-11-01's five), Goals · Records · Body weight: Cardio
 is a Records section, Performance a page opened from Records (rejected: a fourth pill). The exercise sheet shows Sets, Reps, Effort, Rest; the rest
 sits in "More settings", which opens itself when in use; superset keeps its own button (rejected: a setting).
 
@@ -45,8 +45,6 @@ a `scheduled_workouts` table). It counts like a plan session; a rest day's Today
 
 **2026-11-08** — A first-ever log is not a PR; one trophy per best set. On the plan page, occasional and destructive actions sit behind ⋯
 (reverses 2026-10-16); the app-wide rule is [its own row](bugs/2026-11-08-no-app-wide-rule-for-menu-vs-on-screen-buttons.md).
-
-**2026-11-01** — Personal Progress pills: Goals · Records · Performance · Bodyweight · Cardio; Performance: Lifts · Sessions · Blocks.
 
 **2026-10-31** — Personal view has four destinations: Today, Train, Progress, More (supersedes D2's 5-item bar). Coach and client unchanged.
 

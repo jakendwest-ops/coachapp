@@ -13,8 +13,7 @@ with coach/client/solo roles. See [vision.md](vision.md).
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes.
-Jake's 2026-12-06 rows (`docs/bugs/2026-12-06-*`): seven built (times, charts), three in a prototype.
+Last shipped: **`v2026.12.2`** (2026-12-06): calories for time, the UX audit, and Jake's 2026-12-06 rows, all built.
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -34,11 +33,9 @@ Jake's 2026-12-06 rows (`docs/bugs/2026-12-06-*`): seven built (times, charts), 
 
 ## Immediate Next Actions
 
-1. Jake's phone check of every release since `v2026.09.14` and his answers to the open questions ([roadmap.md](roadmap.md), [current-sprint.md](current-sprint.md)).
-2. Read the release plan's "START HERE", answer its questions, then start the next unbuilt release.
-3. Housekeeping still open: the ungraded-prediction backlog and duplicate ids ([technical-debt.md](technical-debt.md)).
-4. Start sessions on this repo's folder and let `/hello-claude` run.
-5. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
+1. Jake's phone check of `v2026.12.2` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
+2. The next build in Jake's order ([current-sprint.md](current-sprint.md)).
+3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
 
 ## Important Reference Documents
