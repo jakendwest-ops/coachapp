@@ -268,11 +268,11 @@ async function renderLiftPage() {
   const unitText = window._unitPrefs.weight
   if (bests.length > 1) {
     const asc = [...bests].reverse()
-    _renderMetricChart('pb-hist-chart', { labels: asc.map(b => _pwFmtShort(b.recorded_at)), dates: asc.map(b => b.recorded_at),series: [{ label: `1RM (${unitText})`, data: asc.map(b => dispNum(parseFloat(b.one_rm_kg))), colour: _METRIC_COLORS.topWeight, fill: true }], height: true, legend: false, yFormat: v => `${_tickNum(v)} ${unitText}` })
+    _renderMetricChart('pb-hist-chart', { labels: asc.map(b => _pwFmtShort(b.recorded_at)), dates: asc.map(b => b.recorded_at),series: [{ label: `1RM (${unitText})`, data: asc.map(b => dispNum(parseFloat(b.one_rm_kg))), colour: _METRIC_COLORS.topWeight, fill: true }], height: true, legend: false, yFormat: v => `${_tickNum(v)} ${unitText}`, caption: 'Your 1RM each time you recorded one.' })
   }
   if (!hist.error) {
     const pts = _pbE1rmPoints(hist.sessions)
-    if (pts.length) _renderMetricChart('pb-e1rm-chart', { labels: pts.map(p => _pwFmtShort(p.date)), dates: pts.map(p => p.date),series: [{ label: `Estimated 1RM (${unitText})`, data: pts.map(p => dispNum(p.kg)), colour: _METRIC_COLORS.e1rm, fill: true }], height: true, legend: false, yFormat: v => `${_tickNum(v)} ${unitText}` })
+    if (pts.length) _renderMetricChart('pb-e1rm-chart', { labels: pts.map(p => _pwFmtShort(p.date)), dates: pts.map(p => p.date),series: [{ label: `Estimated 1RM (${unitText})`, data: pts.map(p => dispNum(p.kg)), colour: _METRIC_COLORS.e1rm, fill: true }], height: true, legend: false, yFormat: v => `${_tickNum(v)} ${unitText}`, caption: 'Your best estimated 1RM in each session.' })
   }
 }
 
@@ -460,6 +460,40 @@ async function delete1RM(id, clientId) {
 // and unconverted.
 const _PERF_TIME_UNITS = new Set(['min', 'sec'])
 
+// A time is typed and read as a clock time (Jake, 2026-12-06: "22.83 minutes is not a real time"). Storage is unchanged:
+// `min` rows hold minutes and `sec` rows hold seconds, as decimals, so every comparison and conversion above still works.
+// Functions, not consts: app-core's PB form calls them, and it loads first.
+function _perfIsTime(unit) { return _PERF_TIME_UNITS.has(unit) }
+// "22:50" or "1:02:30" (or a plain number, taken in the unit itself) to the stored number. NaN when it is not a time.
+function _perfParseValue(raw, unit) {
+  const s = String(raw ?? '').trim()
+  if (!s) return NaN
+  if (!_perfIsTime(unit) || !s.includes(':')) return /^\d*\.?\d+$/.test(s) ? parseFloat(s) : NaN      // no minus: a time, a distance or a load is never negative
+  const parts = s.split(':')
+  if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN
+  const nums = parts.map(Number)
+  if (nums.slice(1).some(n => n >= 60)) return NaN                       // 22:75 is a typo, not 23:15
+  const secs = nums.reduce((t, n) => t * 60 + n, 0)
+  return unit === 'min' ? secs / 60 : secs
+}
+// The stored number as a person writes it: a time as 22:50 (1:02:30 past an hour; under a minute in seconds as "45.2 sec"), anything else as "value unit".
+function _perfFmtValue(value, unit) {
+  const v = Number(value)
+  if (!_perfIsTime(unit) || !Number.isFinite(v)) return `${value ?? ''}${unit ? ' ' + unit : ''}`
+  const total = unit === 'min' ? v * 60 : v
+  if (total < 60) return `${Math.round(total * 10) / 10} sec`
+  const secs = Math.round(total), h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), r = secs % 60
+  const pad = n => String(n).padStart(2, '0')
+  return h ? `${h}:${pad(m)}:${pad(r)}` : `${m}:${pad(r)}`
+}
+// The value box follows the unit: a time takes mm:ss (a keyboard with ':'), anything else a number pad.
+function _perfValueInputSync(input, unit) {
+  if (!input) return
+  const time = _perfIsTime(unit)
+  input.setAttribute('inputmode', time ? 'text' : 'decimal')
+  input.placeholder = time ? (unit === 'min' ? 'e.g. 22:50' : 'e.g. 1:05 or 58.3') : 'e.g. 120'
+}
+
 // PERF_CATEGORIES (app-runner.js) lets the SAME exercise name be logged in either unit of a pair
 // (kg/lbs, cm/in, min/sec, km/mi) — the unit is a free per-entry dropdown choice, not fixed per
 // exercise. _bestPerfLog compares raw `value`s, so two records must be converted to a common base
@@ -471,6 +505,11 @@ const _PERF_UNIT_BASE = {
   sec: v => v, min: v => v * 60,
   km: v => v, mi: v => v * 1.609344,
   reps: v => v,
+}
+// Two units measure the same thing (kg/lbs, cm/in, sec/min, km/mi), so one converts to the other.
+function _perfSameKind(a, b) {
+  const kind = { kg: 'w', lbs: 'w', cm: 'l', in: 'l', sec: 't', min: 't', km: 'd', mi: 'd' }
+  return Object.prototype.hasOwnProperty.call(kind, a) && kind[a] === kind[b]
 }
 function _perfBaseValue(unit, value) {
   // hasOwnProperty, not a bare `_PERF_UNIT_BASE[unit]`: `unit` is free text in the database, and a row
@@ -544,11 +583,11 @@ async function renderClientPerformance(clientId, el, opts = {}) {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
           <div>
             <label style="font-size:var(--text-sm, 11px);color:var(--text-muted);font-weight:600;display:block;margin-bottom:4px">Value</label>
-            <input id="pl-value" type="number" step="0.01" class="field-input" placeholder="e.g. 120">
+            <input id="pl-value" type="text" inputmode="${_perfIsTime(_preferredPerfUnit(cats[0].units)) ? 'text' : 'decimal'}" autocomplete="off" class="field-input" placeholder="${_perfIsTime(_preferredPerfUnit(cats[0].units)) ? 'e.g. 22:50' : 'e.g. 120'}">
           </div>
           <div>
             <label style="font-size:var(--text-sm, 11px);color:var(--text-muted);font-weight:600;display:block;margin-bottom:4px">Unit</label>
-            <select id="pl-unit" class="field-input">
+            <select id="pl-unit" class="field-input" onchange="_perfValueInputSync(document.getElementById('pl-value'), this.value)">
               ${cats[0].units.map(u => `<option value="${u}"${u === _preferredPerfUnit(cats[0].units) ? ' selected' : ''}>${u}</option>`).join('')}
             </select>
           </div>
@@ -599,7 +638,7 @@ async function renderClientPerformance(clientId, el, opts = {}) {
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:10px">
-                  <span style="font-size:15px;font-weight:700;color:${colour}">${escapeHtml(String(best.value))} ${escapeHtml(best.unit || '')}</span>
+                  <span style="font-size:15px;font-weight:700;color:${colour}" data-perf-best>${escapeHtml(_perfFmtValue(best.value, best.unit))}</span>
                   <span style="font-size:var(--text-xs, 10px);font-weight:700;background:gold;color:#78350f;padding:2px 7px;border-radius:var(--radius-xs, 4px)">PB</span>
                   <span id="perf-chevron-${slug}" style="color:var(--text-muted);font-size:var(--text-md, 12px);transition:transform 0.2s">▼</span>
                 </div>
@@ -633,7 +672,7 @@ async function renderClientPerformance(clientId, el, opts = {}) {
                     <tr style="border-top:${i > 0 ? '1px solid var(--border)' : 'none'}">
                       <td style="padding:9px 14px;font-size:var(--legacy-text-12-5, 12.5px);color:var(--text-muted)">${r.date}</td>
                       <td style="padding:9px 14px;text-align:right;font-size:13px;font-weight:${isBest ? '700' : '500'};color:${isBest ? colour : 'var(--text)'}">
-                        ${escapeHtml(String(r.value))} ${escapeHtml(r.unit || '')}
+                        ${escapeHtml(_perfFmtValue(r.value, r.unit))}
                         ${isBest ? `<span style="font-size:var(--text-2xs, 9px);font-weight:700;background:gold;color:#78350f;padding:1px 5px;border-radius:var(--legacy-radius-3, 3px);margin-left:4px">PB</span>` : ''}
                       </td>
                       <td style="padding:9px 14px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(r.notes || '—')}</td>
@@ -681,9 +720,13 @@ async function renderClientPerformance(clientId, el, opts = {}) {
     Object.entries(byName).forEach(([name, records]) => {
       const slug      = name.replace(/[^a-z0-9]/gi,'_') + '_' + cat.id
       const chartData = [...records].reverse()
+      const unit = chartData[chartData.length - 1]?.unit || ''
+      // One record can be logged in min one day and sec another: each point is put in the newest row's unit, or 1500 sec would plot as 1500 min.
+      const inUnit = r => (r.unit === unit || !_perfSameKind(r.unit, unit) ? r.value : _perfBaseValue(r.unit, r.value) / _perfBaseValue(unit, 1))
       window.__perfChartData[slug] = {
         labels: chartData.map(r => r.date),
-        values: chartData.map(r => r.value),
+        values: chartData.map(inUnit),
+        unit,
         colour
       }
     })
@@ -709,6 +752,9 @@ function togglePerfHistory(slug) {
       labels: d.labels,
       series: [{ data: d.values, colour: d.colour, fill: true }],
       legend: false,
+      caption: _perfIsTime(d.unit) ? 'Each time you logged it. Lower is faster.' : 'Each time you logged it.',
+      // A time reads as one on the axis and in the tap-for-details too (22:50, not 22.83).
+      ...(_perfIsTime(d.unit) ? { yFormat: v => _perfFmtValue(v, d.unit), tooltipLabel: ctx => _perfFmtValue(ctx.parsed.y, d.unit) } : {}),
     })
   }
 }
@@ -732,6 +778,7 @@ function updatePerfUnits() {
   const preferred = _preferredPerfUnit(catDef.units)
   unitSel.innerHTML = catDef.units.map(u => `<option value="${u}"${u === preferred ? ' selected' : ''}>${u}</option>`).join('')
   if (nameSel) nameSel.placeholder = catDef.placeholder
+  _perfValueInputSync(document.getElementById('pl-value'), unitSel.value)
 }
 
 async function savePerformanceLog(clientId) {
@@ -744,6 +791,8 @@ async function savePerformanceLog(clientId) {
   const notes    = document.getElementById('pl-notes')?.value?.trim()
 
   if (!category || !date || !name || !value || !unit) { showToast('Please fill in all required fields.', 'warn', 3000); return }
+  const num = _perfParseValue(value, unit)
+  if (!Number.isFinite(num)) { showToast(_perfIsTime(unit) ? 'Enter the time as minutes:seconds, e.g. 22:50.' : 'Enter a number.', 'warn', 3000); return }
 
   log.info('savePerformanceLog', 'inserting performance record', { clientId, category })
   const { data: { user }, error: authErr } = await db.auth.getUser()
@@ -760,7 +809,7 @@ async function savePerformanceLog(clientId) {
     date,
     category,
     name,
-    value: parseFloat(value),
+    value: num,
     unit,
     notes: notes || null
   })
@@ -1006,6 +1055,7 @@ async function renderClientWeight(clientId, el) {
         // `_tickNum` rounds before the unit is appended. The old callback printed the raw value, which
         // is what produced "20.800000000000004%" on the body-fat axis in Jake's screenshot.
         yFormat: v => `${_tickNum(v)} ${window._unitPrefs.weight}`,
+        caption: hasBf ? 'Each weigh-in; dashed is the 7-day average, body fat on the right.' : 'Each weigh-in; dashed is the 7-day average.',
       })
     }
 
@@ -2175,6 +2225,7 @@ function _expandPerfSessionExercise(i, ei) {
     series: [{ data: hist.map(h => h.m.main.raw), colour: _METRIC_COLORS.topWeight, fill: true }],
     height: true,
     legend: false,
+    caption: 'Your top set each time you did this lift.',
   })
 }
 
@@ -2419,6 +2470,7 @@ async function renderProgressWeight(el) {
       height: true,
       legend: false,
       yFormat: v => `${_tickNum(v)} bpm`,
+      caption: 'Your resting heart rate at each weigh-in.',
     })
   }
 }
@@ -2503,6 +2555,7 @@ function _drawWeightChart() {
     height: true,   // the canvas sits in a fixed-height box, so aspect ratio must not drive it
     stepSize: weightUnit === 'lb' ? 1 : 0.5,
     yFormat: v => `${_tickNum(v)} ${weightUnit}`,
+    caption: pwSeries.length > 2 ? 'Each weigh-in; dashed is the 7-day average, body fat on the right.' : 'Each weigh-in; dashed is the 7-day average.',
   })
 }
 
@@ -3178,6 +3231,7 @@ function _renderBlockComparison() {
   _renderMetricChart('blk-chart', {
     labels, series, height: true, legend: series.length > 1,
     yFormat: v => active[3](_tickNum(v)),
+    caption: B ? 'This block week by week; dashed is the block before.' : 'This block week by week.',
   })
 }
 
@@ -3462,6 +3516,8 @@ function _chartTheme() {
     surface: pick('--surface', 'white'),   // the hollow centre of a selected chart point
     // Neutral grey at low alpha reads on both themes; the coach chart's rgba(0,0,0,.05) vanished on dark.
     grid: 'rgba(150,150,150,0.14)',
+    // Axis labels on a single-axis chart (2026-12-06 look): the muted text at lower strength, so the line leads.
+    quiet: _chartAlpha(pick('--text-muted', '#9ca3af'), 0.7),
   }
 }
 
@@ -3508,8 +3564,35 @@ function _chartCalendarTicks(min, max, most = 6) {
   const k = Math.ceil(ticks.length / most)
   return ticks.filter((_, i) => i % k === 0)
 }
+// The 2026-12-06 look (Jake approved it from the prototype): the main line has a gradient of its own colour fading to nothing beneath it, there is no
+// grid, the labels are quiet, and only the latest point carries a dot (the rest show on tap). Lines, axes and dates stay, so values remain readable.
+// The main line is every series the caller marked `fill: true`; with none marked, the first solid left-axis series, unless it says `fill: false`.
+/** @param {string} colour @param {number} a */
+function _chartAlpha(colour, a) {
+  const c = String(colour || '').trim()
+  let m = /^#([0-9a-f]{3})$/i.exec(c)
+  if (m) return `rgba(${[...m[1]].map(h => parseInt(h + h, 16)).join(',')},${a})`
+  m = /^#([0-9a-f]{6})/i.exec(c)
+  if (m) return `rgba(${[0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)).join(',')},${a})`
+  m = /^rgba?\(([^)]+)\)$/i.exec(c)
+  if (m) return `rgba(${m[1].split(',').slice(0, 3).join(',')},${a})`
+  return c
+}
+// A one-line caption under a chart, saying what it shows. Kept as the canvas wrapper's next sibling, replaced on every redraw.
+/** @param {HTMLElement} el @param {string} [text] */
+function _chartCaption(el, text) {
+  const host = el.parentElement && el.parentElement.children.length === 1 ? el.parentElement : el
+  const next = host.nextElementSibling
+  const old = next && next.hasAttribute('data-chart-caption') ? next : null
+  if (!text) { old?.remove(); return }
+  const p = old || document.createElement('p')
+  p.className = 'chart-cap'
+  p.setAttribute('data-chart-caption', '')
+  p.textContent = text
+  if (!old) host.insertAdjacentElement('afterend', p)
+}
 /** @param {string|HTMLCanvasElement} target @param {Record<string, any>} [opts] */
-function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange, legend, height, tooltipUnit, stepSize, selectedIndex, onPick, tooltipLabel, dates } = {}) {
+function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange, legend, height, tooltipUnit, stepSize, selectedIndex, onPick, tooltipLabel, dates, caption } = {}) {
   const el = typeof target === 'string' ? document.getElementById(target) : target
   if (!el || !Array.isArray(series) || !series.length) return null
   // Resolve by CANVAS, so an instance created by any path — including one this registry lost track of
@@ -3523,33 +3606,52 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
   const fmtY = yFormat || (v => String(_tickNum(v)))
   const fmtY2 = y2Format || (v => _tickNum(v) + '%')
   const xs = Array.isArray(dates) ? dates.map(_chartDayNo) : null
+  const marked = series.some(s => s.fill === true)
+  const mainIdx = series.findIndex(s => s.axis !== 'y2' && !s.dashed)
+  const isMain = (s, i) => marked ? s.fill === true : (i === mainIdx && s.fill !== false)
 
   const chart = new Chart(el.getContext('2d'), {
     type: 'line',
     data: {
       labels: labels || [],      // kept with `dates` too: a linear axis ignores them, and the runner's sheet and its specs still read them
-      datasets: series.map(s => {
+      datasets: series.map((s, si) => {
         const colour = s.colour || t.accent
-        const baseR = s.pointRadius != null ? s.pointRadius : 3
+        const main = isMain(s, si)
+        // The latest point with a value: the one dot a line shows. A series given its own pointRadius (the Best marker, a Today point, an average's 0) keeps it.
+        // Spaced by date, the latest is the one furthest right, whatever order the caller's rows came in.
+        let lastI = -1; (s.data || []).forEach((v, i) => { if (v != null && (lastI < 0 || !xs || xs[i] >= xs[lastI])) lastI = i })
+        const ownR = s.pointRadius != null
+        const baseR = ownR ? s.pointRadius : 0
         const pickIdx = typeof selectedIndex === 'function' ? selectedIndex : null
+        const rFor = i => (ownR ? baseR : (i === lastI ? 4.5 : 0))
         return {
           label: s.label || '',
           data: xs ? (s.data || []).map((y, i) => ({ x: xs[i], y })) : s.data,
           // By date the axis ends exactly at the first and last point, so a large end marker (the Best / selected ring) would be cut in half at the edge.
           ...(xs ? { clip: false } : {}),
           borderColor: colour,
-          // Alpha suffix on a hex, matching the palette's existing convention.
-          backgroundColor: s.fill ? (colour.length === 7 ? colour + '18' : colour) : 'transparent',
-          borderWidth: 2,
+          // The gradient is drawn against the plot area, so it is built on each draw (the area is only known then).
+          backgroundColor: main ? (c => {
+            const area = c.chart.chartArea
+            if (!area) return _chartAlpha(colour, 0.2)
+            const g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom)
+            g.addColorStop(0, _chartAlpha(colour, 0.45))
+            g.addColorStop(1, _chartAlpha(colour, 0))
+            return g
+          }) : 'transparent',
+          borderWidth: main ? 2.5 : 2,
           borderDash: s.dashed ? [4, 3] : undefined,
-          fill: !!s.fill,
-          tension: 0.3,
+          borderCapStyle: 'round',
+          borderJoinStyle: 'round',
+          fill: main ? 'start' : false,
+          tension: 0.35,
           // A selected point is at least 6, but a series whose own points are bigger (the Lifts chart's Best marker, 8) keeps its size.
-          pointRadius: pickIdx ? (c => (c.dataIndex === pickIdx() ? Math.max(6, baseR) : baseR)) : baseR,
+          pointRadius: c => (pickIdx && c.dataIndex === pickIdx() ? Math.max(6, baseR) : rFor(c.dataIndex)),
           pointHoverRadius: Math.max(5, baseR),
+          // The latest point is ringed in the page's surface colour, so it reads as a dot sitting on the line.
           pointBackgroundColor: pickIdx ? (c => (c.dataIndex === pickIdx() ? t.surface : colour)) : colour,
-          pointBorderColor: colour,
-          pointBorderWidth: pickIdx ? (c => (c.dataIndex === pickIdx() ? 3 : 1)) : 1,
+          pointBorderColor: c => (!ownR && c.dataIndex === lastI && !(pickIdx && c.dataIndex === pickIdx()) ? t.surface : colour),
+          pointBorderWidth: c => (pickIdx && c.dataIndex === pickIdx() ? 3 : !ownR && c.dataIndex === lastI ? 2 : 1),
           spanGaps: !!s.spanGaps,
           yAxisID: s.axis === 'y2' ? 'y2' : 'y',
         }
@@ -3580,8 +3682,8 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
       scales: {
         x: xs
           // Bounded by the data; with every point on ONE day (one session, a first weigh-in) a day either side, or the axis has no width to draw in (review, 2026-11-18).
-          ? { type: 'linear', min: Math.min(...xs) - (Math.min(...xs) === Math.max(...xs) ? 1 : 0), max: Math.max(...xs) + (Math.min(...xs) === Math.max(...xs) ? 1 : 0), afterBuildTicks: axis => { axis.ticks = _chartCalendarTicks(axis.min, axis.max).map(value => ({ value })) }, ticks: { color: t.muted, font: { size: 10 }, maxRotation: 0, callback: v => _chartDayLabel(v) }, grid: { display: false } }
-          : { ticks: { color: t.muted, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }, grid: { display: false } },
+          ? { type: 'linear', min: Math.min(...xs) - (Math.min(...xs) === Math.max(...xs) ? 1 : 0), max: Math.max(...xs) + (Math.min(...xs) === Math.max(...xs) ? 1 : 0), afterBuildTicks: axis => { axis.ticks = _chartCalendarTicks(axis.min, axis.max).map(value => ({ value })) }, ticks: { color: t.quiet, font: { size: 10 }, maxRotation: 0, callback: v => _chartDayLabel(v) }, grid: { display: false }, border: { display: false } }
+          : { ticks: { color: t.quiet, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 6 }, grid: { display: false }, border: { display: false } },
         // On a DUAL-axis chart each axis is tinted to match its own series, so the reader can tell
         // which scale belongs to which line. The coach weight chart did this (indigo left / amber
         // right) and the first cut of this helper flattened both to muted — which is unreadable
@@ -3590,12 +3692,13 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
         // stepSize is opt-in. Both weight charts set it (0.5 kg / 1 lb) because without it a tight
         // auto-range over two close readings makes Chart.js pick sub-0.1 steps, and _tickNum's 1-dp
         // rounding then collapses adjacent ticks into duplicate labels — "88.2, 88.3, 88.3".
-        y: { position: 'left', ...(yRange || {}), ticks: { color: hasRight ? (series.find(s => s.axis !== 'y2')?.colour || t.muted) : t.muted, font: { size: 11 }, callback: fmtY, ...(stepSize ? { stepSize } : {}) }, grid: { color: t.grid } },
-        ...(hasRight ? { y2: { position: 'right', ticks: { color: series.find(s => s.axis === 'y2')?.colour || t.muted, font: { size: 11 }, callback: fmtY2 }, grid: { drawOnChartArea: false } } } : {}),
+        y: { position: 'left', ...(yRange || {}), ticks: { color: hasRight ? (series.find(s => s.axis !== 'y2')?.colour || t.muted) : t.quiet, font: { size: 10 }, callback: fmtY, ...(stepSize ? { stepSize } : { maxTicksLimit: 5 }) }, grid: { display: false }, border: { display: false } },
+        ...(hasRight ? { y2: { position: 'right', ticks: { color: series.find(s => s.axis === 'y2')?.colour || t.muted, font: { size: 10 }, maxTicksLimit: 5, callback: fmtY2 }, grid: { display: false }, border: { display: false } } } : {}),
       },
     },
   })
   _activeCharts.push(chart)
+  _chartCaption(el, caption)      // after the draw: a chart that throws leaves no caption beside its error note
   return chart
 }
 
@@ -4003,7 +4106,7 @@ function _xsRender(host) {
     pills + plainHead +
     (chartNote
       ? `<div class="xs-empty" data-xs-chartnote>${escapeHtml(chartNote)}</div>`
-      : `<div class="xs-chart"><canvas id="${escapeHtml(st.opts.chartId || 'xs-chart')}" data-xs-chart role="img" aria-label="${escapeHtml(M.noun)} for each session"></canvas></div>${plainBest}<div class="xs-hint">Tap a point or a session to see its numbers.</div>`) +
+      : `<div class="xs-chart"><canvas id="${escapeHtml(st.opts.chartId || 'xs-chart')}" data-xs-chart role="img" aria-label="${escapeHtml(M.noun)} for each session"></canvas></div>${plainBest}<div class="xs-hint">Tap the chart or a session to see its numbers.</div>`) +
     `<div data-xs-strip>${_xsStripHtml(st)}</div>${_xsRecsHtml(model.rec)}<div data-xs-hist>${_xsHistHtml(st)}</div></div>`
   if (!chartNote) {
     try { st.chart = _xsDraw(host, key) }
@@ -4032,6 +4135,7 @@ function _xsDraw(host, key) {
     labels, series, height: true, legend: false,
     // Spaced by date (2026-11-18, audit backlog #5), as Bodyweight is; the runner's in-progress "Today" point sits on today's date.
     dates: hist.map(s => s.date).concat(today ? [_ymdLocal(new Date())] : []),
+    caption: today ? `Your ${M.noun} each session; dashed is today so far.` : `Your ${M.noun} each session.`,
     yFormat: v => `${_tickNum(v)} ${M.unit()}`,      // the unit on the axis (2026-11-17): the ticks were bare numbers
     selectedIndex: () => _xsSelIndex(st),
     onPick: i => { const s = st.plotted[i]; if (s) { st.sel = s.key; _xsRefreshSel(host) } },
@@ -4238,12 +4342,13 @@ function _renderPerfExerciseList(query) {
       _renderMetricChart(canvas, {
         labels,
         series: [
-          { label: 'Left',  data: labels.map(k => byLabel.get(k).l), colour: _METRIC_COLORS.topWeight, spanGaps: true },
+          { label: 'Left',  data: labels.map(k => byLabel.get(k).l), colour: _METRIC_COLORS.topWeight, spanGaps: true, fill: false },
           { label: 'Right', data: labels.map(k => byLabel.get(k).r), colour: _METRIC_COLORS.bestHeight, dashed: true, spanGaps: true },
         ],
         height: true,
         legend: true,
         yFormat: v => fmtWeight(_tickNum(v)),
+        caption: 'Left solid, right dashed. A gap between them is an imbalance.',
       })
       return
     }
@@ -4262,6 +4367,7 @@ function _renderPerfExerciseList(query) {
       // a bare parseFloat with no rounding, so without this a tick of 87.30000000000001 still rendered
       // raw. Rounding to 1dp is safe for every formatter here, including the seconds-based pace ones.
       yFormat: v => r.active[3](_tickNum(v)),
+      caption: 'Each session, over the range you picked.',
     })
   }
   // One card's tap: bring that card alone in line with its state. The other cards' charts are left running.

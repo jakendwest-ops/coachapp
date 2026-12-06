@@ -10,3 +10,5 @@ closing_conditions: "Progress has fewer top pills, Cardio's records live in Reco
 # Progress has too many pills, and Cardio duplicates Records
 
 Progress shows five pills (Goals, Records, Performance, Bodyweight, Cardio) in two rows at phone width; the third is cut off. Jake: the pills make the page look crowded; Cardio being its own pill is redundant because that information belongs in Records; if the pills need cutting, another page can be made for what moves out.
+
+Closes when: Progress shows the three pills Jake chose with Cardio inside Records, and Jake confirms it on his phone.

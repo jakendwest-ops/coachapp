@@ -15,13 +15,13 @@ async function saveClientPB(clientId) {
   const val = (id) => document.getElementById(id)?.value ?? ''
   const name     = val('cpb-name').trim()
   const category = val('cpb-category')
-  const value    = parseFloat(val('cpb-value'))
   const unit     = val('cpb-unit').trim()
+  const value    = _perfParseValue(val('cpb-value'), unit)      // 22:50 for a time (app-progress.js), a plain number otherwise
   const date     = val('cpb-date')
   const notes    = val('cpb-notes').trim()
 
   if (!errorEl) { log.error('saveClientPB', 'no error element — form not mounted'); return }
-  if (!name || isNaN(value) || !unit || !date) { errorEl.textContent = 'Name, value, unit and date are required.'; return }
+  if (!name || isNaN(value) || !unit || !date) { errorEl.textContent = _perfIsTime(unit) && val('cpb-value').trim() ? 'Enter the time as minutes:seconds, e.g. 22:50.' : 'Name, value, unit and date are required.'; return }
 
   // The unit must belong to the chosen category. It was a free-text box, which is how one real
   // account ended up with `Kg` (matching nothing in _PERF_UNIT_BASE, so it falls through unconverted)

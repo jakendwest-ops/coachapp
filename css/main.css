@@ -1300,6 +1300,10 @@ body:has(.modal-overlay:not([style*="display:none"]):not([style*="display: none"
 .xs-pill[aria-pressed="true"] { color: white; }
 .xs-chart { position: relative; height: 150px; }
 .xs-hint { font-size: var(--text-sm); color: var(--text-muted); margin: 6px 0 12px; }
+/* The one line under every chart saying what it shows (2026-12-06; _chartCaption in app-progress.js). */
+.chart-cap { font-size: var(--text-xs, 12px); color: var(--text-muted); margin: 6px 0 0; line-height: 1.4; }
+/* A chart box hidden (too few points, a folded panel) takes its caption with it. */
+[hidden] + .chart-cap, [style*="display: none"] + .chart-cap, [style*="display:none"] + .chart-cap { display: none; }
 .xs-empty { padding: 14px 0; text-align: center; font-size: var(--text-base); color: var(--text-muted); }
 .xs-sel { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .xs-selname { font-size: var(--text-base); font-weight: 700; }

@@ -113,7 +113,7 @@ test.describe('Performance > Lifts: the chart says what it shows (2026-11-01)', 
     })
     expect(r.radius, 'bigger than the selection ring (6)').toBe(8)
     expect(r.hover, 'does not shrink on touch').toBeGreaterThanOrEqual(8)
-    expect(r.line, 'an ordinary point is unchanged').toBe(3)
+    expect(r.line, 'an ordinary point carries no dot since the 2026-12-06 chart look (only the latest does; taps still pick it)').toBe(0)
   })
 
   test('a one-session lift says so, and shows no change line', async ({ page }) => {

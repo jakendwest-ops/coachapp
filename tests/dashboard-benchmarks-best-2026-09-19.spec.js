@@ -29,16 +29,16 @@ const CASES = [
   { key: 'cm-in', category: 'body_metric', show: '30 in',
     title: 'mixed cm / in, best is the NEWEST: 60 cm then 30 in (76.2 cm) shows 30 in',
     rows: [{ value: 60, unit: 'cm', daysAgo: 1 }, { value: 30, unit: 'in', daysAgo: 0 }] },
-  { key: 'sec', category: 'benchmark', show: '180 sec',
-    title: 'benchmark time: 200 sec then 180 sec shows 180 sec (lower is better)',
+  { key: 'sec', category: 'benchmark', show: '3:00',        // a time reads as minutes:seconds since 2026-12-06
+    title: 'benchmark time: 200 sec then 180 sec shows 3:00 (lower is better)',
     rows: [{ value: 200, unit: 'sec', daysAgo: 1 }, { value: 180, unit: 'sec', daysAgo: 0 }] },
   { key: 'km', category: 'cardio', show: '10 km',
     title: 'cardio distance: 5 km then 10 km shows 10 km (higher is better)',
     rows: [{ value: 5, unit: 'km', daysAgo: 1 }, { value: 10, unit: 'km', daysAgo: 0 }] },
   // Behaviour that must NOT change: a cardio TIME was already lower-is-better, so this passes before the
   // fix and after it. It pins that the fix did not flip the one case the old rule got right.
-  { key: 'min', category: 'cardio', show: '24 min',
-    title: 'cardio time is still lower-is-better: 25 min then 24 min shows 24 min (unchanged)',
+  { key: 'min', category: 'cardio', show: '24:00',       // minutes:seconds since 2026-12-06
+    title: 'cardio time is still lower-is-better: 25 min then 24 min shows 24:00',
     rows: [{ value: 25, unit: 'min', daysAgo: 1 }, { value: 24, unit: 'min', daysAgo: 0 }] },
 ]
 
@@ -113,6 +113,23 @@ test.describe('Personal Bests page - best record per name', () => {
       await seedRows(page, clientId, name, 'cardio', [{ value: 5, unit: '__proto__', daysAgo: 0 }])
       const host = await recordsFor(page, clientId)
       await expect(host).toContainText(name)
+    } finally {
+      await removeRows(page, clientId, name)
+    }
+  })
+
+  // One record logged in sec then in min (2026-12-06 review): the chart puts every point in the newest row's unit, so 1500 sec plots as 25 (min) beside 23,
+  // and its axis reads 25:00 - not 1500 formatted as minutes (25:00:00).
+  test('CLIENT: a time logged in sec then in min charts in one unit', async ({ page }) => {
+    await loginAsClient(page)
+    const clientId = await ownClientId(page)
+    const name = `[E2E-PB] sec-min ${Date.now()}`
+    try {
+      await seedRows(page, clientId, name, 'cardio', [{ value: 1500, unit: 'sec', daysAgo: 1 }, { value: 23, unit: 'min', daysAgo: 0 }])
+      await recordsFor(page, clientId)
+      const d = await page.evaluate(name => Object.entries(window.__perfChartData || {}).find(([k]) => k.startsWith(name.replace(/[^a-z0-9]/gi, '_')))?.[1], name)
+      expect(d.unit).toBe('min')
+      expect(d.values).toEqual([25, 23])
     } finally {
       await removeRows(page, clientId, name)
     }

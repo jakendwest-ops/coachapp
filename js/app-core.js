@@ -551,6 +551,7 @@ function _pbSyncUnits() {
   const unitEl = document.getElementById('cpb-unit')
   if (!cat || !unitEl) return
   unitEl.innerHTML = _pbUnitOptions(cat)
+  _perfValueInputSync(document.getElementById('cpb-value'), unitEl.value)      // a time takes 22:50 (app-progress.js)
   const ph = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : []).find(c => c.id === cat)?.placeholder
   const nameEl = document.getElementById('cpb-name')
   if (nameEl && ph) nameEl.placeholder = ph
@@ -569,8 +570,8 @@ function _pbFormHtml(clientId, { todayStr } = {}) {
       </select></div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
-      <div><label class="form-label">Value</label><input type="number" id="cpb-value" class="form-input" step="0.01"></div>
-      <div><label class="form-label">Unit</label><select id="cpb-unit" class="form-input">${_pbUnitOptions(first?.id)}</select></div>
+      <div><label class="form-label">Value</label><input type="text" id="cpb-value" class="form-input" autocomplete="off" inputmode="${_perfIsTime(first?.units?.[0]) ? 'text' : 'decimal'}" placeholder="${_perfIsTime(first?.units?.[0]) ? 'e.g. 22:50' : 'e.g. 120'}"></div>
+      <div><label class="form-label">Unit</label><select id="cpb-unit" class="form-input" onchange="_perfValueInputSync(document.getElementById('cpb-value'), this.value)">${_pbUnitOptions(first?.id)}</select></div>
       <div><label class="form-label">Date</label><input type="date" id="cpb-date" class="form-input" value="${escapeHtml(today)}"></div>
     </div>
     <div style="margin-bottom:8px"><label class="form-label">Notes <span style="color:var(--text-muted)">(optional)</span></label><input type="text" id="cpb-notes" class="form-input" placeholder="Any notes…"></div>

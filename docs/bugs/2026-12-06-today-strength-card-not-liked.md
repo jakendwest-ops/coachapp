@@ -10,3 +10,5 @@ closing_conditions: "Jake says what he wants instead and confirms the rebuilt ca
 # Jake does not like Today's Strength card
 
 Jake, on the Strength card on Today (6 weeks / 3 months / 1 year pills, 'Stronger on 4 of 4 lifts', four lifts with % pills): "I don't think I like this." What he dislikes is not yet known: ask before designing.
+
+Closes when: Jake says what he wants instead and confirms the rebuilt card on his phone.

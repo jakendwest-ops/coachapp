@@ -14,7 +14,7 @@ with coach/client/solo roles. See [vision.md](vision.md).
 ## Current Release Cycle
 
 Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes.
-Jake's 2026-12-06 phone check raised eight rows (`docs/bugs/2026-12-06-*`): four built, three in a prototype. See [current-sprint.md](current-sprint.md).
+Jake's 2026-12-06 rows (`docs/bugs/2026-12-06-*`): six built (mm:ss times, the chart look), three in a prototype. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -37,8 +37,7 @@ Jake's 2026-12-06 phone check raised eight rows (`docs/bugs/2026-12-06-*`): four
 1. Jake's phone check of every release since `v2026.09.14` and his answers to the open questions ([roadmap.md](roadmap.md), [current-sprint.md](current-sprint.md)).
 2. Read the release plan's "START HERE", answer its questions, then start the next unbuilt release.
 3. Housekeeping still open: the ungraded-prediction backlog and duplicate ids ([technical-debt.md](technical-debt.md)).
-4. Start the next session on this repo's folder (not the Vision OS one) and let `/hello-claude` run; confirm the guard per the
-   [bug row](bugs/2026-10-05-coachapp-session-ran-in-the-vault-folder-for-16-days.md).
+4. Start sessions on this repo's folder and let `/hello-claude` run.
 5. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
 

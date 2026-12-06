@@ -1383,7 +1383,8 @@ async function _dashRenderOwn(el, role) {
       ],
       legend: false,
       height: 70,
-      tooltipUnit: window._unitPrefs.weight
+      tooltipUnit: window._unitPrefs.weight,
+      caption: 'Each weigh-in; dashed is the 7-day average.',
     })
   }
   log.ok(isClient ? 'renderClientDashboard' : 'renderSoloDashboard', 'rendered', { clientId, goals: d.goals?.length, sessions: d.logs.length, upcoming: d.upcoming.length, streak: streak.mode })
