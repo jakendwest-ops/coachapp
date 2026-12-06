@@ -778,7 +778,7 @@ function updatePerfUnits() {
   const preferred = _preferredPerfUnit(catDef.units)
   unitSel.innerHTML = catDef.units.map(u => `<option value="${u}"${u === preferred ? ' selected' : ''}>${u}</option>`).join('')
   if (nameSel) nameSel.placeholder = catDef.placeholder
-  _perfValueInputSync(document.getElementById('pl-value'), unitSel.value)
+  _perfValueInputSync(document.getElementById('pl-value'), /** @type {HTMLSelectElement} */ (unitSel).value)
 }
 
 async function savePerformanceLog(clientId) {

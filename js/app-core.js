@@ -551,7 +551,7 @@ function _pbSyncUnits() {
   const unitEl = document.getElementById('cpb-unit')
   if (!cat || !unitEl) return
   unitEl.innerHTML = _pbUnitOptions(cat)
-  _perfValueInputSync(document.getElementById('cpb-value'), unitEl.value)      // a time takes 22:50 (app-progress.js)
+  _perfValueInputSync(document.getElementById('cpb-value'), /** @type {HTMLSelectElement} */ (unitEl).value)      // a time takes 22:50 (app-progress.js)
   const ph = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : []).find(c => c.id === cat)?.placeholder
   const nameEl = document.getElementById('cpb-name')
   if (nameEl && ph) nameEl.placeholder = ph
