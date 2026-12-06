@@ -13,7 +13,8 @@ with coach/client/solo roles. See [vision.md](vision.md).
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.2`** (2026-12-06): calories for time, the UX audit, and Jake's 2026-12-06 rows, all built.
+Last shipped: **`v2026.12.3`** (2026-12-06): Sound check, beeps after an interruption on screen, a finish beep that waits for the
+sound. Before it, `v2026.12.2`: calories for time, the UX audit, and Jake's 2026-12-06 rows.
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
