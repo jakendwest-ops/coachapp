@@ -684,6 +684,11 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 .row-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-meta { color: var(--text-muted); font-size: 12px; margin-top: 1px; }
 .row-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+/* Plans list: the facts line, then a description held to two lines until More opens it (2026-12-06). */
+.pl-facts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pl-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; }
+.pl-desc.is-open { display: block; -webkit-line-clamp: unset; }
+.pl-more { background: none; border: 0; padding: 6px 0 0; min-height: 32px; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; }
 
 /* ─── Badges ─────────────────────────────────────────────────────────────────── */
 .badge {

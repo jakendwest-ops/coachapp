@@ -203,7 +203,7 @@ test.describe('saveNewTemplate verifies the programme/phase it is about to write
 
     expect(result.err, 'no refusal message for the rightful user').toBe('')
     expect(state.tmpls.length, 'the template is created').toBe(1)
-    expect(state.tmpls[0]?.program_id, 'stamped with the programme it was created from').toBe(fx.progA)
+    expect(state.tmpls[0]?.program_id, 'a library workout since 2026-12-06: never stamped with the plan it was made from').toBeNull()
     expect(state.slots.length, 'and slotted into the day it was created from').toBe(1)
     expect(state.slots[0]?.template_id).toBe(state.tmpls[0]?.id)
     expect(state.slots[0]?.day_of_week).toBe(2)
@@ -250,7 +250,7 @@ test.describe('saveNewTemplate verifies the programme/phase it is about to write
     expect(role, 'must actually be in the solo role for this to mean anything').toBe('solo')
     expect(result.err, 'no refusal for a solo owner of the programme').toBe('')
     expect(state.tmpls.length).toBe(1)
-    expect(state.tmpls[0]?.program_id).toBe(fx.progA)
+    expect(state.tmpls[0]?.program_id).toBeNull()      // a library workout since 2026-12-06
     expect(state.tmpls[0]?.is_personal, 'a template made in Personal view is personal').toBe(true)
     expect(state.slots.length).toBe(1)
     expect(state.slots[0]?.day_of_week).toBe(3)

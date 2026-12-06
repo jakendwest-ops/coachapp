@@ -247,23 +247,27 @@ describe('_yourWorkoutsHtml - the page part', () => {
     assert.match(h, /data-yw-error/)
     assert.doesNotMatch(h, /yw-search|data-yw-empty/)
   })
-  test('the first page shows 20 of 45, a "Show 20 more" button and the count', () => {
+  // Jake, 2026-12-06: the list opens on 7, with Show more underneath; each Show more adds 20.
+  test('the first page shows 7 of 45, a "Show 20 more" button and the count', () => {
     const mine = Array.from({ length: 45 }, (_, i) => wk(`w${i}`, `Workout ${String(i).padStart(2, '0')}`))
     const h = render(data(mine))
-    assert.equal(itemsIn(h), 20)
+    assert.equal(itemsIn(h), 7)
     assert.match(h, /data-yw-more[^>]*>Show 20 more</)
-    assert.match(h, /Showing 20 of 45/)
+    assert.match(h, /Showing 7 of 45/)
   })
-  test('fewer than 21 workouts: no Show more and no count', () => {
-    const h = render(data(Array.from({ length: 20 }, (_, i) => wk(`w${i}`, `Workout ${i}`))))
-    assert.equal(itemsIn(h), 20)
+  test('7 workouts: no Show more and no count; 8 gives "Show 1 more"', () => {
+    const h = render(data(Array.from({ length: 7 }, (_, i) => wk(`w${i}`, `Workout ${i}`))))
+    assert.equal(itemsIn(h), 7)
     assert.doesNotMatch(h, /data-yw-more|data-yw-count/)
+    const h8 = render(data(Array.from({ length: 8 }, (_, i) => wk(`w${i}`, `Workout ${i}`))))
+    assert.equal(itemsIn(h8), 7)
+    assert.match(h8, /data-yw-more[^>]*>Show 1 more</)
   })
   test('Show more adds 20 and the last click adds what is left', () => {
     const mine = Array.from({ length: 45 }, (_, i) => wk(`w${i}`, `Workout ${i}`))
     render(data(mine))
     get('showMoreYourWorkouts')()
-    assert.equal(itemsIn(get('_ywListHtml')()), 40)
+    assert.equal(itemsIn(get('_ywListHtml')()), 27)
     get('showMoreYourWorkouts')()
     const last = get('_ywListHtml')()
     assert.equal(itemsIn(last), 45)
@@ -290,6 +294,6 @@ describe('_yourWorkoutsHtml - the page part', () => {
     render(data(mine))
     get('showMoreYourWorkouts')()
     get('filterYourWorkouts')('Workout')
-    assert.equal(itemsIn(get('_ywListHtml')()), 20)
+    assert.equal(itemsIn(get('_ywListHtml')()), 7)
   })
 })

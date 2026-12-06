@@ -1559,7 +1559,7 @@ async function saveNewTemplate() {
   const ctx = window._phaseWorkoutContext
   const back = window._newTemplateBack || null      // snapshotted with the rest, before the first await
   // Ownership BEFORE the first write, and on the PAIR. With a programme context this function writes
-  // twice using ids it was handed: a workout_templates row stamped with ctx.programId, then a
+  // twice using ids it was handed: a workout_templates row (stamped with ctx.programId until 2026-12-06, a library row since), then a
   // program_phase_workouts row keyed on ctx.phaseId. Neither was verified. Measured 2026-09-20
   // (tests/savenewtemplate-ownership-2026-09-20.spec.js, red first): RLS refuses the SECOND write for a
   // foreign coach but NOT the first — another coach's programme id was accepted into
@@ -1580,7 +1580,9 @@ async function saveNewTemplate() {
     is_personal: isPersonal,
     name,
     description,
-    program_id:  ctx?.programId || null
+    // Never stamped with the plan any more (Jake, 2026-12-06): a workout made from a plan's picker goes into the library like any
+    // other, and is wired into the day it was made for below. A program_id would have kept it out of the library for good.
+    program_id:  null
   }).select().single()
 
   if (error) { log.error('saveNewTemplate', 'insert failed', error); errorEl.textContent = error.message; return }
@@ -5697,8 +5699,10 @@ function _wkRows(mine, others, used, activeIds) {
 
 // The search: a name contains the typed text, whatever the case; blank shows everything.
 const _wkMatch = (rows, q) => { const s = (q || '').trim().toLowerCase(); return s ? rows.filter(r => (r.t.name || '').toLowerCase().includes(s)) : rows }
-const _WK_PAGE = 20
-const _wkMoreCount = (total, shown) => Math.max(0, Math.min(_WK_PAGE, total - shown))      // what "Show N more" would add
+// Your workouts opens on 7 (Jake, 2026-12-06: "capped at 7, with the 'show more' button underneath"); each Show more adds 20.
+const _WK_PAGE = 7
+const _WK_MORE = 20
+const _wkMoreCount = (total, shown) => Math.max(0, Math.min(_WK_MORE, total - shown))      // what "Show N more" would add
 const _WK_READ_CAP = 100      // the page reads the account's newest 100 workouts and the search covers those (the PT page will search on the server); at the cap the page says so
 // This page acts only on the account's OWN record: the id in an inline handler is the page's, but a console call could pass another (RLS would still refuse; this refuses first).
 const _wkIsOwnClient = id => !!id && id === window._soloClientId
@@ -5773,7 +5777,7 @@ function _ywItemHtml({ t, src, u, locked }) {
     </div>`
 }
 
-// The list under the search box: the matches, 20 at a time.
+// The list under the search box: the first 7 matches, then 20 more a tap.
 function _ywListHtml() {
   const all = _wkMatch(window._ywRows || [], _ywQ), part = all.slice(0, _ywShown), more = _wkMoreCount(all.length, part.length)
   if (!all.length) return `<p class="wk-sub" data-yw-nomatch>No workouts match "${escapeHtml(_ywQ.trim())}". <button type="button" class="wk-linkbtn" data-yw-clear onclick="filterYourWorkouts('')">Clear the search</button></p>`
@@ -5792,7 +5796,7 @@ function filterYourWorkouts(term) {
 
 function showMoreYourWorkouts() {
   const before = _ywShown
-  _ywShown += _WK_PAGE
+  _ywShown += _WK_MORE
   const host = document.getElementById('yw-list')
   if (!host) return
   host.innerHTML = _ywListHtml()

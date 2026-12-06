@@ -169,7 +169,7 @@ test.describe('Solo: the whole path', () => {
       const id = await page.evaluate(async (t) => (await db.from('goals').select('id').eq('title', t).single()).data.id, title)
       await page.evaluate((id) => showEditGoalModal(id, window._soloClientId), id)
       await expect(page.locator('#eg-title')).toBeVisible()
-      await expect(page.locator('#eg-current')).toHaveCount(0)
+      await expect(page.locator('#eg-current-wrap')).toHaveAttribute('hidden', '')   // there but hidden since 2026-12-06: Edit can switch tracking off
       await page.click('#edit-goal-modal .btn-primary')
       await expect(page.locator('#edit-goal-modal')).toHaveCount(0)
       expect(Number((await row(page, title)).current_value), 'an edit does not touch the number').toBe(100)

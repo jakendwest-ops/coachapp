@@ -6,6 +6,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-06** — Jake's phone check: a workout made from a plan's picker is a library workout (`program_id` no longer stamped; rejected:
+"this day only" plan-bound copies). A lift goal follows its best e1RM or heaviest set, by choice; Edit can switch tracking on.
+
 **2026-12-05** — From the approved prototype: no End button (Finish, Discard in ⋯), delete a set from its number (not a × per row), Start
 inside a workout (not on every row). Rest controls stay by the bottom button (2026-11-13), not under the strip as the prototype drew.
 

@@ -890,9 +890,20 @@ function _goalProjectionText(p, unit, due, today) {
 const _glEl = id => /** @type {any} */ (document.getElementById(id))
 let _goalLinkLift = null   // the lift chosen on the open New goal sheet
 
+// The two ways a goal can follow one lift (Jake, 2026-12-06: a choice of e1RM or heaviest set). Both need a lift chosen.
+const _GOAL_LIFT_LINKS = ['e1rm', 'top_set']
+function _goalIsLiftLink(m) { return _GOAL_LIFT_LINKS.includes(m) }
+function _goalLinkedText(m) { return m === 'bodyweight' ? 'Updates from your weigh-ins' : m === 'e1rm' ? 'Updates from your best estimated 1RM' : 'Updates from your heaviest logged set' }
+
+// A lift's best estimated 1RM since `since`, by the same per-set estimate the Progress pages use (_xsSessionMetrics). 0 when nothing qualifies.
+async function _goalBestE1rm(clientId, name, since) {
+  const sessions = await _fetchExerciseSessions(clientId, name)
+  return sessions.filter(s => !since || s.date >= since).reduce((best, s) => Math.max(best, _xsSessionMetrics(s.sets).e1rm || 0), 0)
+}
+
 // Canonical kg as the goal's own unit, one decimal at most.
 function _goalLiveValue(kg, unit) {
-  const v = unit === 'lb' ? kg * 2.2046226218 : kg
+  const v = /^lbs?$/i.test(String(unit || '').trim()) ? kg * 2.2046226218 : kg   // 'lb', and 'lbs' / 'LB' from goals typed before the unit chips
   return Math.round(v * 10) / 10
 }
 
@@ -910,6 +921,8 @@ async function _goalsApplyLive(goals, clientId) {
         const { data, error } = await bodyweight
         if (error) throw error
         kg = parseFloat(data?.[0]?.weight_kg)
+      } else if (g.linked_metric === 'e1rm') {
+        kg = await _goalBestE1rm(clientId, g.metric_label, g.created_at ? _ymdLocal(new Date(g.created_at)) : null)
       } else {
         kg = await _prBaseline(clientId, { name: g.metric_label, exerciseId: g.linked_exercise_id, since: g.created_at ? _ymdLocal(new Date(g.created_at)) : null })
       }
@@ -1038,6 +1051,7 @@ function showAddGoalModal(clientId) {
         <select class="field-input" id="ag-track" onchange="_goalTrackChange('${escapeAttr(clientId)}')">
           <option value="">No, update it by hand</option>
           <option value="bodyweight">From body weight</option>
+          <option value="e1rm">From a lift's estimated 1RM</option>
           <option value="top_set">From a lift's heaviest set</option>
         </select>
         <button type="button" class="pw-link gl-link" id="ag-lift" hidden onclick="_goalChooseLift('${escapeAttr(clientId)}')">Choose a lift</button>
@@ -1108,20 +1122,24 @@ function _pickGoalKind(btn) {
   if (!btn.hasAttribute('data-weight') && _glEl('ag-track')) { _glEl('ag-track').value = ''; _goalLinkLift = null; _glEl('ag-lift').hidden = true; _glEl('ag-lift').textContent = 'Choose a lift' }
 }
 
-function _goalTrackChange(clientId) {
-  const lift = _glEl('ag-track').value === 'top_set'
-  _glEl('ag-lift').hidden = !lift
-  if (lift && !_goalLinkLift) _goalChooseLift(clientId)
+// `p` is the sheet's id prefix: 'ag' on New goal, 'eg' on Edit goal. On Edit, choosing to track hides the Current value box (the number will be read live).
+function _goalTrackChange(clientId, p = 'ag') {
+  const track = _glEl(p + '-track').value, lift = _goalIsLiftLink(track)
+  _glEl(p + '-lift').hidden = !lift
+  const cur = _glEl(p + '-current-wrap'); if (cur) cur.hidden = !!track
+  if (lift && !_goalLinkLift) _goalChooseLift(clientId, p)
 }
 
 // The same library the 1RM picker uses for this person. Null means the client row could not be read: say so rather than show the wrong library.
-function _goalChooseLift(clientId) {
+function _goalChooseLift(clientId, p = 'ag') {
   _effectiveCoachIdForClient(clientId).then(coachId => {
     if (!coachId) { showToast('Could not verify this client — please refresh and try again.', 'error'); return }
     _openExercisePicker(coachId, picked => {
       if (picked.metric_type && !['weight_reps', 'unilateral', 'timed_hold'].includes(picked.metric_type)) { showToast('Choose a lift logged with a weight', 'warn'); return }
+      // A hold is logged in seconds, not reps, so it has no estimated 1RM: the goal would never move.
+      if (picked.metric_type === 'timed_hold' && _glEl(p + '-track')?.value === 'e1rm') { showToast('A timed hold has no estimated 1RM. Choose its heaviest set instead.', 'warn'); return }
       _goalLinkLift = { id: picked.id || null, name: picked.name }
-      const btn = _glEl('ag-lift')
+      const btn = _glEl(p + '-lift')
       if (btn) btn.textContent = 'Lift: ' + picked.name
     })
   })
@@ -1141,7 +1159,7 @@ async function saveNewGoal(clientId) {
   if (start != null && start === target) { errorEl.textContent = 'From and To are the same number.'; return }
   const track = stepsOnly ? '' : _glEl('ag-track').value
   if (track && start == null) { errorEl.textContent = 'Enter From and To so this goal can track itself.'; return }
-  if (track === 'top_set' && !_goalLinkLift) { errorEl.textContent = 'Choose the lift to track.'; return }
+  if (_goalIsLiftLink(track) && !_goalLinkLift) { errorEl.textContent = 'Choose the lift to track.'; return }
 
   // The CREATE path. _verifyGoalAccess/_verifyMilestoneAccess key on an EXISTING goalId, so neither
   // can cover this one — it was missed by the 2026-08-21 goal sweep for exactly that reason and
@@ -1155,9 +1173,9 @@ async function saveNewGoal(clientId) {
     description:  document.getElementById('ag-desc').value.trim()   || null,
     goal_type:    document.getElementById('ag-type').value,
     // A linked lift's name lives here, so the goal survives the exercise being deleted.
-    metric_label: track === 'top_set' ? _goalLinkLift.name : (_glEl('ag-metric').value.trim() || (track === 'bodyweight' ? 'Body weight' : null)),
+    metric_label: _goalIsLiftLink(track) ? _goalLinkLift.name : (_glEl('ag-metric').value.trim() || (track === 'bodyweight' ? 'Body weight' : null)),
     linked_metric: track || null,
-    linked_exercise_id: track === 'top_set' ? _goalLinkLift.id : null,
+    linked_exercise_id: _goalIsLiftLink(track) ? _goalLinkLift.id : null,
     metric_unit:  stepsOnly ? null : (document.getElementById('ag-unit').value.trim() || null),
     start_value:  start,
     current_value: start,
@@ -1214,7 +1232,7 @@ async function openGoal(goalId, clientId) {
   const started = g.created_at ? _glDate(_ymdLocal(new Date(g.created_at))) : ''
   // A linked goal has no Update progress: its number comes from the logged data, and a typed one would be overwritten on the next open.
   const updateBtn = g.linked_metric && !_goalFinished(g)
-    ? `<div class="gl-sub" id="gl-linked">${/** @type {any} */ (g)._liveFailed ? 'Could not read the latest number. Showing the last one saved.' : g.linked_metric === 'bodyweight' ? 'Updates from your weigh-ins' : 'Updates from your heaviest logged set'}</div>${canManage ? `<button type="button" class="pw-link gl-link" onclick="stopGoalTracking('${gid}','${cid}')">Stop auto-tracking</button>` : ''}`
+    ? `<div class="gl-sub" id="gl-linked">${/** @type {any} */ (g)._liveFailed ? 'Could not read the latest number. Showing the last one saved.' : _goalLinkedText(g.linked_metric)}</div>${canManage ? `<button type="button" class="pw-link gl-link" onclick="stopGoalTracking('${gid}','${cid}')">Stop auto-tracking</button>` : ''}`
     : g.status === 'completed' || g.status === 'abandoned' ? '' : `<button type="button" class="btn-primary gl-update" onclick="showAddCheckInModal('${gid}','${cid}')">Update progress</button>`
 
   el.innerHTML = `
@@ -1295,10 +1313,11 @@ async function _fillGoalProjection(g) {
       const { data, error } = await db.from('weight_logs').select('date, weight_kg').eq('client_id', g.client_id).gte('date', from).order('date').limit(200)
       if (error) throw error
       pts = (data || []).map(r => ({ date: r.date, v: _goalLiveValue(Number(r.weight_kg), g.metric_unit) }))
-    } else if (g.linked_metric === 'top_set') {
+    } else if (_goalIsLiftLink(g.linked_metric)) {
       const sessions = await _fetchExerciseSessions(g.client_id, g.metric_label)
-      // Sessions since the goal began only, as its bar counts them (_prBaseline with `since`), so the rate and the bar agree.
-      pts = sessions.filter(s => !began || s.date >= began).map(s => ({ date: s.date, kg: _xsSessionMetrics(s.sets).top })).filter(p => p.kg > 0).map(p => ({ date: p.date, v: _goalLiveValue(p.kg, g.metric_unit) }))
+      // Sessions since the goal began only, as its bar counts them (_prBaseline / _goalBestE1rm with `since`), so the rate and the bar agree.
+      const pick = g.linked_metric === 'e1rm' ? 'e1rm' : 'top'
+      pts = sessions.filter(s => !began || s.date >= began).map(s => ({ date: s.date, kg: _xsSessionMetrics(s.sets)[pick] })).filter(p => p.kg > 0).map(p => ({ date: p.date, v: _goalLiveValue(p.kg, g.metric_unit) }))
     } else {
       // The updates, and the goal's From on the day it was set: a start and one update already give a rate.
       pts = (g.goal_check_ins || []).filter(c => c.current_value != null && c.current_value !== '').map(c => ({ date: c.date, v: parseFloat(c.current_value) }))
@@ -1649,6 +1668,12 @@ async function showEditGoalModal(goalId, clientId) {
   overlay.className = 'modal-overlay'
   overlay.id = 'edit-goal-modal'
   const gid = escapeAttr(goalId), cid = escapeAttr(clientId)
+  // Tracking can be switched on, changed or off here (Jake, 2026-12-06), for a goal measured in a weight or one already tracked.
+  _goalLinkLift = _goalIsLiftLink(g.linked_metric) ? { id: g.linked_exercise_id || null, name: g.metric_label || '' } : null
+  const canTrack = !!g.linked_metric || ['kg', 'lb', 'lbs'].includes(String(g.metric_unit || '').trim().toLowerCase())
+  const open = /** @type {any} */ (window)._goalOpen
+  const curShown = open?.id === goalId && !open.goal?._liveFailed ? open.goal.current_value : g.current_value   // the number the page showed, live for a tracked goal
+  const opt = (v, label) => `<option value="${v}"${(g.linked_metric || '') === v ? ' selected' : ''}>${label}</option>`
   overlay.innerHTML = `
     <div class="modal gl-sheet">
       <div class="modal-header">
@@ -1667,6 +1692,13 @@ async function showEditGoalModal(goalId, clientId) {
         <label class="field-label" for="eg-date">Target date</label>
         <input class="field-input" id="eg-date" type="date" value="${escapeHtml(g.target_date || '')}">
       </div>
+      ${canTrack ? `<div class="field" id="eg-track-wrap">
+        <label class="field-label" for="eg-track">Track automatically</label>
+        <select class="field-input" id="eg-track" data-was="${escapeHtml(g.linked_metric || '')}" onchange="_goalTrackChange('${cid}','eg')">
+          ${opt('', 'No, update it by hand')}${opt('bodyweight', 'From body weight')}${opt('e1rm', "From a lift's estimated 1RM")}${opt('top_set', "From a lift's heaviest set")}
+        </select>
+        <button type="button" class="pw-link gl-link" id="eg-lift" ${_goalIsLiftLink(g.linked_metric) ? '' : 'hidden'} onclick="_goalChooseLift('${cid}','eg')">${_goalLinkLift?.name ? 'Lift: ' + escapeHtml(_goalLinkLift.name) : 'Choose a lift'}</button>
+      </div>` : ''}
       <details class="gl-more">
         <summary>More options</summary>
         <div class="field">
@@ -1683,9 +1715,9 @@ async function showEditGoalModal(goalId, clientId) {
               <option value="abandoned" ${g.status==='abandoned' ?'selected':''}>Abandoned</option>
             </select>
           </div>
-          ${g.linked_metric ? '' : `<div class="field">
+          ${g.linked_metric && !canTrack ? '' : `<div class="field" id="eg-current-wrap"${g.linked_metric ? ' hidden' : ''}>
             <label class="field-label" for="eg-current">Current value</label>
-            <input class="field-input" id="eg-current" type="number" inputmode="decimal" step="any" value="${escapeHtml(String(g.current_value ?? ''))}">
+            <input class="field-input" id="eg-current" type="number" inputmode="decimal" step="any" value="${escapeHtml(String(curShown ?? ''))}">
           </div>`}
         </div>
       </details>
@@ -1726,13 +1758,22 @@ async function saveEditGoal(goalId, clientId) {
     if (s != null && s === t) { errorEl.textContent = 'From and To are the same number.'; return }
   }
 
-  // No Current value box means this goal tracks itself: without From and To it would have no number and no way to give it one.
-  const tracked = !_glEl('eg-current')
+  // The Track box says whether this goal tracks itself; with no Track box, no Current value box means it does. Without From and To it would have no number and no way to give it one.
+  const trackEl = _glEl('eg-track'), track = trackEl ? trackEl.value : null
+  const tracked = trackEl ? !!track : !_glEl('eg-current')
   if (tracked && (!_glEl('eg-start')?.value.trim() || !_glEl('eg-target').value.trim())) { errorEl.textContent = 'A goal that tracks itself needs From and To.'; return }
+  if (_goalIsLiftLink(track) && !_goalLinkLift?.name) { errorEl.textContent = 'Choose the lift to track.'; return }
+  const link = !trackEl ? {} : {
+    linked_metric: track || null,
+    linked_exercise_id: _goalIsLiftLink(track) ? _goalLinkLift.id : null,
+    ...(_goalIsLiftLink(track) ? { metric_label: _goalLinkLift.name } : track === 'bodyweight' ? { metric_label: 'Body weight' } : {}),
+  }
   // Finishing a tracked goal saves the number it reached, because from now on it is not read live.
   const open = /** @type {any} */ (window)._goalOpen
   const finishing = ['completed', 'abandoned'].includes(_glEl('eg-status').value)
-  const reached = tracked && finishing && open?.id === goalId && !open.goal?._liveFailed && !_goalFinished({ status: open.goal?.status }) ? { current_value: open.goal.current_value } : {}
+  // Only while the tracking is unchanged: the number on the page was read by the OLD setting (heaviest set, say), not the one being saved.
+  const sameTrack = !trackEl || track === (trackEl.dataset.was || '')
+  const reached = tracked && sameTrack && finishing && open?.id === goalId && !open.goal?._liveFailed && !_goalFinished({ status: open.goal?.status }) ? { current_value: open.goal.current_value } : {}
 
   log.info('saveEditGoal', 'updating goal', { goalId })
   // .select('id') + rowcount, as deleteGoal below has: the `created_by` anchor means an account that did not create this goal
@@ -1743,7 +1784,8 @@ async function saveEditGoal(goalId, clientId) {
     description:   document.getElementById('eg-desc').value.trim()    || null,
     status:        document.getElementById('eg-status').value,
     target_date:   document.getElementById('eg-date').value            || null,
-    ...(_glEl('eg-current') ? { current_value: _glEl('eg-current').value || null } : reached),
+    ...(!tracked && _glEl('eg-current') ? { current_value: _glEl('eg-current').value || null } : reached),
+    ...link,
     target_value:  document.getElementById('eg-target').value          || null,
     ...(document.getElementById('eg-start') ? { start_value: document.getElementById('eg-start').value || null } : {}),
     updated_at:    new Date().toISOString()

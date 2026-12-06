@@ -1153,11 +1153,10 @@ async function renderPrograms(el) {
             <div style="width:40px;height:40px;border-radius:var(--radius, 10px);background:rgba(99,102,241,.12);display:flex;align-items:center;justify-content:center;font-size:var(--text-2xl, 18px);flex-shrink:0">📋</div>
             <div class="row-info">
               <div class="row-name">${escapeHtml(p.name)}</div>
-              <div class="row-meta">${p.description ? escapeHtml(p.description) : `${p.program_phases?.length || 0} block${p.program_phases?.length !== 1 ? 's' : ''}`}</div>
+              <div class="row-meta pl-facts">${p.program_phases?.length || 0} block${p.program_phases?.length !== 1 ? 's' : ''}${p.id in planStarts ? ' <span class="badge badge-active" data-onplan>On my plan</span>' : ''}</div>
+              ${p.description ? `<div class="row-meta pl-desc" data-plan-desc>${escapeHtml(p.description)}</div>${p.description.length > _PLAN_DESC_SHORT ? `<button type="button" class="pl-more" data-plan-more aria-expanded="false" onclick="_togglePlanDesc(event, this)">More</button>` : ''}` : ''}
             </div>
             <div class="row-right">
-              ${p.id in planStarts ? '<span class="badge badge-active" data-onplan>On my plan</span>' : ''}
-              ${p.description ? `<span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${p.program_phases?.length || 0} block${p.program_phases?.length !== 1 ? 's' : ''}</span>` : ''}
               <svg style="width:15px;height:15px;color:var(--border-strong)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
             </div>
           </div>`).join('')}
@@ -2121,7 +2120,7 @@ async function deleteProgram(programId) {
     return
   }
 
-  if (!(await confirmDialog('Delete this plan, its blocks and its workouts? This cannot be undone.', { title: 'Delete plan?', confirmLabel: 'Delete', danger: true }))) return
+  if (!(await confirmDialog('Delete this plan and its blocks? Workouts that live only in this plan go too; workouts in your library stay. This cannot be undone.', { title: 'Delete plan?', confirmLabel: 'Delete', danger: true }))) return
   log.info('deleteProgram', 'deleting', { programId })
 
   // The only remaining assignment at this point (if any) is the user's own solo self-assignment.
@@ -3276,6 +3275,17 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
 // Open/close a builder workout slot's full-width preview panel (below the day grid). Toggling
 // re-renders the week grid from the cached data (no refetch) — the open slot's id lives on window
 // so it survives that re-render and any later loadAllPhaseWorkouts.
+// A plan row's description shows two lines (Jake, 2026-12-06: "truncated with the option of expanding"). Past this many characters it
+// can run longer than two lines at phone width, so the row offers More. The tap opens the text only: the row itself still opens the plan.
+const _PLAN_DESC_SHORT = 80
+function _togglePlanDesc(ev, btn) {
+  ev?.stopPropagation()
+  const desc = btn.parentElement?.querySelector('[data-plan-desc]'); if (!desc) return
+  const open = desc.classList.toggle('is-open')
+  btn.textContent = open ? 'Less' : 'More'
+  btn.setAttribute('aria-expanded', String(open))
+}
+
 function _toggleBuilderSlot(pwId, phaseId, weekNum) {
   window._builderOpenSlot = window._builderOpenSlot || {}
   window._builderOpenSlot[phaseId] = window._builderOpenSlot[phaseId] === pwId ? null : pwId
@@ -3664,7 +3674,7 @@ function _closeWorkoutPicker() {
 // One definition, used by both the results list and the lazy-load's own loading state — this row
 // depends on no data, so it stays tappable while the pool is still being fetched.
 function _workoutPickerCreateRowHtml() {
-  return `<div onclick="_createWorkoutFromPicker()" style="padding:12px;border:1.5px dashed var(--accent);border-radius:var(--radius, 10px);background:rgba(99,102,241,.06);color:var(--accent);font-weight:600;font-size:var(--text-lg, 14px);cursor:pointer;margin-bottom:12px">＋ Create new workout (this day only)</div>`
+  return `<div onclick="_createWorkoutFromPicker()" style="padding:12px;border:1.5px dashed var(--accent);border-radius:var(--radius, 10px);background:rgba(99,102,241,.06);color:var(--accent);font-weight:600;font-size:var(--text-lg, 14px);cursor:pointer;margin-bottom:12px">＋ Create new workout</div>`
 }
 
 function _renderWorkoutPickerResults(query) {

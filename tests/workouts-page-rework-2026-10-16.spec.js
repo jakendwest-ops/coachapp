@@ -361,7 +361,7 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
     expect(gone.templates).toBe(3)
   })
 
-  test('the list shows 20 at a time: 25 matches give 20, then "Show 5 more", then all 25 and no button', async ({ page }) => {
+  test('the list opens on 7 (Jake, 2026-12-06): 25 matches give 7, then "Show 18 more", then all 25 and no button', async ({ page }) => {
     test.setTimeout(120_000)
     await soloView(page)
     const ts = Date.now()
@@ -374,14 +374,14 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
       }, { ts, TAG })
       await renderInto(page, { noPlan: true })
       await page.locator('#wk-host #yw-search').fill(`paged ${ts}`)
-      await expect(page.locator('#wk-host .wk-item')).toHaveCount(20)
-      await expect(page.locator('#wk-host [data-yw-more]')).toHaveText('Show 5 more')
-      await expect(page.locator('#wk-host [data-yw-count]')).toHaveText('Showing 20 of 25')
+      await expect(page.locator('#wk-host .wk-item')).toHaveCount(7)
+      await expect(page.locator('#wk-host [data-yw-more]')).toHaveText('Show 18 more')
+      await expect(page.locator('#wk-host [data-yw-count]')).toHaveText('Showing 7 of 25')
       await page.locator('#wk-host [data-yw-more]').click()
       await expect(page.locator('#wk-host .wk-item')).toHaveCount(25)
       await expect(page.locator('#wk-host [data-yw-more]')).toHaveCount(0)
       await page.locator('#wk-host #yw-search').fill(`paged ${ts} 0`)
-      await expect(page.locator('#wk-host .wk-item'), 'a new search starts again from the top').toHaveCount(10)
+      await expect(page.locator('#wk-host .wk-item'), 'a new search starts again from the top').toHaveCount(7)
     } finally {
       await page.evaluate(() => filterYourWorkouts(''))
       gone = await cleanup(page, soloId)

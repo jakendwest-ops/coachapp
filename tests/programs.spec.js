@@ -355,7 +355,7 @@ test.describe('Inline assign grid', () => {
     await expect(page.locator('.pgm-ph-t b', { hasText: 'Block 1' })).toBeVisible({ timeout: 8000 })   // the card's name (the phase bar names it too since 2026-11-08)
 
     await openDayPicker(page, 1)
-    await expect(page.locator(CREATE_ROW)).toHaveText('＋ Create new workout (this day only)')
+    await expect(page.locator(CREATE_ROW)).toHaveText('＋ Create new workout')
     await closeDayPicker(page)
 
     const programId = await page.evaluate(async () => {

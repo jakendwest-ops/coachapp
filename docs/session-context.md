@@ -13,10 +13,10 @@ with coach/client/solo roles. See [vision.md](vision.md).
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes with the
-approved Runner and Train prototype, waiting on Jake's phone check. See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.1`** (2026-12-01). Unreleased on master (2026-12-05): calories-for-time cardio (C1) and the UX audit fixes.
+Jake's 2026-12-06 phone check raised eight rows (`docs/bugs/2026-12-06-*`): four built, three in a prototype. See [current-sprint.md](current-sprint.md).
 
-**Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run. (Suite length and the deploy check: `CLAUDE.md`.)
+**Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
 ## Current Priorities
 
@@ -26,14 +26,11 @@ approved Runner and Train prototype, waiting on Jake's phone check. See [current
 
 ## Active Risks
 
-- **Session root:** CoachApp's CLAUDE.md, skills, hooks and memory load only in a session rooted in this repo; a Vault-rooted one ran CoachApp for 16
-  days with none of them. `session-root-guard.mjs`, three `os-lint` checks and `CLAUDE.md` now cover it ([decisions.md](decisions.md), 2026-10-05); the
-  [bug row](bugs/2026-10-05-coachapp-session-ran-in-the-vault-folder-for-16-days.md) closes on Jake's check.
+- **Session root:** a session must be rooted in this repo; `session-root-guard.mjs` and `os-lint` enforce it ([decisions.md](decisions.md), 2026-10-05).
 - 1 deferred **critical** bug: GDPR consent capture (deferred 2026-08-19; 5 of 6 steps shipped since, see [roadmap.md](roadmap.md)).
 - A push runs a type check (since 2026-10-29, released in `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
   After any schema change, regenerate `types/database.d.ts` in the same commit ([schema.md](schema.md)).
-- Screens that read growing tables through the API's silent 200-row cap: the known ones are fixed and `checks.sh` rule 9n pins the rest
-  ([technical-debt.md](technical-debt.md)).
+- The API's silent 200-row cap: known readers fixed, `checks.sh` rule 9n pins the rest ([technical-debt.md](technical-debt.md)).
 
 ## Immediate Next Actions
 
