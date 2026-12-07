@@ -53,10 +53,20 @@ describe('where the screen goes after a tick', () => {
 describe('what the header says', () => {
   test('the tag is the position in the superset, the round is this exercise\'s next set', () => {
     const xs = [E('Bench', null), E('A', 'A', 3, 1), E('B', 'A', 3, 0)]
-    assert.deepEqual(info(xs, 1), { tag: 'A1', line: 'Superset A · round 2 of 3' })
-    assert.deepEqual(info(xs, 2), { tag: 'A2', line: 'Superset A · round 1 of 3' })
-    assert.deepEqual(info([E('A', 'A', 3, 3), E('B', 'A')], 0), { tag: 'A1', line: 'Superset A · done' })
+    assert.deepEqual(info(xs, 1), { key: 'A', members: [1, 2], tag: 'A1', line: 'Superset A · round 2 of 3' })
+    assert.deepEqual(info(xs, 2), { key: 'A', members: [1, 2], tag: 'A2', line: 'Superset A · round 1 of 3' })
+    assert.deepEqual(info([E('A', 'A', 3, 3), E('B', 'A')], 0), { key: 'A', members: [0, 1], tag: 'A1', line: 'Superset A · done' })
     assert.equal(info(xs, 0), null)
+  })
+})
+
+// The numbered squares are drawn in runs, a superset's neighbouring members framed together (Jake, 2026-12-07).
+describe('the squares in runs', () => {
+  const runs = xs => plain(get('_rnTabRuns')(xs))
+  test('neighbouring members share a run; plain exercises and one-letter "supersets" stand alone; a split superset gets a frame each', () => {
+    assert.deepEqual(runs([E('Squat', null), E('A', 'A'), E('B', 'a'), E('C', 'B'), E('D', 'B'), E('Curl', null)]),
+      [{ key: '', idx: [0] }, { key: 'A', idx: [1, 2] }, { key: 'B', idx: [3, 4] }, { key: '', idx: [5] }])
+    assert.deepEqual(runs([E('A', 'A'), E('X', 'Z'), E('B', 'A')]), [{ key: 'A', idx: [0] }, { key: '', idx: [1] }, { key: 'A', idx: [2] }])
   })
 })
 

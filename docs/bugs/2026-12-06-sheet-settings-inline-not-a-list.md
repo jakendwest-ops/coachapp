@@ -123,3 +123,5 @@ hold / Jump / Cardio, new-exercise kind ask, card tags, Change-keeps-edits and r
 46px boxes and back buttons. No SQL. Before phase B: confirm the assign-program RPC copies sets_json whole. Tests: 15 specs /
 109 old references to update, new specs per change, node:test for the pure functions; full suite, multi-agent-review before
 push, mobile-check at 480px. Building waits for v2026.12.3 to tag (it needs these untracked bug files committed first).
+
+**Release timing (Jake, 2026-12-07):** "all into this release": builder phase A and the logger fixes ship in the release being prepared now, not after it.

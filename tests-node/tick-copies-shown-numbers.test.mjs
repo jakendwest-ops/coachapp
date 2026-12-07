@@ -60,6 +60,38 @@ describe('plain weight × reps', () => {
     tick(0)
     assert.equal(ex.tableRows[0].done, false)
   })
+
+  // Jake, 2026-12-07: the builder saves a 5–10 range as repsMin 5 / repsMax 10, and the box showed "5" and ✓ logged 5. "Nothing: make me
+  // type": the box shows the whole range and an empty one refuses the tick, weight included (nothing half-copied is left behind).
+  test('a 5–10 range saved as repsMin/repsMax: not copied, the tick is refused and the row left as it was', () => {
+    const ex = mk([{ repsMin: '5', repsMax: '10', weight: 60 }])
+    setRunner([ex])
+    tick(0)
+    assert.equal(ex.tableRows[0].done, false, 'a range logged its bottom number')
+    assert.ok(!ex.tableRows[0].reps && !ex.tableRows[0].weight, 'a refused tick left copies behind')
+  })
+
+  test('the same range with the reps typed: logs the typed reps and copies the planned weight', () => {
+    const ex = mk([{ repsMin: '5', repsMax: '10', weight: 60 }])
+    ex.tableRows[0].reps = '8'
+    setRunner([ex])
+    tick(0)
+    assert.equal(ex.tableRows[0].done, true)
+    assert.equal(String(ex.tableRows[0].reps), '8')
+    assert.equal(Number(ex.tableRows[0].weight), 60)
+  })
+
+  test('the reps hint shows a range whole and a single target as itself; repsMax equal to repsMin is no range', () => {
+    const hint = get('_repsHint')
+    assert.equal(hint({ repsMin: '5', repsMax: '10' }), '5–10')
+    assert.equal(hint({ repsMin: 5, repsMax: 5 }), '5')
+    assert.equal(hint({ repsMin: '5', repsMax: '5' }), '5')
+    assert.equal(hint({ repsMin: '8' }), '8')
+    assert.equal(hint({ repsMin: '5', repsMax: '0' }), '5', 'a 0 top is no range')
+    assert.equal(hint({ repsMin: '5', repsMax: '' }), '5')
+    assert.equal(hint({ repsMin: '30', repsMax: '45', timed: true }), '', 'a timed set holds seconds, not reps')
+    assert.equal(hint({}), '')
+  })
 })
 
 describe('a top-set exercise', () => {

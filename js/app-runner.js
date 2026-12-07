@@ -1048,6 +1048,17 @@ function _droppedTickedCount() {
   return (_runner?.exercises || []).reduce((n, ex) => n + (ex.tableRows || []).filter(r => r._dropped && !r.done).length, 0)
 }
 
+// Marks one set box as the one to fill (amber outline, focus) without re-rendering, so the keyboard opens on it. Typing clears the mark
+// (the .wr-ask rule only holds while the box is empty).
+function _rnAskFor(rowIdx, field) {
+  const el = document.getElementById(`set-${rowIdx}-${field}`)
+  if (!el) return
+  el.classList.add('wr-ask')
+  el.setAttribute('aria-invalid', 'true')
+  el.addEventListener('input', () => { el.classList.remove('wr-ask'); el.removeAttribute('aria-invalid') }, { once: true })
+  el.focus()
+}
+
 function toggleTableSet(rowIdx) {
   const ex = _runner.exercises[_runner.exIdx]
   const row = ex.tableRows?.[rowIdx]
@@ -1068,7 +1079,14 @@ function toggleTableSet(rowIdx) {
     const copied = Object.entries(_fillValues(ex, rowIdx, { tick: true })).filter(([f]) => _boxEmpty(row[f], f)).map(([f, v]) => [f, v, row[f]])
     copied.forEach(([f, v]) => { row[f] = v })
     const missing = _rowIncompleteReason(ex, row)
-    if (missing) { copied.forEach(([f, , was]) => { row[f] = was }); showToast(missing, 'warn'); return }
+    if (missing) {
+      copied.forEach(([f, , was]) => { row[f] = was })
+      // A rep range left empty: say what to type and put the cursor in the box (Jake, 2026-12-07), not the generic "Enter reps first".
+      const tg = ex.sets_json?.[rowIdx]
+      if (_exMetricType(ex) === 'weight_reps' && _repsIsRange(tg) && _boxEmpty(row.reps, 'reps')) { showToast(`Type your reps (target ${_repsHint(tg)}), then ✓`, 'warn'); _rnAskFor(rowIdx, 'reps') }
+      else showToast(missing, 'warn')
+      return
+    }
     _unlockAudio()
     row.done = true
     row._dropped = false   // ticked again on purpose: no longer "left out"
@@ -1199,6 +1217,17 @@ function _isBlankRunnerEx(ex) {
   return !!ex && !String(ex.name || '').trim() && !(ex.loggedSets?.length) && !(ex.tableRows || []).some(r => r.done)
 }
 
+// A rep RANGE (repsMax set and different from repsMin): there is no one number to log, so the grey box shows the whole range and
+// neither ✓ nor Fill puts a number in it (Jake, 2026-12-07; it used to show and log repsMin alone, so 5–10 read and saved as 5).
+function _repsIsRange(tgt) {
+  return !!tgt && !tgt.timed && _hasNumVal(tgt.repsMin) && _hasNumVal(tgt.repsMax) && Number(tgt.repsMax) > Number(tgt.repsMin)   // a 0 or blank top is no range
+}
+// The reps box's grey hint from the plan: "5", "5–10", or '' when the set prescribes no reps (or holds seconds, `timed`).
+function _repsHint(tgt) {
+  if (!tgt?.repsMin || tgt.timed) return ''
+  return String(tgt.repsMin) + (_repsIsRange(tgt) ? '–' + tgt.repsMax : '')
+}
+
 // A set's planned weight in kg (sets_json[i].weight, stored in kg by the builder), or null. Only a plain number above 0 is a
 // target: blank, 'BW', 0 and anything that is not a single number are not. The kg box's grey hint and Fill both read this.
 function _plannedKg(tgt) {
@@ -1220,10 +1249,11 @@ function _fillValues(ex, i, opts = {}) {
   if (top && !opts.tick) return {}
   const prev = top ? undefined : _prevSetsByIndex(ex)[i], tgt = ex.sets_json?.[i] || {}
   const out = {}
-  // A prescribed rep count wins the grey box whatever it holds; only a plain whole number is filled.
+  // A prescribed rep count wins the grey box whatever it holds; only a plain whole number is filled. A range (5–10) is never
+  // filled: the box shows all of it and the lifter types what they did (Jake, 2026-12-07: "Nothing: make me type").
   const repsRx = tgt.repsMin && !tgt.timed ? String(tgt.repsMin) : null
   const fillReps = () => {
-    if (repsRx) { if (/^\d+$/.test(repsRx)) out.reps = repsRx }
+    if (repsRx) { if (/^\d+$/.test(repsRx) && !_repsIsRange(tgt)) out.reps = repsRx }
     else if (_hasNumVal(prev?.reps_achieved)) out.reps = String(prev.reps_achieved)
   }
   const isBw = !!ex.bodyweight   // a yes/no flag, not a load (named so checks.sh's zero-weight rule reads it as one)
@@ -1546,7 +1576,7 @@ function renderStrengthTable(ex) {
       : parseFn
         ? `_runner.exercises[${_runner.exIdx}].tableRows[${i}].${field}=${parseFn}(this.value)`
         : `_runner.exercises[${_runner.exIdx}].tableRows[${i}].${field}=this.value`
-    return `<input id="set-${i}-${field}" type="${fmt ? 'text' : 'number'}" inputmode="${mode}" ${step ? `step="${step}"` : ''} ${min !== null ? `min="${min}"` : ''} ${max !== null ? `max="${max}"` : ''} value="${escapeHtml(String(toDisplay(row[field]) ?? ''))}" placeholder="${escapeHtml(String(ph ?? ''))}"
+    return `<input id="set-${i}-${field}" class="wr-cell" type="${fmt ? 'text' : 'number'}" inputmode="${mode}" ${step ? `step="${step}"` : ''} ${min !== null ? `min="${min}"` : ''} ${max !== null ? `max="${max}"` : ''} value="${escapeHtml(String(toDisplay(row[field]) ?? ''))}" placeholder="${escapeHtml(String(ph ?? ''))}"
       oninput="${bind}"
       style="flex:1;min-width:0;padding:8px 4px;font-size:16px;font-weight:700;text-align:center;border:1.5px solid ${row.done ? 'var(--border)' : 'var(--accent)'};border-radius:8px;background:var(--bg);color:var(--text);box-sizing:border-box;-moz-appearance:textfield">`
   }
@@ -1666,7 +1696,7 @@ function renderStrengthTable(ex) {
       // A jump's "rep" is a CONTACT. The builder prescribes a count per set; without this cell the
       // athlete could not record how many they actually did, so contact volume was unrecordable and
       // never reached the charts. Regression from the jump-targets work earlier the same day.
-      const jPh = rowTgt0?.repsMin ? String(rowTgt0.repsMin) : (prev?.reps_achieved != null ? String(prev.reps_achieved) : 'jumps')
+      const jPh = _repsHint(rowTgt0) || (prev?.reps_achieved != null ? String(prev.reps_achieved) : 'jumps')
       return `${cardOpen}<div style="display:flex;align-items:center;gap:6px">
         ${inSetNum(i, isCurrent)}
         ${inCell(i, row, f, { mode:'decimal', step:'0.01', ph, unit: mt === 'jump_height' ? 'jumpHeight' : null })}
@@ -1693,7 +1723,7 @@ function renderStrengthTable(ex) {
     // `timed` uniformly across an exercise's whole sets_json and this branch only runs for
     // non-timed_hold metric types, but a hand-edited/legacy-drifted row is a residual risk this file
     // already accepts elsewhere (review, 2026-09-30).
-    const rPlaceholder = (rowTgt0?.repsMin && !rowTgt0?.timed ? String(rowTgt0.repsMin) : '') || (prev?.reps_achieved != null ? String(prev.reps_achieved) : '') || 'reps'
+    const rPlaceholder = _repsHint(rowTgt0) || (prev?.reps_achieved != null ? String(prev.reps_achieved) : '') || 'reps'
     // Only where the coach actually prescribed an effort (Jake, 2026-09-29). A row with no
     // effortMin/effortMax renders exactly the two columns it always has — no layout change at all
     // for the exercises nobody asked for effort on (effortRx is falsy, so wantsPlaceholder below is
@@ -1805,9 +1835,17 @@ function renderStrengthTable(ex) {
   const fillBtn = !hasFillSource ? '' : `<button id="wr-fill-last" type="button" ${fills.length ? 'onclick="fillFromLastTime()"' : 'disabled aria-disabled="true"'} style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;margin-bottom:8px;padding:0 14px;border:1.5px solid ${fills.length ? 'var(--accent)' : 'var(--border)'};border-radius:var(--radius, 10px);background:${fills.length ? 'var(--accent-light)' : 'transparent'};color:${fills.length ? 'var(--accent)' : 'var(--text-muted)'};font-family:inherit;font-size:var(--text-md, 14px);font-weight:700;cursor:${fills.length ? 'pointer' : 'default'}">
       <span style="flex-shrink:0;white-space:nowrap">${fills.length ? 'Fill from last time' : 'Filled from last time'}</span>${fillWeights.length ? `<span style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500;font-size:var(--text-sm, 12px);color:var(--text-muted)">${escapeHtml(fillWeights.join(' · '))} ${escapeHtml(weightLabel.toLowerCase())}</span>` : ''}
     </button>`
+  // One line saying what the grey numbers are (Jake, 2026-12-07: a grey 5 read as a value already filled in). Only while an unticked row
+  // still shows a planned rep count, and it names a range when there is one, since a range is the one the ✓ will not take.
+  const legendRange = mt === 'weight_reps' && ex.tableRows.map((r, i) => !r.done && _repsIsRange(ex.sets_json?.[i]) ? _repsHint(ex.sets_json[i]) : '').find(Boolean)
+  const showLegend = (mt === 'weight_reps' || mt === 'jump_height' || mt === 'jump_distance') && ex.tableRows.some((r, i) => !r.done && _repsHint(ex.sets_json?.[i]))
+  const legend = !showLegend ? '' : `<p id="wr-hint-legend" style="margin:0 0 8px;font-size:var(--text-sm, 12px);color:var(--text-muted)">${legendRange
+    ? `Grey numbers are your targets. Reps are a range (${escapeHtml(legendRange)}): type what you did, then ✓.`
+    : 'Grey numbers are your targets. ✓ logs them as they are.'}</p>`
   return `
     ${showTargets ? oneRMBanner : ''}
     ${fillBtn}
+    ${legend}
     ${header}
     ${rows}
     <button onclick="addTableRow()" style="width:100%;margin-top:8px;padding:8px;border:1px dashed var(--border);border-radius:var(--radius-sm, 8px);background:transparent;font-size:var(--text-md, 12px);font-weight:600;cursor:pointer;color:var(--text-muted)">+ Add set</button>
@@ -1830,6 +1868,12 @@ function renderRunner() {
   const ss = _rnSsInfo(_runner.exercises, _runner.exIdx)
   const ssNextIdx = ss ? _rnSsNext(_runner.exercises, _runner.exIdx) : -1
   const ssNextInfo = ssNextIdx !== -1 ? _rnSsInfo(_runner.exercises, ssNextIdx) : null
+  const ssTabTag = i => _rnSsInfo(_runner.exercises, i)?.tag || ''   // a superset member's square reads A1 / A2, not its number
+  // The description is open on the screen it was opened on (_descOpenAt), and only there: the first render opens it, any move closes it.
+  // Not saved in the draft, so a resumed workout shows it once more.
+  if (_runner._descOpenAt === undefined) _runner._descOpenAt = _runner.exIdx
+  else if (_runner._descOpenAt !== null && _runner._descOpenAt !== _runner.exIdx) _runner._descOpenAt = null
+  const descOpen = _runner._descOpenAt === _runner.exIdx
 
   let el = document.getElementById('workout-runner')
   if (!el) { el = document.createElement('div'); el.id = 'workout-runner'; document.body.appendChild(el) }
@@ -1850,7 +1894,6 @@ function renderRunner() {
             <!-- "Exercise N of M" removed 2026-09-30 (Jake: "redundant... we can now see how many
                  exercises there are due to the numbered boxes" — #wr-tabs below already shows it). -->
             <div id="wr-title" style="font-size:var(--legacy-text-22, 22px);font-weight:800;color:var(--text);line-height:1.2;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden">${isBlank ? escapeHtml(_runner.name || 'Workout') : escapeHtml(ex.name)}</div>
-            ${ss ? `<div id="wr-ss" style="display:flex;align-items:center;gap:8px;margin-top:6px"><span id="wr-ss-tag" class="tpl-chip tpl-chip-ss">${escapeHtml(ss.tag)}</span><span id="wr-ss-round" style="font-size:var(--text-md);font-weight:700;color:var(--text-muted)">${escapeHtml(ss.line)}</span></div>` : ''}
             ${isTable && Number.isFinite(ex._liveE1RM) ? `<div style="margin-top:6px"><span id="ex-e1rm-chip" style="font-size:var(--text-lg, 14px);font-weight:700;color:var(--accent);padding:4px 10px;border-radius:999px;background:rgba(99,102,241,.12)">Est. 1RM: ${fmtWeight(ex._liveE1RM, { spaced: true, decimals: 1 })}</span></div>` : ''}
             ${!isTable && (ex.targetReps||ex.targetWeight) ? `<div style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text);margin-top:4px">${[ex.targetReps?escapeHtml(ex.targetReps)+' reps':null,ex.targetWeight?'@ '+fmtWeight(ex.targetWeight):null].filter(Boolean).join(' · ')}</div>` : ''}
             <!-- The set table has the Next bar at the bottom, which names the next exercise; cardio has no such bar. -->
@@ -1873,7 +1916,18 @@ function renderRunner() {
              is gone. A finished exercise you are ON keeps its green and gets a white inner ring, so "done"
              and "here" both show. 2026-12-05 (audit A8): one with SOME sets done gets a green base line, so a
              half-done exercise no longer looks untouched. -->
-        ${_runner.exercises.length > 1 ? `<div id="wr-tabs" style="position:relative;display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px">${_runner.exercises.map((e,i)=>`<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':_rnDoneCount(e)?' — part done':''}" data-part="${!doneFlags[i]&&_rnDoneCount(e)?'1':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':!doneFlags[i]&&_rnDoneCount(e)?'inset 0 -6px 0 var(--success)':'none'}">${i+1}</button>`).join('')}</div>` : ''}
+        <!-- Superset strip (Jake, 2026-12-07: "make the supersetting of exercises more obvious"): full width under the title, the round in
+             gold and every member as a pill that goes to it. The small A1 chip it replaces was easy to miss. #wr-ss-tag stays on the current
+             member's letter so the round/tag hooks keep their meaning. -->
+        ${ss ? `<div id="wr-ss" class="wr-ss" role="group" aria-label="Superset ${escapeHtml(ss.key)}">
+          <div id="wr-ss-round" class="wr-ss-round">${escapeHtml(ss.line)}</div>
+          <div class="wr-ss-row">${ss.members.map((x, k) => `${k ? '<span class="wr-ss-arrow" aria-hidden="true">→</span>' : ''}<button type="button" class="wr-ss-pill" id="wr-ss-pill-${x}" onclick="runnerJumpTo(${x})"${x === _runner.exIdx ? ' aria-current="step"' : ''}><b${x === _runner.exIdx ? ' id="wr-ss-tag"' : ''}>${escapeHtml(ss.key + (k + 1))}</b><span>${escapeHtml(_runner.exercises[x].name || '')}</span></button>`).join('')}</div>
+        </div>` : ''}
+        ${_runner.exercises.length > 1 ? `<div id="wr-tabs" style="position:relative;display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px;align-items:flex-end">${_rnTabRuns(_runner.exercises).map(run => {
+          const tabBtn = (e, i) => `<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':_rnDoneCount(e)?' — part done':''}" data-part="${!doneFlags[i]&&_rnDoneCount(e)?'1':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':!doneFlags[i]&&_rnDoneCount(e)?'inset 0 -6px 0 var(--success)':'none'}">${ssTabTag(i) || i+1}</button>`
+          // A superset's squares sit together in a gold frame labelled with its letter (Jake, 2026-12-07).
+          return run.key ? `<div class="wr-tab-grp" id="wr-tab-grp-${escapeHtml(run.key)}"><span class="wr-tab-grp-l" aria-hidden="true">${escapeHtml(run.key)}</span><div class="wr-tab-grp-b">${run.idx.map(i => tabBtn(_runner.exercises[i], i)).join('')}</div></div>` : run.idx.map(i => tabBtn(_runner.exercises[i], i)).join('')
+        }).join('')}</div>` : ''}
         <!-- MOVED 2026-09-30 (Jake: "these boxes should fill the width of the row... and move below
              the exercise number boxes"). Used to live inside the flex:1 title column above, which
              only gets the width left over after the ⋯/End buttons -- #wr-tabs is a sibling of that
@@ -1886,7 +1940,11 @@ function renderRunner() {
         <div onclick="runnerJumpTo(${_runner._restForExIdx})" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:44px;padding:10px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);border:1px solid var(--accent);cursor:pointer;box-sizing:border-box">
           <span style="font-size:var(--text-md, 12px);font-weight:600;color:var(--text-muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(_runner.exercises[_runner._restForExIdx]?.name || '')} — ${_runner._restPendingFire ? 'rest done' : `<span id="wr-rest-chip-countdown" style="font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</span> ${_restIsPaused() ? 'rest paused' : 'rest left'}`} · tap to return</span>
         </div>` : ''}
-        ${_runner.templateDesc ? `<div style="margin-top:8px;padding:6px 10px;background:var(--surface-2);border-radius:var(--radius-sm, 8px);font-size:var(--legacy-text-11-5, 11.5px);color:var(--text-muted);line-height:1.5">${escapeHtml(_runner.templateDesc)}</div>` : ''}
+        <!-- The workout's description, once (Jake, 2026-12-07: "This text is redundant" - it sat on every screen). Open on the first screen
+             seen; after a move it waits behind "About this workout", which opens it on the screen you are on until you move again. -->
+        ${_runner.templateDesc ? (descOpen
+          ? `<div id="wr-desc" style="display:flex;gap:6px;align-items:flex-start;margin-top:8px;padding:6px 4px 6px 10px;background:var(--surface-2);border-radius:var(--radius-sm, 8px);font-size:var(--legacy-text-11-5, 11.5px);color:var(--text-muted);line-height:1.5"><span style="flex:1;min-width:0">${escapeHtml(_runner.templateDesc)}</span><button type="button" id="wr-desc-hide" onclick="toggleRunnerDesc()" aria-label="Hide the workout description" style="flex-shrink:0;min-width:32px;min-height:32px;border:0;background:none;color:var(--text-muted);font-size:var(--text-lg, 14px);cursor:pointer">✕</button></div>`
+          : `<button type="button" id="wr-desc-link" onclick="toggleRunnerDesc()" style="display:block;margin-top:6px;min-height:32px;padding:0;border:0;background:none;color:var(--accent);font-family:inherit;font-size:var(--text-md, 12px);font-weight:600;cursor:pointer">ⓘ About this workout</button>`) : ''}
       </div>
 
       <!-- Scrollable area: logged sets + PT note + client notes -->
@@ -1953,7 +2011,7 @@ function renderRunner() {
 
 
       <!-- Superset: where the screen goes after this set (Step D). -->
-      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span></div>` : ''}
+      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span>${_rnSsRest(ex) === 0 ? ' · no rest' : ` · after ${escapeHtml(fmtClock(_rnSsRest(ex)))} rest`}</div>` : ''}
 
       <!-- Set input -->
       <div style="padding:10px 12px 12px;background:var(--surface)${isTable ? ';padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--border)' : ''}">
@@ -3748,8 +3806,21 @@ function _rnSsInfo(exercises, i) {
   const k = _rnSsKey(exercises[i]), ex = exercises[i]
   const total = ex.targetSets || ex.tableRows?.length || 1
   const done = _rnDoneCount(ex)
-  return { tag: k + (m.indexOf(i) + 1), line: done >= total ? `Superset ${k} · done` : `Superset ${k} · round ${done + 1} of ${total}` }
+  return { key: k, members: m, tag: k + (m.indexOf(i) + 1), line: done >= total ? `Superset ${k} · done` : `Superset ${k} · round ${done + 1} of ${total}` }
 }
+// The numbered squares in runs: a run of neighbouring members of one superset is { key: 'A', idx: [1, 2] } and is drawn framed together;
+// every other exercise is a run of its own with key ''. Members split apart in the list (A, B, A) get a frame each, so the order holds.
+function _rnTabRuns(exercises) {
+  const runs = []
+  exercises.forEach((e, i) => {
+    const key = _rnSsMembers(exercises, i).length ? _rnSsKey(e) : ''
+    const last = runs[runs.length - 1]
+    if (key && last && last.key === key) last.idx.push(i)
+    else runs.push({ key, idx: [i] })
+  })
+  return runs
+}
+
 // The rest before moving on: the exercise's own rest, where a rest written as 0:00 means "go straight to the next one" (the usual
 // prescription between A1 and A2). Since 2026-11-24 that is the rule everywhere (_exRestSecs), so this only keeps the raw 0:00 check
 // for a runner object whose restSecs was worked out by an older build (a resumed draft carries the old 90).
@@ -3823,6 +3894,13 @@ async function skipToNextExercise() {
 // NOT guardReentry: the Finish path calls confirmEndRunner, which is guarded, on the SAME button, and _setBusy keeps one saved
 // disabled-state per button, so two nested guards left Finish greyed out after Cancel. _rnAskingNext swallows a second tap instead.
 let _rnAskingNext = false
+
+// The "About this workout" link and the description's ✕ (Jake, 2026-12-07).
+function toggleRunnerDesc() {
+  if (!_runner) return
+  _runner._descOpenAt = _runner._descOpenAt === _runner.exIdx ? null : _runner.exIdx
+  renderRunner()
+}
 
 function runnerJumpTo(i) {
   if (!_runner || i < 0 || i >= _runner.exercises.length) return

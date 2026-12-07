@@ -6,6 +6,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-07** — Logger: a rep range shows whole ("5–10") and an empty ✓ is refused, asking for the reps (rejected: logging the bottom
+number, which is what 2026-12-05's copy-on-✓ did). The bottom Next button stays the way out of a superset; the strip says what is next.
+
 **2026-12-06** — Jake's phone check: a workout made from a plan's picker is a library workout (`program_id` no longer stamped; rejected:
 "this day only" plan-bound copies). A lift goal follows its best e1RM or heaviest set, by choice; Edit can switch tracking on.
 Charts: a gradient under the main line, no grid, a dot on the latest point, a caption (replaces 2026-08's grid and points; bars rejected).
