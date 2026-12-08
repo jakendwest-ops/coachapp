@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-range-lost-switching-top-set-and-straight
-status: open
+status: fixed-awaiting-jake
 priority: high
 reported: 2026-12-06
-status_detail: "Reported by Jake 2026-12-06 on the prototype ('the use range button breaks when changing between topset/back offs and straight sets'); reproduced the same day in the real exercise sheet (localhost, 390px, nothing saved). Not yet fixed. Phase 0 of the builder review https://claude.ai/artifact/RcrKwL3vsPwSDekJeQiYgS; the prototype https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8 keeps a range per role (top set, back-offs) and passes this case. NOT approved to build."
+status_detail: "Fixed 2026-12-07 with the rebuilt sheet; pinned by tests-node/strength-form.test.mjs (range survives Straight ↔ Individual). Not shown red on the old code (the Top set page it was reported on is gone), so it waits for Jake. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Switching straight <-> top set keeps what the coach set for the working sets (their reps and their range), with a spec that is red on today's code, and Jake confirms it."
 ---
 
@@ -21,3 +21,8 @@ Reproduced in the real sheet (`js/app-workouts.js`, Barbell Back Squat, nothing 
 So the working sets' prescription is replaced by the top set's when going back to straight sets, and one range tap lands on both roles.
 
 Closes when: switching straight <-> top set keeps the working sets' reps and range, with a spec red on today's code, and Jake confirms it.
+
+## Fixed 2026-12-07
+
+The Top set page is gone; the switch is now Straight ↔ Individual sets, and `sfStyle` moves each range flag with the set it was on. Unit tests:
+"a 8–10 reps range on Straight sets is still a range on every set…" and "Individual → Straight → Individual with no edit gives every set back".

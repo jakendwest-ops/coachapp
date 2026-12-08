@@ -8,14 +8,16 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 **2026-12-07** — Logger: a rep range shows whole ("5–10") and an empty ✓ is refused, asking for the reps (rejected: logging the bottom
 number, which is what 2026-12-05's copy-on-✓ did). The bottom Next button stays the way out of a superset; the strip says what is next.
+Exercise sheet (replaces 2026-12-06's "More settings"): one sheet for every type, Straight | Individual sets, every setting in place. Top set +
+back-offs is gone: later sets are a % of set 1, `isTopSet` is no longer saved (old rows open as Individual sets; the logger reads
+`_set1IsReference`). Sets as a range marks the extra sets `optional`, never missed in the logger. One back control, `.page-back`.
 
 **2026-12-06** — Jake's phone check: a workout made from a plan's picker is a library workout (`program_id` no longer stamped; rejected:
 "this day only" plan-bound copies). A lift goal follows its best e1RM or heaviest set, by choice; Edit can switch tracking on.
 Charts: a gradient under the main line, no grid, a dot on the latest point, a caption (replaces 2026-08's grid and points; bars rejected).
 Every time reads m:ss, h:mm:ss from an hour, whole seconds, no decimal (one formatter, fmtClock); storage unchanged.
 Today has no Strength card (rejected: moving a slimmer one to Records). Personal Progress is three pills (replaces 2026-11-01's five), Goals · Records · Body weight: Cardio
-is a Records section, Performance a page opened from Records (rejected: a fourth pill). The exercise sheet shows Sets, Reps, Effort, Rest; the rest
-sits in "More settings", which opens itself when in use; superset keeps its own button (rejected: a setting).
+is a Records section, Performance a page opened from Records (rejected: a fourth pill).
 
 **2026-12-05** — From the approved prototype: no End button (Finish, Discard in ⋯), delete a set from its number (not a × per row), Start
 inside a workout (not on every row). Rest controls stay by the bottom button (2026-11-13), not under the strip as the prototype drew.

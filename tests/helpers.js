@@ -276,8 +276,5 @@ async function tickSettled(page, rowIdx = 0) {
 
 // The exercise sheet keeps everything but Sets, Reps, Effort and Rest in a fold, "More settings" (Jake, 2026-12-06), closed unless a setting is in use.
 // A spec that drives one of its rows (Top set + back-offs, Load, Notes, AMRAP ...) opens it first. A no-op when it is already open or not drawn.
-async function openMoreSettings(page) {
-  await page.evaluate(() => { const d = document.getElementById('sf-more'); if (d && !d.open) d.open = true })
-}
 
-module.exports = { loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, tickSettled, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady, openMoreSettings }
+module.exports = { loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, tickSettled, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady }

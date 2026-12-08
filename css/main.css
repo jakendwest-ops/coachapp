@@ -1773,6 +1773,48 @@ a.cockpit-btn { padding: 0 14px; border: 1px solid var(--border); border-radius:
 .sf-label-x { display:flex; justify-content:space-between; align-items:center; }
 .sf-copied { margin:0 0 10px; }
 .sf-tag { font-style:normal; font-weight:700; font-size:var(--text-sm); color:var(--accent); }
+/* The round 11 sheet (Jake approved 2026-12-07): one full-width row per field, its label and links on the top line, − / + either side of
+   every 46px box, a range side by side in the same row. Same pieces for Strength, Timed hold, Jump and Cardio. */
+.sf-meta { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; margin:-8px 0 12px; color:var(--text-muted); font-size:var(--text-md); }
+.sf-lk { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 4px; background:none; border:0; color:var(--accent); font-family:inherit; font-size:var(--text-md); font-weight:600; cursor:pointer; }
+.sf-lk[aria-pressed="true"] { color:var(--text); }
+.sf-lk[aria-pressed="true"]::before { content:'✓ a0'; color:var(--accent); }
+.sf-lk.sf-danger { color:var(--danger); }
+.sf-inline { padding:0 6px; }
+.sf-rows { display:grid; gap:12px; margin-bottom:14px; }
+.sf-row2 { display:grid; min-width:0; }
+.sf-fh { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; }
+.sf-fl { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:0 10px; }
+.sf-stp { display:grid; grid-template-columns:44px minmax(0, 1fr) 44px; align-items:center; height:46px; border:1.5px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; background:var(--surface); min-width:0; }
+.sf-stp:focus-within { border-color:var(--accent); }
+.sf-stp .sf-pm { height:44px; min-height:44px; font-size:var(--text-3xl); }
+.sf-stp .sf-box { height:43px; border:0; border-radius:0; padding:0 2px; background:transparent; }
+.sf-two .sf-stp { grid-template-columns:36px minmax(0, 1fr) 36px; }
+.sf-style { margin-bottom:4px; }
+.sf-style + .wb-hint { margin-bottom:12px; }
+.sf-seg4 { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; margin:6px 0 12px; }
+.sf-seg4.sf-col { grid-template-columns:1fr; }
+.sf-seg4.sf-three { grid-template-columns:repeat(3, 1fr); }
+.sf-seg4 button { min-height:44px; padding:4px 8px; border:0; border-right:1px solid var(--border); border-bottom:1px solid var(--border); background:var(--surface); color:var(--text-muted); font-family:inherit; font-size:var(--text-base); cursor:pointer; text-align:center; }
+.sf-seg4.sf-col button { border-right:0; text-align:left; padding:0 14px; display:flex; justify-content:space-between; align-items:center; }
+.sf-seg4.sf-two-b button:nth-child(2n), .sf-seg4.sf-three button:nth-child(3n) { border-right:0; }
+.sf-seg4.sf-two-b button, .sf-seg4.sf-three button, .sf-seg4.sf-col button:last-child { border-bottom:0; }
+.sf-seg4 button[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); font-weight:700; }
+.sf-seg4 small { font-size:var(--text-sm); color:var(--accent); font-weight:600; }
+.sf-bases button:disabled { opacity:.5; cursor:default; }
+.sf-ask { margin:0 0 4px; font-size:var(--text-lg); }
+.sf-setbar { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0 2px; }
+.sf-setbar b { font-size:var(--text-lg); }
+.sf-tools { display:flex; flex-wrap:wrap; justify-content:center; gap:0 14px; }
+.sf-undo { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0; padding:4px 4px 4px 12px; border-radius:var(--radius-sm); background:var(--surface-2); font-size:var(--text-md); }
+.sf-undo button { min-height:40px; padding:0 10px; background:none; border:0; color:var(--accent); font-weight:700; cursor:pointer; }
+.sf-opt + .sf-opt, .sf-rows + .sf-opt { margin-top:12px; }
+.sf-opt { margin-bottom:12px; }
+.sf-chips { display:grid; gap:8px; padding-top:12px; border-top:1px solid var(--border); }
+.sf-chip-row { display:flex; flex-wrap:wrap; gap:8px; }
+.sf-chip { min-height:44px; padding:0 14px; border-radius:var(--radius-full); border:1px solid var(--border); background:var(--surface-2); color:var(--text); font-family:inherit; font-size:var(--text-md); font-weight:600; cursor:pointer; }
+.sf-total { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 12px; }
+.sf-total b:last-child { color:var(--accent); }
 
 /* The workout page's exercise cards: one short summary per exercise, the whole card is the Edit button. */
 .tpl-ex-main { display:flex; gap:10px; align-items:flex-start; width:100%; min-height:44px; padding:12px; background:transparent; border:0; border-radius:var(--radius-lg); color:inherit; font:inherit; text-align:left; cursor:pointer; }
@@ -1862,3 +1904,15 @@ body:has(#pending-save-bar) .main-content { padding-bottom: 120px; }
 .sf-sheet .modal-footer { flex-wrap:wrap; row-gap:10px; }
 .sf-sheet .sf-foot-break { flex-basis:100%; height:0; }
 .sf-sheet .modal-footer > #att-add-superset, .sf-sheet .modal-footer > #att-add-another, .sf-sheet .modal-footer > #att-confirm-btn { flex:1 1 0; min-height:44px; justify-content:center; text-align:center; }
+
+/* One page-level back control everywhere (docs/bugs/2026-12-06-back-buttons-hard-to-see.md, approved 2026-12-07): the chevron in a round
+   chip and the label in the body colour, 15px semibold, 44px tap height. Last in the file so it wins over .back-btn/.pgm-back/.pb-back. */
+.page-back { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin:0 0 8px; padding:0 8px 0 0; border:0; background:none;
+  color:var(--text); font-size:15px; font-weight:600; line-height:1.2; cursor:pointer; text-decoration:none; }
+.page-back:hover { color:var(--text); text-decoration:none; }
+.page-back:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:8px; }
+.page-back-ic { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:30px; height:30px; border-radius:50%;
+  background:var(--surface-2); color:var(--accent); }
+.page-back-ic svg { width:16px; height:16px; }
+/* Sets as a range (2026-12-07): the line above the first optional set in the logger. */
+.wr-opt-note { margin:6px 0 2px; font-size:var(--text-sm, 11px); font-weight:600; color:var(--text-muted); }

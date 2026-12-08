@@ -8,13 +8,12 @@ Snapshot date: 2026-10-29. The longer version of this file is archived verbatim:
 
 ## Project Summary
 
-CoachApp is a solo-built (by Jake, a PT) vanilla-JS + Supabase web app for coaches to manage clients and build/assign/track workout programmes,
-with coach/client/solo roles. See [vision.md](vision.md).
+Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLAUDE.md`.
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.3`** (2026-12-06): Sound check, beeps after an interruption on screen, a finish beep that waits for the
-sound. Before it, `v2026.12.2`: calories for time, the UX audit, and Jake's 2026-12-06 rows.
+Last shipped: **`v2026.12.4`** (2026-12-07): the logger fixes (rep ranges whole, superset strip), the rebuilt exercise sheet (every type,
+Straight | Individual sets, no Top set page), sets as a range (optional sets), one back control. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -41,10 +40,7 @@ sound. Before it, `v2026.12.2`: calories for time, the UX audit, and Jake's 2026
 
 ## Important Reference Documents
 
-- `CLAUDE.md` (repo root) — stack constraints and rules that must not break; `README.md` — the front page of the GitHub repo
-- The live docs are the `docs/*.md` files; [handover.md](handover.md) says how they relate.
-- `docs/releases/*.md` — per-release notes; `docs/superpowers/plans/` — dated implementation plans; `docs/archive/` — verbatim history
-- **Not the Vault.** This repo is the system of record; the Vault's old CoachApp copy is archived and must not be read as current.
+`CLAUDE.md` (rules), [handover.md](handover.md) (how the live `docs/*.md` relate), `docs/releases/`, `docs/superpowers/plans/`, `docs/archive/` (history).
 
 ## Requires Validation
 

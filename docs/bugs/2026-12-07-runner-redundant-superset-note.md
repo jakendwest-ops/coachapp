@@ -1,9 +1,9 @@
 ---
 id: 2026-12-07-runner-redundant-superset-note
-status: open
+status: fixed-awaiting-jake
 priority: low
 reported: 2026-12-07
-status_detail: "Reported by Jake 2026-12-07 from the local app's workout logger (W1 Wed, Paused Barbell Bench, superset A). Intake only; investigation follows. NOT approved to build."
+status_detail: "Built 2026-12-07 in fbba799 from the approved prototype; tests/runner-logger-fixes-2026-12-07.spec.js. Awaiting Jake on his phone. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Jake confirms the redundant note no longer shows."
 ---
 
@@ -27,3 +27,7 @@ All three runner fixes in one page: https://claude.ai/artifact/LFWNuctKg39kUpJrC
 
 ## Built (2026-12-07, approved; local commit, not pushed)
 The description shows on the first screen seen only (`_runner._descOpenAt`), then behind "ⓘ About this workout" (`toggleRunnerDesc`); a resumed workout shows it once more. The workouts whose description carries a superset note are unchanged (data, not code). Spec: `tests/runner-logger-fixes-2026-12-07.spec.js`. Closes on Jake confirming.
+
+## Built 2026-12-07
+
+Commit fbba799, from the prototype Jake approved. Closes when Jake confirms it on his phone.

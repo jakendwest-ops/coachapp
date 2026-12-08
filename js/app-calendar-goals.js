@@ -332,7 +332,7 @@ async function renderCalendar(el) {
   while (cells.length % 7 !== 0) cells.push(null)
 
   el.innerHTML = `
-    ${_isPersonalView() ? `<button type="button" class="wk-linkbtn tap-link" data-today-back onclick="navigate('solo-dashboard')">‹ Today</button>` : ''}
+    ${_isPersonalView() ? `<button type="button" class="page-back" data-today-back onclick="navigate('solo-dashboard')"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Today</button>` : ''}
     <div class="page-header">
       <h1 class="page-title">Calendar</h1>
       <button class="btn-primary" onclick="${isClient ? 'showClientAddEventModal()' : 'showAddEventModal()'}">+ Add event</button>
@@ -511,7 +511,7 @@ function showClientDayDetail(dateStr) {
                 <div style="padding:5px 0;border-bottom:1px solid var(--border)">
                   <div style="display:flex;justify-content:space-between;gap:8px">
                     <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-                    <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCount} set${_setCount !== 1 ? 's' : ''}</span>
+                    <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
                   </div>
                   ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
                 </div>`}).join('')}
@@ -1278,7 +1278,7 @@ async function openGoal(goalId, clientId) {
   el.innerHTML = '<div class="loading-state">Loading…</div>'
 
   const gid = escapeAttr(goalId), cid = escapeAttr(clientId)
-  const back = `<a class="back-btn" href="#" onclick="backToGoals('${cid}');return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>All goals</a>`
+  const back = `<a class="back-btn page-back" href="#" onclick="backToGoals('${cid}');return false"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>All goals</a>`
   const { data: g, error } = await db
     .from('goals')
     .select('*, goal_milestones(*), goal_check_ins(*)')

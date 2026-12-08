@@ -121,7 +121,7 @@ test.describe('Personal Bests: a row per lift, and a page for each (2026-10-13)'
     await expect(host(page).locator('#pb-e1rm-chart')).toBeVisible()
     await expect(host(page).locator('.pb-note').last()).toContainText(/Logged sets point to .* above the recorded best|The recorded best is .* above what logged sets estimate|Logged sets agree with the recorded best/)
     // Back returns to the list
-    await host(page).getByRole('button', { name: '‹ Personal Bests' }).click()
+    await host(page).getByRole('button', { name: 'Personal Bests', exact: true }).click()
     await expect(host(page).locator('.pw-title')).toHaveText('My Personal Bests')
     await expect(row(page, 'Back Squat')).toBeVisible()
   })
@@ -201,7 +201,7 @@ test.describe('Personal Bests: a row per lift, and a page for each (2026-10-13)'
     })
     await row(page, 'Back Squat').click()
     await expect(host(page).getByText("Couldn't load this lift")).toBeVisible()
-    await expect(host(page).getByRole('button', { name: '‹ Personal Bests' })).toBeVisible()
+    await expect(host(page).getByRole('button', { name: 'Personal Bests', exact: true })).toBeVisible()
   })
 
   test('Update best opens the sheet for that lift; saving appends a dated row (the Big 5 get their library id) and the lift page repaints; Record best does the same for a new lift', async ({ page }) => {
@@ -226,7 +226,7 @@ test.describe('Personal Bests: a row per lift, and a page for each (2026-10-13)'
     await expect(page.locator('#modal-1rm')).toHaveCount(0)
     await expect(host(page).locator('.pw-title'), 'the lift page repainted in place, not the list').toHaveText('Back Squat')
     // a lift that is not a Big 5 and has no library id stays unlinked
-    await host(page).getByRole('button', { name: '‹ Personal Bests' }).click()
+    await host(page).getByRole('button', { name: 'Personal Bests', exact: true }).click()
     await row(page, 'Military Press').click()
     await host(page).getByRole('button', { name: 'Update best' }).click()
     await page.locator('[id="1rm-weight"]').fill('176')
@@ -234,7 +234,7 @@ test.describe('Personal Bests: a row per lift, and a page for each (2026-10-13)'
     await expect.poll(() => page.evaluate(() => window.__writes.insert.length)).toBe(2)
     expect(await page.evaluate(() => window.__writes.insert[1].exercise_id)).toBeNull()
     // Record best on a lift with no best yet
-    await host(page).getByRole('button', { name: '‹ Personal Bests' }).click()
+    await host(page).getByRole('button', { name: 'Personal Bests', exact: true }).click()
     await host(page).locator('.pb-row-static', { hasText: 'Bench Press' }).getByRole('button', { name: 'Record best' }).click()
     await expect(page.locator('#modal-1rm')).toContainText('Bench Press')
     await page.locator('[id="1rm-weight"]').fill('220')
@@ -296,7 +296,7 @@ test.describe('Personal Bests: a row per lift, and a page for each (2026-10-13)'
     await expect(page.locator('#pb-performance-section')).toBeVisible()
     await row(page, 'Back Squat').click()
     await expect(page.locator('#pb-performance-section')).toBeHidden()
-    await host(page).getByRole('button', { name: '‹ Personal Bests' }).click()
+    await host(page).getByRole('button', { name: 'Personal Bests', exact: true }).click()
     await expect(page.locator('#pb-performance-section')).toBeVisible()
   })
 

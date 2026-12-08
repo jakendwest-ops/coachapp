@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-sheet-settings-inline-not-a-list
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-06
-status_detail: "Reported by Jake 2026-12-06 from the local app (screenshot: #edit-tex-modal, % of today's e1RM, Percentage 65 with 'Use a range', More settings · in use with Top set + back-offs On and Change each set on its own 4 sets). Revisits the 2026-12-06 More settings decision (docs/decisions.md, release v2026.12.2). Investigated 2026-12-06; full builder review (canvas) https://claude.ai/artifact/RcrKwL3vsPwSDekJeQiYgS and tested prototype https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8; NOT approved to build."
+status_detail: "Built 2026-12-07 (phase A and phase B of the approved plan). Awaiting Jake on his phone. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Jake approves where each setting sits (prototype first) and confirms it on his phone."
 ---
 
@@ -125,3 +125,15 @@ hold / Jump / Cardio, new-exercise kind ask, card tags, Change-keeps-edits and r
 push, mobile-check at 480px. Building waits for v2026.12.3 to tag (it needs these untracked bug files committed first).
 
 **Release timing (Jake, 2026-12-07):** "all into this release": builder phase A and the logger fixes ship in the release being prepared now, not after it.
+
+## Built 2026-12-07
+
+Phase A: one sheet (`_sfRender`) for Strength / Timed hold / Jump / Cardio; Straight | Individual sets; Top set + back-offs removed (a
+saved `isTopSet` opens as Individual sets, set 1 SETS THE WEIGHT, the flag is never saved again; the runner's top-set behaviours also follow
+`_set1IsReference`); − / + on every box; the Weight block always shown; Copy / Make match with Undo; AMRAP per set; Tempo / Countdown / Notes
+chips; a new exercise asks its kind. Phase B: Sets "Use a range" saves the extra sets `optional: true`; the logger shows them as optional and
+never counts them as left (assign-program SQL copies `sets_json` whole; week generation spreads each set). Found and fixed on the way:
+Straight sets took the odd set out after a tile was opened, AMRAP hidden by Straight sets, Individual sets jumping back to Straight after
+"Make match", range steppers passing the other end, unilateral losing Percentage, the unilateral base notice. Specs:
+`tests/builder-sheet-2026-12-07.spec.js`, `tests/runner-optional-sets-2026-12-07.spec.js`, `tests-node/optional-sets.test.mjs`,
+`tests-node/strength-form.test.mjs`, and 8 older specs rewritten for the new sheet.

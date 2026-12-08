@@ -216,7 +216,7 @@ async function renderLiftPage() {
     _fetchExerciseSessions(clientId, name).then(sessions => ({ sessions, error: null }), error => ({ sessions: null, error }))
   ])
   if (token !== _pbLiftToken || !el.isConnected) return
-  const back = `<button type="button" class="pb-back" onclick="closeLiftPage('${clientId}')">‹ Personal Bests</button>`
+  const back = `<button type="button" class="pb-back page-back" onclick="closeLiftPage('${clientId}')"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Personal Bests</button>`
   if (bestsR.error) {
     log.error('renderLiftPage', 'best history fetch failed', bestsR.error)
     el.innerHTML = _pbError("Couldn't load this lift", back)
@@ -1612,7 +1612,7 @@ async function renderPersonalProgress(el) {
   el.innerHTML = `
     <div class="page-header"><h1 class="page-title">Progress</h1></div>
     ${active === 'Performance'
-      ? `<button type="button" class="pw-link" id="perf-back-records" style="margin:0 0 12px" onclick="window._progressTab='Records';renderProgress(document.getElementById('main-content'))">‹ Records</button>`
+      ? `<button type="button" class="page-back" id="perf-back-records" onclick="window._progressTab='Records';renderProgress(document.getElementById('main-content'))"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Records</button>`
       : `<div class="chip-row chip-row-fit" style="margin-bottom:20px">
       ${_PERSONAL_PROGRESS_TABS.map(t => `
         <button class="chip" aria-selected="${t === active}"

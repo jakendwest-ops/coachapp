@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsPT, openMoreSettings } = require('./helpers')
+const { loginAsPT } = require('./helpers')
 
 // ─── The exercise builder, rebuilt (Jake, 2026-10-28) ────────────────────────────────────────────────────────
 //
@@ -35,7 +35,6 @@ async function openEditor(page, sets, { type = 'weight_reps', extraExercise = fa
   expect(setup.error, 'fixture setup must succeed before any assertion runs').toBeUndefined()
   fixture = { templateId: setup.templateId, tag }
   await reopen(page)
-  await openMoreSettings(page)
 }
 
 // A fresh openTemplate() re-reads the database (not the in-memory draft), then opens the first exercise's editor: proves a value
@@ -47,7 +46,6 @@ async function reopen(page) {
     await showEditTemplateExerciseModal(row._draftKey, window._templateDraft.templateId)
   })
   await page.waitForSelector('#att-sets-container', { state: 'visible' })
-  await openMoreSettings(page)
 }
 
 // Same two steps a coach takes: the editor's Save (stages in memory) then "Save workout" (writes).
@@ -79,14 +77,15 @@ test.afterEach(async ({ page }) => {
 const THREE = () => [0, 1, 2].map(() => ({ repsMin: '8', effortType: 'rpe', effortMin: '8', restMin: '2:00' }))
 
 test.describe('editor: sets that match are one group', () => {
+  // The sheet rebuilt on 2026-12-07 (docs/bugs/2026-12-06-sheet-settings-inline-not-a-list.md, APPROVED): "Straight sets" | "Individual
+  // sets" at the top of the sheet replaces "Change each set on its own" and "Top set + back-offs".
   test('three matching sets open as ONE row with a count of 3, not three cards', async ({ page }) => {
     await openEditor(page, THREE())
     await expect(page.locator('#ts-block-all')).toBeVisible()
     await expect(page.locator('#ts-step-n')).toHaveText('3')
     await expect(page.locator('#ts-rmin-1'), 'only the group\'s first set has fields in this view').toHaveCount(0)
-    await expect(page.locator('#ts-show-each .sf-mstate')).toHaveText('3 sets')      // "Change each set on its own", a row in More settings (2026-12-06)
-    await expect(page.locator('#ts-topset-0 .sf-mstate'), 'straight sets: Top set + back-offs is Off').toHaveText('Off')
-    await expect(page.locator('#ts-topset-0')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#sf-st-same')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#sf-st-each')).toHaveAttribute('aria-pressed', 'false')
   })
 
   test('the stepper adds and removes sets, never below one, and the new sets copy the group', async ({ page }) => {
@@ -96,8 +95,7 @@ test.describe('editor: sets that match are one group', () => {
     await expect(page.locator('#ts-step-n')).toHaveText('4')
     await page.click('#ts-step-dec'); await page.click('#ts-step-dec'); await page.click('#ts-step-dec')
     await expect(page.locator('#ts-step-n')).toHaveText('1')
-    await page.click('#ts-step-dec')
-    await expect(page.locator('#ts-step-n'), 'a group never drops below one set').toHaveText('1')
+    await expect(page.locator('#ts-step-dec'), 'a group never drops below one set').toBeDisabled()
     await page.click('#ts-step-inc'); await page.click('#ts-step-inc')
     await save(page)
     await reopen(page)
@@ -122,22 +120,21 @@ test.describe('editor: sets that match are one group', () => {
     const mixed = THREE(); mixed[2].repsMin = '5'
     await openEditor(page, mixed)
     await expect(page.locator('#ts-block-all'), 'a difference must never be hidden by the grouped view').toHaveCount(0)
-    // The strength form (2026-11-15): the per-set view is a row of tiles, and the OPEN set is edited in the same grid.
+    await expect(page.locator('#sf-st-each')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('#sf-tile-2')).toContainText('5 reps')
     await page.click('#sf-tile-2')
     await expect(page.locator('#ts-rmin-2')).toHaveValue('5')
-    await expect(page.locator('.wb-notice')).toContainText('different targets')
-    await page.click('#ts-hide-each')
+    await expect(page.locator('#sf-differ')).toContainText('different numbers')
+    await page.click('#sf-st-same')
     await expect(page.locator('#ts-block-all')).toBeVisible()
     await save(page)
     await reopen(page)
-    expect((await sets(page)).map(x => x.repsMin), 'matching on the first set is a tap the coach made, not something we did silently').toEqual(['8', '8', '8'])
+    expect((await sets(page)).map(x => x.repsMin), 'Straight sets takes the numbers most sets share: a tap the coach made, not something we did silently').toEqual(['8', '8', '8'])
   })
 
-  // "Same as set N" went with the per-set cards (2026-11-15): sets are tiles now, "+ Add set" copies the last, and going back makes them match.
-  test('"Customise each set": a tap opens one set, its change stays on that set only, and "+ Add set" copies the last', async ({ page }) => {
+  test('Individual sets: a tap opens one set, its change stays on that set only, and "+ Add set" copies the last', async ({ page }) => {
     await openEditor(page, THREE())
-    await page.click('#ts-show-each')
+    await page.click('#sf-st-each')
     await expect(page.locator('#ts-block-all')).toHaveCount(0)
     await page.click('#sf-tile-1')
     await expect(page.locator('#sf-tile-1')).toHaveAttribute('aria-pressed', 'true')
@@ -149,26 +146,24 @@ test.describe('editor: sets that match are one group', () => {
     expect((await sets(page)).map(x => x.repsMin), 'set 2 changed alone; the added set copied set 3').toEqual(['8', '12', '8', '8'])
   })
 
-  test('the AMRAP switch makes the LAST set as-many-reps-as-possible, stays in the group, and saves', async ({ page }) => {
+  // AMRAP is per set, on Individual sets (round 2: "Last set AMRAP" removed, AMRAP stays per set).
+  test('AMRAP on set 3 only: saved on that set, and its tile says so on reopen', async ({ page }) => {
     await openEditor(page, THREE())
-    const amrap = page.locator('#ts-amrap-last')
-    await expect(amrap, 'AMRAP is a visible switch, never hidden by grouping (Jake, 2026-08-14)').toBeVisible()
+    await page.click('#sf-st-each')
+    await page.click('#sf-tile-2')
+    const amrap = page.locator('#sf-amrap-2')
     await expect(amrap).toHaveAttribute('aria-pressed', 'false')
     await amrap.click()
-    await expect(amrap).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('#ts-block-all'), 'still the grouped view').toBeVisible()
+    await expect(page.locator('#sf-amrap-2')).toHaveAttribute('aria-pressed', 'true')
     await save(page)
     await reopen(page)
-    const s = await sets(page)
-    expect(s.map(x => !!x.amrap)).toEqual([false, false, true])
-    await expect(page.locator('#ts-block-all'), 'the "3 × 8, then AMRAP" shape is still one group').toBeVisible()
-    await expect(page.locator('#ts-amrap-last')).toHaveAttribute('aria-pressed', 'true')
+    expect((await sets(page)).map(x => !!x.amrap)).toEqual([false, false, true])
+    await expect(page.locator('#sf-tile-2')).toContainText('AMRAP')
   })
 
   test('the bodyweight switch marks every set and takes the weight box away', async ({ page }) => {
     await openEditor(page, THREE())
-    await page.click('#sf-chip-load')   // the weight lives under More options > Load (2026-11-15)
-    await expect(page.locator('#ts-weight-0')).toBeVisible()
+    await expect(page.locator('#ts-weight-0'), 'the weight is always on the sheet now (no More options)').toBeVisible()
     await page.click('#ts-bw-all')
     await expect(page.locator('#ts-bw-all')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('#ts-weight-0'), 'a bodyweight set has no weight to prescribe').toHaveCount(0)
@@ -178,24 +173,28 @@ test.describe('editor: sets that match are one group', () => {
   })
 })
 
-test.describe('editor: top set + back-offs and the "% of" choice', () => {
-  test('choosing "Top set + back-offs" makes the back-off set and offers the four "% of" choices (last session e1RM added 2026-11-15)', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-    await page.click('#ts-topset-0')
-    await expect(page.locator('#ts-block-top')).toBeVisible()
-    await expect(page.locator('#ts-block-back')).toBeVisible()
-    await expect(page.locator('#ts-step-n'), 'one back-off set was made').toHaveText('1')
-    // Four buttons now, not a dropdown (2026-11-15).
-    const options = await page.locator('.sf-bases button').allTextContents()
-    expect(options).toEqual(['% of saved 1RM', '% of top set', '% of today\'s e1RM', '% of last session\'s e1RM'])
-    await expect(page.locator('#sf-basis-topSetWeight'), 'a new back-off set starts on the top set weight: no effort or saved 1RM needed').toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('#ts-basis-help')).not.toBeEmpty()
+// Top set + back-offs is built on Individual sets now: later sets a % of set 1 (approved 2026-12-07).
+test.describe('editor: later sets a % of set 1, and the "% of" choice', () => {
+  const TWO = () => [0, 1].map(() => ({ repsMin: '3', effortType: 'rpe', effortMin: '8' }))
+  async function onSet2Pct(page) {
+    await page.click('#sf-st-each')
+    await page.click('#sf-tile-1')
+    await page.click('#sf-load-pct')
+  }
+
+  test('set 2 on Percentage offers the four "% of" choices; set 1 cannot be a % of itself', async ({ page }) => {
+    await openEditor(page, TWO())
+    await onSet2Pct(page)
+    expect(await page.locator('.sf-bases button').allTextContents()).toEqual(['% of saved 1RM', "% of set 1's weight today", "% of today's e1RM (from set 1)", "% of last session's e1RM"])
+    await expect(page.locator('#sf-basis-topSetWeight')).toBeEnabled()
+    await page.click('#sf-tile-0')
+    await expect(page.locator('#sf-basis-topSetWeight'), 'set 1 cannot use its own weight').toBeDisabled()
+    await expect(page.locator('#sf-set1-basis-note')).toBeVisible()
   })
 
-  // The worked example ("Try it: your top set was") is not in the settled design (2026-11-15); each base has its one-line explanation.
   test('each base explains itself in one line', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '4', effortType: 'rpe', effortMin: '7' }])
-    await page.click('#ts-topset-0')
+    await openEditor(page, TWO())
+    await onSet2Pct(page)
     for (const b of ['stored', 'topSetWeight', 'topSet', 'lastBest']) {
       await page.click('#sf-basis-' + b)
       await expect(page.locator('#ts-basis-help')).toHaveText(await page.evaluate(x => _intensityBasisHelp(x), b))
@@ -203,90 +202,84 @@ test.describe('editor: top set + back-offs and the "% of" choice', () => {
   })
 
   for (const basis of ['topSetWeight', 'topSet', 'lastBest', 'stored']) {
-    test(`"${basis}" is saved on the back-off set and comes back on reopen`, async ({ page }) => {
-      await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-      await page.click('#ts-topset-0')
+    test(`"${basis}" is saved on set 2 and comes back on reopen`, async ({ page }) => {
+      await openEditor(page, TWO())
+      await onSet2Pct(page)
       await page.fill('#ts-rmin-1', '8')
       await page.click('#sf-basis-' + basis)
       await page.fill('#ts-imin-1', '70')
       await save(page)
       await reopen(page)
       const s = await sets(page)
-      expect(s[0].isTopSet).toBe(true)
+      expect(s.map(x => !!x.isTopSet), 'isTopSet is never saved now').toEqual([false, false])
       expect(s[1].intensityBasis).toBe(basis)
       expect(Number(s[1].intensityMin)).toBe(70)
-      expect(s[1].isTopSet, 'only set 1 is ever the top set').toBeFalsy()
+      await page.click('#sf-tile-1')
       await expect(page.locator('#sf-basis-' + basis)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('#ts-imin-1')).toHaveValue('70')
     })
   }
 
-  test('a top set with several back-offs keeps them in step, and the stepper counts only the back-offs', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-    await page.click('#ts-topset-0')
+  test('"Make sets 2–4 match this one" copies set 2\'s % and base forward, and Undo takes it back', async ({ page }) => {
+    await openEditor(page, [...TWO(), { repsMin: '3', effortType: 'rpe', effortMin: '8' }, { repsMin: '3', effortType: 'rpe', effortMin: '8' }])
+    await onSet2Pct(page)
     await page.fill('#ts-rmin-1', '8')
+    await page.click('#sf-basis-topSetWeight')
     await page.fill('#ts-imin-1', '75')
-    await page.click('#ts-step-inc'); await page.click('#ts-step-inc')
-    await expect(page.locator('#ts-step-n')).toHaveText('3')
+    await page.click('#sf-copy-down')
+    await expect(page.locator('#sf-undo')).toContainText('Sets 3–4 now match set 2')
+    await expect(page.locator('#sf-tile-3')).toContainText('75')
     await save(page)
     await reopen(page)
     const s = await sets(page)
-    expect(s.length, 'the top set plus three back-offs').toBe(4)
-    expect(s.slice(1).map(x => x.intensityMin)).toEqual(['75', '75', '75'])
-    expect(s.slice(1).map(x => x.repsMin)).toEqual(['8', '8', '8'])
-    expect(s.slice(1).every(x => x.intensityBasis === 'topSetWeight')).toBe(true)
-  })
-
-  test('the last back-off can be AMRAP while the others stay fixed', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-    await page.click('#ts-topset-0')
-    await page.fill('#ts-imin-1', '70')
-    await page.click('#ts-step-inc')
-    await page.click('#ts-amrap-last')
-    await save(page)
-    await reopen(page)
-    expect((await sets(page)).map(x => !!x.amrap)).toEqual([false, false, true])
+    expect(s.slice(1).map(x => [x.repsMin, x.intensityMin, x.intensityBasis])).toEqual(Array(3).fill(['8', '75', 'topSetWeight']))
+    await expect(page.locator('#sf-tile-0')).toContainText('SETS THE WEIGHT')
   })
 
   // Jake, 2026-11-15 ("set 1 sets it"): on Straight sets a "today's" base is valid - set 1 is worked up to, the % applies from set 2.
-  test('switching back to straight sets keeps the sets and the base, and says set 1 sets the weight', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-    await page.click('#ts-topset-0')
+  test('switching to Straight sets keeps the % and the base, and says set 1 is worked up to', async ({ page }) => {
+    await openEditor(page, TWO())
+    await onSet2Pct(page)
     await page.fill('#ts-imin-1', '70')
     await page.click('#sf-basis-topSet')
-    await page.click('#ts-straight-0')
-    await expect(page.locator('#ts-topset-0')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('#sf-set1-note')).toContainText('Set 1 sets the weight')
+    await page.click('#sf-st-same')
+    await expect(page.locator('#sf-set1-note')).toContainText('Set 1 is worked up to by effort')
     await expect(page.locator('#ts-imin-1'), 'the group % is shown in the set 2 box').toHaveValue('70')
     const s = await sets(page)
     expect(s.length).toBe(2)
     expect(s[1].intensityBasis, 'nothing was silently rewritten').toBe('topSet')
   })
 
-  test('the top set has no weight box, and a back-off set can still have a fixed weight', async ({ page }) => {
-    await openEditor(page, [{ repsMin: '3', effortType: 'rpe', effortMin: '8' }])
-    await page.click('#ts-topset-0')
-    await expect(page.locator('#ts-weight-0'), 'you choose the weight on the day').toHaveCount(0)
-    await expect(page.locator('#ts-block-top')).toContainText('You log the weight you work up to')
-    await expect(page.locator('#ts-topset-effort-warning'), 'an RPE is prescribed, so no warning').toBeHidden()
-    await page.fill('#ts-emin-0', '')   // Fixed: one box (2026-11-15)
-    await page.evaluate(() => _syncTopSetEffortWarning())
-    await expect(page.locator('#ts-topset-effort-warning'), 'no effort on a top set is called out').toBeVisible()
+  test('a saved top set opens as Individual sets with set 1 SETS THE WEIGHT, warns when set 1 has no RPE, and saves without isTopSet', async ({ page }) => {
+    await openEditor(page, [{ isTopSet: true, repsMin: '3', effortType: 'rpe' }, { repsMin: '5', effortType: 'rpe', intensityMin: '85', intensityMax: '85', intensityBasis: 'topSet' }])
+    await expect(page.locator('#sf-st-each')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#sf-tile-0')).toContainText('SETS THE WEIGHT')
+    await expect(page.locator('#ts-topset-effort-warning'), 'no effort on set 1, so no e1RM for "% of today\'s e1RM"').toBeVisible()
+    await page.fill('#ts-emin-0', '8')
+    await save(page)
+    await reopen(page)
+    const s = await sets(page)
+    expect(s[0].isTopSet, 'the flag is cleared on save').toBeFalsy()
+    expect(String(s[0].effortMin)).toBe('8')
+    expect([s[1].intensityMin, s[1].intensityBasis]).toEqual(['85', 'topSet'])
+    await expect(page.locator('#ts-topset-effort-warning')).toHaveCount(0)
   })
 })
 
-test.describe('editor: other exercise types keep their cards', () => {
-  test('a timed hold keeps the per-set cards (no structure control, no grouped view)', async ({ page }) => {
-    await openEditor(page, [{ durationSecs: 30 }, { durationSecs: 30 }], { type: 'timed_hold' })
-    await expect(page.locator('#ts-block-all')).toHaveCount(0)
-    await expect(page.locator('#ts-topset-0')).toHaveCount(0)
+test.describe('editor: other exercise types', () => {
+  test('a timed hold has Straight / Individual sets too, and no "% of" bases', async ({ page }) => {
+    await openEditor(page, [{ duration: '0:30' }, { duration: '0:30' }], { type: 'timed_hold' })
+    await expect(page.locator('#ts-block-all')).toBeVisible()
+    await expect(page.locator('#ts-duration-0')).toBeVisible()
+    await expect(page.locator('.sf-bases')).toHaveCount(0)
+    await page.click('#sf-st-each')
     await expect(page.locator('#att-sets-container')).toContainText('Set 2')
   })
 
-  test('unilateral has the grouped view but no top-set choice', async ({ page }) => {
+  test('unilateral has the grouped view but no "% of" set 1 bases', async ({ page }) => {
     await openEditor(page, [{ repsMin: '8' }, { repsMin: '8' }], { type: 'unilateral' })
     await expect(page.locator('#ts-block-all')).toBeVisible()
-    await expect(page.locator('#ts-topset-0'), 'the top set exists on weight and reps only').toHaveCount(0)
+    await expect(page.locator('#sf-chip-unilateral')).toHaveAttribute('aria-pressed', 'true')
   })
 })
 

@@ -1192,7 +1192,14 @@ function _copyFields(ex) {
   return bw ? ['reps'] : ['weight', 'reps']
 }
 
-const _isTopSetExercise = ex => _exMetricType(ex) === 'weight_reps' && !!ex.sets_json?.[0]?.isTopSet
+// Set 1 is the reference the later sets are worked out from: an old top set, or (the builder since 2026-12-07, which no longer saves isTopSet)
+// set 1 with later sets a % of its weight or of today's e1RM. The two behaviours that follow a top set follow this too: a ticked set 1 is never
+// copied down onto the sets after it, and the finish screen says how it compares with last time (approved plan, 2026-12-07).
+const _isSet1RefExercise = ex => _exMetricType(ex) === 'weight_reps' && _set1IsReference(ex)
+// Every top-set behaviour (no last-time or planned weight in grey, set 1's weight always typed, no copy-down) follows set 1 as the reference,
+// not the raw isTopSet flag: the sheet clears that flag when an old top set is saved again, and the logger must treat it as before
+// (multi-agent review, 2026-12-07).
+const _isTopSetExercise = _isSet1RefExercise
 // A box with nothing in it. 0 is a value (the falsy-zero class); a blank duration renders as '' or '0:00'.
 const _boxEmpty = (v, f) => !_hasNumVal(v) || (f === 'duration' && v === '0:00')
 
@@ -1201,7 +1208,7 @@ const _boxEmpty = (v, f) => !_hasNumVal(v) || (f === 'duration' && v === '0:00')
 // of its own (an added set) takes the copy.
 function _copyDownFrom(ex, i) {
   const row = ex.tableRows?.[i], next = ex.tableRows?.[i + 1]
-  if (!row || !next || next.done || _isTopSetExercise(ex)) return   // back-offs are worked out from today's top set, never carried
+  if (!row || !next || next.done || _isTopSetExercise(ex)) return   // later sets are worked out from today's set 1, never carried from it
   const a = ex.sets_json?.[i] || {}, b = ex.sets_json?.[i + 1]
   const keys = ['repsMin', 'repsMax', 'intensityMin', 'intensityMax', 'intensityBasis', 'timed', 'targetHeightCm', 'targetDistanceM', 'isTopSet']
   if (b && keys.some(k => String(a[k] ?? '') !== String(b[k] ?? ''))) return
@@ -1601,6 +1608,10 @@ function renderStrengthTable(ex) {
   const setColW = ex.tableRows.length > 1 ? '30px' : '22px'   // the header's Set column uses the same width, so the labels stay over their columns
   // A back-off's note ("Log the top set first") is said once, under the first row it applies to, not under every back-off (2026-12-05 audit A11).
   const notesShown = new Set()
+  // Sets as a range (2026-12-07): one line above the first optional set says which sets are optional, so leaving them is plainly allowed.
+  const firstOpt = ex.tableRows.findIndex((_, j) => _rowOptional(ex, j)), nRows = ex.tableRows.length
+  const optNote = i => i !== firstOpt ? ''
+    : `<div id="set-${i}-opt-note" class="wr-opt-note">${nRows - firstOpt === 1 ? `Set ${nRows} is` : `Sets ${firstOpt + 1}–${nRows} are`} optional: do ${nRows - firstOpt === 1 ? 'it' : 'them'} if you have it in you.</div>`
   const inSetNum = (i, isCurrent) => ex.tableRows.length > 1
     ? `<button type="button" id="set-${i}-num" onclick="openSetRowMenu(${i})" aria-label="Set ${i+1} options" aria-haspopup="dialog" style="width:${setColW};height:40px;flex-shrink:0;padding:0;border:none;background:none;font-family:inherit;font-size:13px;font-weight:700;color:${isCurrent?'var(--accent)':'var(--text-muted)'};text-align:center;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${i+1}</button>`
     : `<span style="width:22px;flex-shrink:0;font-size:13px;font-weight:700;color:${isCurrent?'var(--accent)':'var(--text-muted)'};text-align:center">${i+1}</span>`
@@ -1624,7 +1635,7 @@ function renderStrengthTable(ex) {
   // toggling the metric type preserves a stale isTopSet flag, and an exercise that is no longer a top-set exercise keeps
   // its ghosts. This was ALREADY the stated intent two lines into the row below ("an honest blank beats a plausible stale
   // number") -- the fall-through to last session's weight is what contradicted it.
-  const topSetExercise = mt === 'weight_reps' && !!ex.sets_json?.[0]?.isTopSet
+  const topSetExercise = _isTopSetExercise(ex)
 
   const rows = ex.tableRows.map((row, i) => {
     const prev = topSetExercise ? undefined : prevMap[i]
@@ -1656,7 +1667,7 @@ function renderStrengthTable(ex) {
     const plannedKg = topSetExercise ? null : _plannedKg(rowTgt0)
     const plannedPh = plannedKg != null ? String(weightToPref(plannedKg)) : ''
     const isCurrent = i === curIdx
-    const cardOpen = `<div style="padding:7px 6px;margin:0 -6px;border-radius:8px;border-bottom:1px solid var(--border);${isCurrent ? 'background:rgba(99,102,241,.08)' : ''}">`
+    const cardOpen = optNote(i) + `<div style="padding:7px 6px;margin:0 -6px;border-radius:8px;border-bottom:1px solid var(--border);${isCurrent ? 'background:rgba(99,102,241,.08)' : ''}">`
 
     if (mt === 'unilateral') {
       // Two sub-rows per set (L then R) — keeps the table to two data columns on a 390px phone rather
@@ -3749,9 +3760,9 @@ function deleteRunnerSet(exIdx, setIdx) {
 // so counting them would read "3 of 3" after a warm-up and two rounds. Found by review, 2026-09-28.
 function _isExerciseComplete(ex) {
   if (!ex) return false
-  if (ex.tableRows?.length) return ex.tableRows.every(r => r.done)
+  if (ex.tableRows?.length) return ex.tableRows.every((r, i) => r.done || _rowOptional(ex, i))   // an optional set left is not a set missed
   const n = _countableSets(ex.loggedSets).length
-  return n > 0 && n >= (ex.targetSets || 1)
+  return n > 0 && n >= (_rnPlannedRequired(ex) || ex.targetSets || 1)
 }
 
 // Where "Next exercise" goes, as an index — or -1 when nothing is left to do, which means finish.
@@ -3804,7 +3815,7 @@ function _rnSsInfo(exercises, i) {
   const m = _rnSsMembers(exercises, i)
   if (!m.length) return null
   const k = _rnSsKey(exercises[i]), ex = exercises[i]
-  const total = ex.targetSets || ex.tableRows?.length || 1
+  const total = (ex.tableRows?.length ? _rnRequiredRows(ex) : _rnPlannedRequired(ex)) || ex.targetSets || ex.tableRows?.length || 1   // optional sets add no round
   const done = _rnDoneCount(ex)
   return { key: k, members: m, tag: k + (m.indexOf(i) + 1), line: done >= total ? `Superset ${k} · done` : `Superset ${k} · round ${done + 1} of ${total}` }
 }
@@ -3861,8 +3872,16 @@ function _restThen(secs, after) {
 // Sets still to do on an exercise that has been STARTED in the set table (0 for one not started: its button says Skip, and means it).
 function _setsLeftOnStarted(ex) {
   if (!_isPlainStrengthExercise(ex) || !ex?.tableRows?.some(r => r.done)) return 0
-  return ex.tableRows.filter(r => !r.done).length
+  return ex.tableRows.filter((r, i) => !r.done && !_rowOptional(ex, i)).length
 }
+// Sets as a range (phase B, APPROVED 2026-12-07): the builder marks the sets past "from" optional. A set table row is optional when its
+// planned set is; a row added in the session has no planned set and is not. Left undone, an optional set is never "left" or "missed".
+const _rowOptional = (ex, i) => !!ex?.sets_json?.[i]?.optional
+// The sets planned as required (a row with no plan counts as required).
+const _rnRequiredRows = ex => (ex?.tableRows || []).filter((_, i) => !_rowOptional(ex, i)).length
+// The sets to do on an exercise not opened yet (no table): its planned count less the optional sets (review, 2026-12-07: an unopened member
+// read "round x of 4" and became "of 3" once opened).
+const _rnPlannedRequired = ex => Math.max(0, (ex?.targetSets || 0) - (ex?.sets_json || []).filter(x => x?.optional).length)
 
 async function skipToNextExercise() {
   let next = _nextExerciseTarget()
@@ -4217,7 +4236,8 @@ async function showRunnerFinish() {
   const notDone = _runner.exercises.map((e, i) => {
     const name = e.name || `Exercise ${i + 1}`, done = _rnDoneCount(e)
     if (!done) return { line: `${name}: skipped` }
-    const planned = e.tableRows?.length || 0, left = planned - done
+    // Optional sets (sets as a range) are not counted: "3 of 3 done" with the optional 4th left is done.
+    const planned = _rnRequiredRows(e), left = (e.tableRows || []).filter((r, j) => !r.done && !_rowOptional(e, j)).length
     return planned && left > 0 ? { line: `${name}: ${left} of ${planned} ${planned === 1 ? 'set' : 'sets'} left` } : null
   }).filter(Boolean)
   // Work rounds only, via _countableSets (app-progress) — the SAME filter My Progress applies, not a
@@ -4249,7 +4269,7 @@ async function showRunnerFinish() {
     el.innerHTML = `
       <div style="position:fixed;inset:0;background:var(--bg);z-index:300;display:flex;flex-direction:column;overflow:hidden">
         <div style="padding:8px 16px 16px;border-bottom:1px solid var(--border)">
-          <button type="button" onclick="backToRunnerFromFinish()" style="display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 0 4px -6px;padding:0 6px;border:none;background:none;font-size:var(--text-base, 13px);font-weight:700;color:var(--accent);cursor:pointer">← Back to workout</button>
+          <button type="button" class="page-back" id="fin-back-to-workout" onclick="backToRunnerFromFinish()"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Back to workout</button>
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
             <h2 style="font-size:var(--text-3xl, 20px);font-weight:700;margin:0">Finish workout</h2>
             ${prCount > 0 ? `<span style="background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;font-size:var(--text-sm, 11px);font-weight:700;padding:3px 8px;border-radius:var(--radius-xl, 20px)">🏆 ${prCount} PR${prCount>1?'s':''}</span>` : ''}
@@ -4342,7 +4362,7 @@ async function showRunnerFinish() {
                   </span>
                 </div>`
               }).join('')}
-              ${(() => { const vs = _isTopSetExercise(e) ? _topSetVsLast(bestWeight, _runnerLastTime(e)) : ''; return vs ? `<div data-rf-vs-last style="padding:8px 14px;font-size:var(--text-base, 13px);color:var(--text-muted)">${escapeHtml(vs)}</div>` : '' })()}
+              ${(() => { const vs = _isSet1RefExercise(e) ? _topSetVsLast(bestWeight, _runnerLastTime(e)) : ''; return vs ? `<div data-rf-vs-last style="padding:8px 14px;font-size:var(--text-base, 13px);color:var(--text-muted)">${escapeHtml(vs)}</div>` : '' })()}
             </div>`
           }).join('')}
 
@@ -5453,8 +5473,14 @@ function _sessionVsPlan(logExercises, plan, session) {
     const p = planOf.get(l)
     let t = p ? targets(p) : [], targetsHidden = false
     if (t.length && Array.isArray(l.workout_log_sets) && l.workout_log_sets.length) {
-      const logged = new Set(l.workout_log_sets.filter(s => !s.phase || s.phase === 'work').map(s => Number(s.set_number))).size
-      if (logged !== t.length) { t = []; targetsHidden = true }
+      const nums = new Set(l.workout_log_sets.filter(s => !s.phase || s.phase === 'work').map(s => Number(s.set_number)))
+      const logged = nums.size
+      // Sets as a range (2026-12-07): the optional sets are the LAST ones, so a session that skipped them still lines up set for set. Only
+      // when the sets logged are 1..N: a skipped set 2 with optional set 4 done would pair set 4 with set 3's target (review, 2026-12-07).
+      const req = Array.isArray(p.sets_json) ? p.sets_json.filter(x => !x?.optional).length : t.length
+      const firstN = [...nums].every(n => n >= 1 && n <= logged)
+      if (logged >= req && logged < t.length && firstN) t = t.slice(0, logged)
+      else if (logged !== t.length) { t = []; targetsHidden = true }
     }
     return { logId: l.id, status: plan ? (p ? (empty(l) ? 'not-done' : 'done') : 'added') : null, planName: p ? p.exercise_name : null, prescribed: p ? prescribed(p) : null, targets: t, targetsHidden }
   })
@@ -5583,8 +5609,8 @@ async function openWorkoutLog(logId, clientId) {
 
   if (keyed && !_subViewIsCurrent(subKey)) return   // Back was pressed while it loaded: History is already drawn
   el.innerHTML = `
-    <a class="back-btn" href="#" onclick="backToClientWorkouts('${clientId}');return false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+    <a class="back-btn page-back" href="#" onclick="backToClientWorkouts('${clientId}');return false">
+      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
       All sessions
     </a>
 

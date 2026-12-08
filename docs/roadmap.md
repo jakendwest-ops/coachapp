@@ -10,8 +10,7 @@ Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh`
 
 ## Solo product review (2026-10-29)
 
-Ranked MVP / V2 / V3: [superpowers/plans/2026-10-29-solo-product-review.md](superpowers/plans/2026-10-29-solo-product-review.md).
-Built: R4a, installable app, four-destination nav (MVP 7). Next: the 2026-10-31 chart designs in `superpowers/specs/`.
+[Ranked MVP / V2 / V3](superpowers/plans/2026-10-29-solo-product-review.md); built: R4a, installable app, four-destination nav.
 
 ## Current priorities
 
@@ -23,8 +22,8 @@ Built: R4a, installable app, four-destination nav (MVP 7). Next: the 2026-10-31 
   plans with no prompt: Jake's call (R5).
 - **Roster-size features (R2c, R3c, invite state):** in scope since 2026-10-29 ("design for 25"); built so far: the current plan by date and
   "Assign next block".
-- **Security follow-up (2026-07-30):** `workout_log_exercises`/`workout_log_sets` are reasoned-safe but not behaviourally tested; several goal
-  writes share the same unanchored-write shape, lower priority.
+- **Security follow-up (2026-07-30):** `workout_log_exercises`/`workout_log_sets` are reasoned-safe, not behaviourally tested; some goal writes
+  share an unanchored-write shape (lower).
 
 ## Raised but deliberately deprioritized (Jake, 2026-07-11)
 

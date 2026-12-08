@@ -158,13 +158,60 @@ describe('review: opening and saving never changes a set the coach did not touch
     f = sheet(shape()); f.call('tsMakeSetsSame', 'att-sets-container')
     assert.deepEqual(pcts(f.saved()), [[null, 'topSet'], ['80', 'topSet'], ['80', 'topSet']])
   })
-  test('top set page: "% of today’s e1RM", 70, then Straight sets: still today’s e1RM, set 1 with no %', () => {
+  // The Top set + back-offs page is gone (approved 2026-12-07): the same shape is built on Individual sets, set 2 "% of today’s e1RM".
+  test('Individual sets: set 2 at 70 "% of today’s e1RM", then Straight sets: still today’s e1RM, set 1 with no %', () => {
     const f = sheet([{ effortType: 'rpe', repsMin: '3', effortMin: '8', effortMax: '8' }, { effortType: 'rpe', repsMin: '3', effortMin: '8', effortMax: '8' }])
-    f.call('tsSetStructure', 'top', 'att-sets-container')
-    f.call('sfBasis', 'topSet', 'att-sets-container')
+    f.call('sfStyle', 'each', 'att-sets-container')
+    f.call('sfSelect', 1, 'att-sets-container')
+    f.call('sfLoadMode', 'pct', 'att-sets-container')
+    f.call('sfBasisAt', 'topSet', 1, 'att-sets-container')
     f.el('ts-imin-1').value = '70'
-    f.call('tsSetStructure', 'straight', 'att-sets-container')
+    f.call('sfStyle', 'same', 'att-sets-container')
     assert.deepEqual(pcts(f.saved()), [[null, 'topSet'], ['70', 'topSet']])
+  })
+  // Sets as a range (phase B, APPROVED 2026-12-07): "Use a range" on Sets makes one optional set; from / to step the two ends; "Use one number"
+  // keeps the "from" sets. The flags are saved (tests-node/optional-sets.test.mjs) and the logger shows them as optional.
+  test('Sets: Use a range adds one optional set; to + adds another; from + makes one of them required; Use one number keeps the from', () => {
+    const f = sheet([0, 1, 2].map(() => ({ effortType: 'rpe', repsMin: '8' })))
+    const opt = () => f.saved().map(s => !!s.optional)
+    f.call('sfSetsRange', 'att-sets-container')
+    assert.deepEqual(opt(), [false, false, false, true])
+    assert.match(f.host.innerHTML, /id="sf-sets-opt"[^>]*>Set 4 is optional/)
+    f.call('sfSetsStep', 'to', 1, 'att-sets-container')
+    assert.deepEqual(opt(), [false, false, false, true, true])
+    f.call('sfSetsStep', 'from', 1, 'att-sets-container')
+    assert.deepEqual(opt(), [false, false, false, false, true])
+    f.call('sfSetsStep', 'to', -1, 'att-sets-container')
+    assert.deepEqual(opt(), [false, false, false, false, true], 'to never drops to from: a range keeps one optional set')
+    f.call('sfSetsRange', 'att-sets-container')
+    assert.deepEqual(opt(), [false, false, false, false])
+    assert.deepEqual(f.saved().map(s => s.repsMin), ['8', '8', '8', '8'], 'the new sets copied the others')
+  })
+  test('a set the sheet has drawn (8 / 8) still matches its untouched twin (8 / nothing): one number either way', () => {
+    const uni = get('_tsGroupUniform')
+    assert.equal(uni([{ repsMin: '8', repsMax: '8', restMin: '2:00', restMax: '2:00' }, { repsMin: '8', restMin: '2:00' }], false), true)
+    assert.equal(uni([{ repsMin: '8', repsMax: '10' }, { repsMin: '8' }], false), false, 'a real range still differs')
+  })
+  // Straight sets then straight back to Individual sets, with nothing typed in between, gives the sets back as they were (round 9).
+  // Found 2026-12-07: the memo was taken before the straight view flushed, so it never matched and set 1's 3 reps became 5.
+  test('Individual → Straight → Individual with no edit gives every set back', () => {
+    const f = sheet([{ effortType: 'rpe', repsMin: '3', effortMin: '8', effortMax: '8' }, { effortType: 'rpe', repsMin: '5', intensityMin: '85', intensityMax: '85', intensityBasis: 'topSetWeight' }, { effortType: 'rpe', repsMin: '5', intensityMin: '85', intensityMax: '85', intensityBasis: 'topSetWeight' }])
+    const before = f.saved().map(s => [s.repsMin, s.effortMin, s.intensityMin])
+    f.call('sfStyle', 'same', 'att-sets-container')
+    f.call('sfStyle', 'each', 'att-sets-container')
+    assert.deepEqual(f.saved().map(s => [s.repsMin, s.effortMin, s.intensityMin]), before)
+  })
+  // docs/bugs: a range set on Straight sets survives a switch to Individual sets and back (approved 2026-12-07).
+  test('a 8–10 reps range on Straight sets is still a range on every set after Individual sets, and after Straight again', () => {
+    const f = sheet([0, 1, 2].map(() => ({ effortType: 'rpe', repsMin: '8', repsMax: '8' })))
+    f.call('sfSetRange', 'reps', 0, true, 'att-sets-container')
+    f.el('ts-rmax-0').value = '10'
+    f.call('sfStyle', 'each', 'att-sets-container')
+    f.call('sfSelect', 2, 'att-sets-container')
+    assert.ok(f.el('ts-rmax-2'), 'set 3 is drawn with a range')
+    assert.deepEqual(f.saved().map(s => [s.repsMin, s.repsMax]), [['8', '10'], ['8', '10'], ['8', '10']])
+    f.call('sfStyle', 'same', 'att-sets-container')
+    assert.ok(f.el('ts-rmax-0'), 'Straight sets draws the range again')
   })
   test('choosing a "today’s" base on Straight sets moves the % to set 2 on and clears set 1; leaving it gives set 1 its % back', () => {
     const f = sheet([0, 1, 2].map(() => ({ effortType: 'rpe', intensityMin: '75', intensityMax: '75' })))

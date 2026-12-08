@@ -38,33 +38,36 @@ test.describe('Straight sets', () => {
 
   test('rest + changes every set and keeps the view', async ({ page }) => {
     await openSheet(page, [S(), S(), S()])
-    await page.click('#sf-rest-inc-min-0')
+    await page.click('#ts-restmin-0-inc')
     await stillGrouped(page, '#ts-block-all')
     expect((await flushed(page)).map(s => [s.restMin, s.restMax])).toEqual(Array(3).fill(['2:00', '2:00']))
   })
 
-  test('under "Customise each set" a change stays on the one set', async ({ page }) => {
+  test('under Individual sets a change stays on the one set', async ({ page }) => {
     await openSheet(page, [S(), S(), S()])
-    await page.click('#ts-show-each')
+    await page.click('#sf-st-each')
     await page.click('#sf-reps-fixed-0')
     expect((await flushed(page)).map(s => [s.repsMin, s.repsMax])).toEqual([['8', '8'], ['8', '10'], ['8', '10']])
   })
 })
 
-test.describe('Top set + back-offs', () => {
+// Top set + back-offs went on 2026-12-07 (APPROVED in docs/bugs/2026-12-06-sheet-settings-inline-not-a-list.md): a saved top set opens as
+// Individual sets, and a change to one set stays on that set.
+test.describe('a saved top set, on Individual sets', () => {
   const top = () => [S({ isTopSet: true, repsMin: '5', repsMax: '5' }), S(), S(), S()]
 
-  test('Fixed on the back-offs changes every back-off, not the top set, and keeps the view', async ({ page }) => {
+  test('opens as Individual sets, and Fixed on set 2 changes set 2 only', async ({ page }) => {
     await openSheet(page, top())
+    await expect(page.locator('#sf-st-each')).toHaveAttribute('aria-pressed', 'true')
+    await page.click('#sf-tile-1')
     await page.click('#sf-reps-fixed-1')
-    await stillGrouped(page, '#ts-block-back')
-    expect((await flushed(page)).map(s => [s.repsMin, s.repsMax])).toEqual([['5', '5'], ['8', '8'], ['8', '8'], ['8', '8']])
+    expect((await flushed(page)).map(s => [s.repsMin, s.repsMax])).toEqual([['5', '5'], ['8', '8'], ['8', '10'], ['8', '10']])
   })
 
-  test('rest − on the back-offs changes every back-off, not the top set, and keeps the view', async ({ page }) => {
+  test('rest − on set 2 changes set 2 only', async ({ page }) => {
     await openSheet(page, top())
-    await page.click('#sf-rest-dec-min-1')
-    await stillGrouped(page, '#ts-block-back')
-    expect((await flushed(page)).map(s => s.restMin)).toEqual(['1:30', '1:00', '1:00', '1:00'])
+    await page.click('#sf-tile-1')
+    await page.click('#ts-restmin-1-dec')
+    expect((await flushed(page)).map(s => s.restMin)).toEqual(['1:30', '1:00', '1:30', '1:30'])
   })
 })

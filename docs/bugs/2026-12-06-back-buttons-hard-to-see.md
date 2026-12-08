@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-back-buttons-hard-to-see
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-06
-status_detail: "Reported by Jake 2026-12-06 from the local app (screenshot: the plan page's '< All plans' link, .pgm-back). Investigated 2026-12-06; full builder review (canvas) https://claude.ai/artifact/RcrKwL3vsPwSDekJeQiYgS and tested prototype https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8; NOT approved to build."
+status_detail: "Built 2026-12-07 (approved with the builder plan): the 10 page back controls share .page-back. Awaiting Jake on his phone. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Jake approves a clearer back control and confirms it on his phone."
 ---
 
@@ -29,3 +29,8 @@ Closes when: Jake approves a clearer back control and confirms it on his phone.
 Not counted: the sign-in page's "Back to sign in" (`index.html:83`), in-sheet links (`.sf-back`), week steppers (‹ ›).
 
 Proposal: one shared `.page-back` class for all 10: a chevron in a round chip plus the label in the body text colour, 15px semibold, 44px tap height.
+
+## Built 2026-12-07
+
+All 10 sites in the table above now carry `.page-back` (`css/main.css`, last rules): the chevron in a round chip, the label in the body colour,
+15 px semibold, 44 px tall. Old classes kept for the specs that find them. Spec: `tests/builder-sheet-2026-12-07.spec.js` (Calendar's Today).

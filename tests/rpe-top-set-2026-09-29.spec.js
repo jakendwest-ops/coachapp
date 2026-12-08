@@ -250,17 +250,25 @@ test.describe('builder: top set + intensity basis (Task 3, 2026-09-29)', () => {
     await cleanupBuilderFixture(page)
   })
 
-  test('isTopSet and intensityBasis survive a save and reload', async ({ page }) => {
+  // The sheet rebuilt 2026-12-07 (APPROVED in docs/bugs/2026-12-06-sheet-settings-inline-not-a-list.md): no Top set page; set 2 on is a % of
+  // set 1 on Individual sets, and isTopSet is never saved again (the runner reads the shape via _set1IsReference).
+  async function set2PctOf(page, basis) {
+    await page.click('#sf-st-each')
+    await page.click('#sf-tile-1')
+    await page.click('#sf-load-pct')
+    await page.click('#sf-basis-' + basis)
+    await page.fill('#ts-imin-1', '70')
+  }
+
+  test('intensityBasis survives a save and reload, and isTopSet is not saved', async ({ page }) => {
     // _cleanTemplateSets is an ALLOWLIST: a key missing from it saves without error and loses the
     // value. That is how every cardio target was lost before les-036. This test is the guard.
     await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await page.click('#ts-topset-0')
-    await page.click('#sf-basis-topSet')
-    await page.fill('#ts-imin-1', '70')
+    await set2PctOf(page, 'topSet')
     await saveTemplate(page)
     await reopenTemplate(page)
     const sets = await page.evaluate(() => window._templateSets)
-    expect(sets[0].isTopSet).toBe(true)
+    expect(sets[0].isTopSet).toBeFalsy()
     expect(sets[1].intensityBasis).toBe('topSet')
     expect(sets[1].intensityMin).toBe('70')
   })
@@ -268,7 +276,7 @@ test.describe('builder: top set + intensity basis (Task 3, 2026-09-29)', () => {
   test('a set with no basis chosen persists as stored, not undefined', async ({ page }) => {
     // Every pre-existing template must keep behaving exactly as it does today.
     await openTemplateBuilderWithFixture(page, { sets: 1 })
-    await page.click('#sf-chip-load'); await page.click('#sf-load-pct')
+    await page.click('#sf-load-pct')
     await page.fill('#ts-imin-0', '75')
     await saveTemplate(page)
     await reopenTemplate(page)
@@ -278,42 +286,23 @@ test.describe('builder: top set + intensity basis (Task 3, 2026-09-29)', () => {
 
   // Jake, 2026-11-15 ("set 1 sets it"): on Straight sets a "today's" base is no longer an orphan - set 1 is worked up to and the %
   // applies from set 2. So the screen now SAYS that, and the data must still not be silently rewritten.
-  test('turning the top set off keeps a later row\'s basis and says set 1 sets the weight', async ({ page }) => {
+  test('Straight sets keeps a later set\'s basis and says set 1 is worked up to', async ({ page }) => {
     await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await page.click('#ts-topset-0')
-    await page.click('#sf-basis-topSet')
-    await page.fill('#ts-imin-1', '70')
-    await page.click('#ts-straight-0')   // turn set 1's top-set flag back off
-    await expect(page.locator('#sf-set1-note')).toContainText('Set 1 sets the weight')
-
-    // And the orphaned row's data must survive UNCHANGED -- the warning is informational only.
+    await set2PctOf(page, 'topSet')
+    await page.click('#sf-st-same')
+    await expect(page.locator('#sf-set1-note')).toContainText('Set 1 is worked up to by effort')
     const sets = await page.evaluate(() => window._templateSets)
-    expect(sets[1].intensityBasis, 'the warning must not have silently rewritten the orphaned row').toBe('topSet')
+    expect(sets[1].intensityBasis, 'the switch must not have silently rewritten the later set').toBe('topSet')
   })
 
-  test('switching to Unilateral clears the top-set-only UI, and still warns about the orphaned basis', async ({ page }) => {
-    // Fix round 1, Important finding 2: toggleUnilateralType preserves every set field, INCLUDING
-    // isTopSet, when it flips weight_reps<->unilateral -- "never discards anything the user has
-    // already typed" is the whole point of that control. Without the topSetActive guard (gating every
-    // top-set-driven render decision on `type === 'weight_reps'`, not the raw isTopSet flag alone), a
-    // coach who marked a top set and then tapped "Unilateral (per side)" would be left looking at a
-    // hidden weight cell and no TOP SET pill to turn it back off with. This test reaches that state
-    // through the REAL Unilateral pill, not the TOP SET pill, so it actually exercises the toggle path
-    // the guard was written for.
+  test('switching to Unilateral warns that set 2\'s "today\'s" base will be saved as the saved 1RM', async ({ page }) => {
+    // toggleUnilateralType preserves every set field when it flips weight_reps<->unilateral ("never discards anything the user has
+    // already typed"), so a "today's" base rides along onto a type that cannot use it, and the save makes it 'stored'. Reached through
+    // the REAL Unilateral link, so the toggle path is exercised.
     await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await page.click('#ts-topset-0')
-    await page.click('#sf-basis-topSet')
-    await page.fill('#ts-imin-1', '70')
-
-    await page.click('#sf-chip-unilateral')   // the Unilateral chip (2026-11-15; was a pill above the sets)
-
-    const r = await page.evaluate(() => ({
-      type: document.getElementById('att-type')?.value,
-      pillGone: !document.getElementById('ts-topset-0'),
-    }))
-    expect(r.type, 'the type select must actually have flipped to unilateral').toBe('unilateral')
-    expect(r.pillGone, 'the top set only ever renders for weight_reps -- it must be gone').toBe(true)
-    // A unilateral exercise cannot save a "today's" base (_cleanTemplateSets makes it 'stored'): say so, never change it silently.
+    await set2PctOf(page, 'topSet')
+    await page.click('#sf-chip-unilateral')
+    expect(await page.evaluate(() => document.getElementById('att-type')?.value), 'the type select must actually have flipped').toBe('unilateral')
     await expect(page.locator('#sf-basis-unsupported')).toContainText('Set 2')
     await expect(page.locator('#sf-basis-unsupported')).toContainText('saved as a % of the saved 1RM')
   })
@@ -725,45 +714,25 @@ test.describe('builder: top-set review fixes (2026-09-30)', () => {
   test.beforeEach(async ({ page }) => { await loginAsPT(page) })
   test.afterEach(async ({ page }) => { await cleanupBuilderFixture(page) })
 
-  // FINDING (Agent C 1): the builder HIDES the Weight and Intensity cells on a top-set row, but
-  // flushTemplateSets deliberately preserves an un-rendered field — so values entered before the
-  // pill was tapped survived into sets_json with no visible control left to clear them, and the
-  // runner rendered a kg target and a %1RM ghost on the one set the builder called unprescribed.
-  test('marking a row as the top set clears the weight and %1RM it can no longer show', async ({ page }) => {
+  // FINDING (Agents B 4 / C 2): set 1 with no prescribed effort is a silent, permanent dead end for "% of today's e1RM" - no estimate
+  // can form, so every later set is targetless. Jake's call (2026-09-30): WARN, not refuse. (The top-set pill and its "clear the
+  // hidden weight" fix went with the Top set page on 2026-12-07: set 1 now shows every value it holds.)
+  test('later sets on "% of today\'s e1RM" with no RPE on set 1 warn the coach at authoring time', async ({ page }) => {
     await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await page.click('#sf-chip-load')                          // Load: a weight (2026-11-15: under More options)
-    await page.fill('#ts-weight-0', '100')
-    await page.evaluate(() => { flushTemplateSets('att-sets-container'); window._templateSets.forEach(s => { s.intensityMin = '85' }) })   // and a % (Load is one or the other on screen now)
-    await page.click('#ts-topset-0')          // hides both cells
-    await saveTemplate(page)
-    await reopenTemplate(page)
-    const s0 = await page.evaluate(() => window._templateSets[0])
-    expect(s0.isTopSet, 'the pill itself must still round-trip').toBe(true)
-    expect(s0.weight, 'a hidden weight must not survive on a top set').toBeFalsy()
-    expect(s0.intensityMin, 'a hidden %1RM must not survive on a top set').toBeFalsy()
-  })
-
-  // FINDING (Agents B 4 / C 2): a top set with no prescribed effort is a silent, permanent dead
-  // end — no effort input renders in the runner, so no estimate can ever form and every
-  // "Today's top set" row is targetless for the whole session. The coach is the only person who
-  // can fix it and the only person who never sees it. Jake's call (2026-09-30): WARN, not refuse.
-  test('a top set with no prescribed effort warns the coach at authoring time', async ({ page }) => {
-    await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await expect(page.locator('#ts-topset-effort-warning'), 'no top set yet, so nothing to warn about').toHaveCount(0)
-    await page.click('#ts-topset-0')
+    await expect(page.locator('#ts-topset-effort-warning'), 'no % of set 1 yet, so nothing to warn about').toHaveCount(0)
+    await page.click('#sf-st-each'); await page.click('#sf-tile-1'); await page.click('#sf-load-pct')
+    await page.click('#sf-basis-topSet'); await page.fill('#ts-imin-1', '70')
+    await page.click('#sf-tile-0')
     await expect(page.locator('#ts-topset-effort-warning')).toBeVisible()
-    await expect(page.locator('#ts-topset-effort-warning')).toContainText('Set 1 is a top set but has no RPE prescribed')
+    await expect(page.locator('#ts-topset-effort-warning')).toContainText('Set 1 sets the weight but has no RPE')
   })
 
-  // The warning must clear once the coach does the thing it asks for — and it must do so WHILE
-  // TYPING. The effort inputs carry no change handler of their own, so the first version of this
-  // test called flushTemplateSets + renderTemplateSets by hand and a comment claimed every control
-  // does the same; the one control the warning is about does not, so the banner would have stayed
-  // up after the coach fixed it. This types into the real input and touches nothing else. A warning
-  // that never goes away is noise — this project has measured alarm fatigue burying a real row.
+  // The warning must clear once the coach does the thing it asks for, WHILE TYPING, with no other control touched.
   test('the no-effort warning clears as the coach types an RPE, with no other control touched', async ({ page }) => {
     await openTemplateBuilderWithFixture(page, { sets: 2 })
-    await page.click('#ts-topset-0')
+    await page.click('#sf-st-each'); await page.click('#sf-tile-1'); await page.click('#sf-load-pct')
+    await page.click('#sf-basis-topSet'); await page.fill('#ts-imin-1', '70')
+    await page.click('#sf-tile-0')
     await expect(page.locator('#ts-topset-effort-warning')).toBeVisible()
     await page.fill('#ts-emin-0', '8')                 // `input` only — nothing re-renders
     await expect(page.locator('#ts-topset-effort-warning')).toBeHidden()
@@ -987,34 +956,24 @@ test.describe('builder: Copy previous set after a top set (review round 2, 2026-
   test.beforeEach(async ({ page }) => { await loginAsPT(page) })
   test.afterEach(async ({ page }) => { await cleanupBuilderFixture(page) })
 
-  // The headline workflow: mark the top set, tap Copy previous set to make the backoff row, point it
-  // at "Today's top set", save. "Copy previous set" copies a whole row — isTopSet included — and the
-  // TOP SET pill exists only on row 0, so the copy had a flag nothing could clear. Round 1's fix 6
-  // nulled weight and % on any flagged row, so saving silently erased the 70%. Every earlier builder
-  // test seeded blank rows and never pressed Copy, which is how 28 green tests missed it.
-  test("the backoff row's percentage survives Copy previous set + save + reopen", async ({ page }) => {
+  // The headline workflow: set 1 then a copied set 2 pointed at "Today's e1RM", save. A copy carries the whole row, and an old row's
+  // isTopSet rode along onto set 2 where nothing could clear it; round 1's fix then erased the 70%. The flag is never shown now, but an
+  // old row can still hold it, so the save must still clear it and keep the %.
+  test("set 2's percentage survives + Add set (a copy of set 1) + save + reopen, and no isTopSet is saved", async ({ page }) => {
     await openTemplateBuilderWithFixture(page, { sets: 1 })
-    await page.click('#ts-topset-0')
-    await page.fill('#ts-emin-0', '8')                         // keep the no-effort warning out of it
-    // 2026-10-28 builder: "Top set + back-offs" now makes the back-off set itself, so the flagged-row copy
-    // can only happen on the per-set cards ("Customise each set"): remove the made set, leaving the lone
-    // top set, then Copy previous set copies that flagged row. Same bug, same guard.
-    // 2026-11-15: the per-set view is tiles; "+ Add set" copies the last set (here the lone top set, flag included in memory).
-    await page.click('#ts-show-each')
-    await page.click('#sf-tile-1')
-    await page.click('#sf-del-1')
-    await expect(page.locator('#sf-tile-1')).toHaveCount(0)
+    await page.fill('#ts-emin-0', '8')
+    await page.click('#sf-st-each')
     await page.click('#sf-add-set')
-    await page.evaluate(() => { window._templateSets[1].isTopSet = true })   // the old flagged-copy shape, which the save must still clear
-    await page.click('#ts-hide-each')
+    await page.evaluate(() => { window._templateSets.forEach(s => { s.isTopSet = true }) })   // the old flagged-copy shape, which the save must clear
+    await page.click('#sf-tile-1')
+    await page.click('#sf-load-pct')
     await page.click('#sf-basis-topSet')
     await page.fill('#ts-imin-1', '70')
     await saveTemplate(page)
     await reopenTemplate(page)
     const sets = await page.evaluate(() => window._templateSets)
     expect(sets.length).toBe(2)
-    expect(sets[0].isTopSet, 'row 0 is still the top set').toBe(true)
-    expect(sets[1].isTopSet, 'the copied flag must not persist on a row that cannot show or clear it').toBeFalsy()
+    expect(sets.map(s => !!s.isTopSet), 'the flag must not persist on any row').toEqual([false, false])
     expect(Number(sets[1].intensityMin), 'the 70% the coach typed must still be there').toBe(70)
     expect(sets[1].intensityBasis).toBe('topSet')
   })

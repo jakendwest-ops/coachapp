@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures')
-const { loginAsPT, openMoreSettings } = require('./helpers')
+const { loginAsPT } = require('./helpers')
 
 // ─── Supersets in the builder (Step C, docs/superpowers/plans/2026-11-15-workout-builder-speed.md) ──────────────────────────────────
 //
@@ -185,10 +185,11 @@ test('a top set + 3 back-offs keeps all four sets when A2 is added, and A2 opens
   await page.locator('#tpl-ex-list .card').first().locator('.tpl-ex-main').click()
   await page.click('#att-add-superset')
   await pick(page, tag + ' Row')
-  await expect(page.locator('#ts-step-n')).toHaveText('4')
+  // A2 starts from A1's sets, which differ (set 1 sets the weight), so it opens as Individual sets: four tiles (2026-12-07 sheet).
+  await expect(page.locator('#att-sets-container .sf-tile')).toHaveCount(4)
   await page.click('#att-confirm-btn')
   expect(await setCounts(page)).toEqual([['First', 4], ['Row', 4]])
-  expect(await page.evaluate(() => !!window._templateDraft.exercises[0].sets_json[0].isTopSet), 'A1 is still a top set').toBe(true)
+  expect(await page.evaluate(() => window._templateDraft.exercises[0].sets_json.map(s => s.repsMin)), "A1's sets are as they were").toEqual(['3', '6', '6', '6'])
 })
 
 test('a timed-hold A2 does not cut A1, and an interval member changes nobody', async ({ page }) => {
@@ -197,14 +198,14 @@ test('a timed-hold A2 does not cut A1, and an interval member changes nobody', a
   await page.locator('#tpl-ex-list .card').first().locator('.tpl-ex-main').click()
   await page.click('#att-add-superset')
   await pick(page, tag + ' Row')
-  await openMoreSettings(page)
-  await page.click('#sf-chip-type')
-  await page.selectOption('#att-type', 'timed_hold')
+  await page.click('#sf-type-btn')
+  await page.click('#sf-type-timed_hold')
   await page.click('#att-confirm-btn')
   expect((await setCounts(page))[0]).toEqual(['First', 4])
   // Now make A2 an interval: one block. Saving it must not cut A1 to one set.
   await page.locator('#tpl-ex-list .card[data-ss="A2"] .tpl-ex-main').click()
-  await page.selectOption('#att-type', 'interval')
+  await page.click('#sf-type-btn')
+  await page.click('#sf-type-interval')
   await page.click('#att-confirm-btn')
   expect((await setCounts(page))[0]).toEqual(['First', 4])
 })

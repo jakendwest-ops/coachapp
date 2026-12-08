@@ -443,8 +443,8 @@ async function openClient(id) {
   // No invite buttons in the header (MVP 7): Send invite lives in the cockpit, once, for an active client with no login. There is no "Resend
   // invite": invite-client refuses a client already linked to a login, so it could never succeed (docs/bugs/2026-10-31-resend-invite-is-always-refused.md).
   el.innerHTML = `
-    <a class="back-btn" href="#" onclick="navigate('clients');return false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+    <a class="back-btn page-back" href="#" onclick="navigate('clients');return false">
+      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
       All clients
     </a>
 

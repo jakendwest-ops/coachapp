@@ -1,9 +1,9 @@
 ---
 id: 2026-12-07-runner-reps-boxes-show-5
-status: open
+status: closed
 priority: medium
 reported: 2026-12-07
-status_detail: "Reported by Jake 2026-12-07 from the local app's workout logger (W1 Wed, Paused Barbell Bench, superset A). Intake only; investigation follows. NOT approved to build."
+status_detail: "Closed 2026-12-07 under rule (b): tests-node/tick-copies-shown-numbers.test.mjs 'a 5–10 range saved as repsMin/repsMax' went red on the old code and green after the fix (commit fbba799). NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Jake confirms on his phone that an untyped reps box no longer reads as a filled-in 5, or a test that went red before the fix and green after."
 ---
 
@@ -41,3 +41,7 @@ Prototype updated (same link), 39 checks pass, and a broken copy failed the 5 ra
 
 ## Built (2026-12-07, approved; local commit, not pushed)
 The grey hint is a placeholder style (`.wr-cell::placeholder`: --placeholder colour, weight 400, 14px) plus a legend line (`#wr-hint-legend`). A range shows whole (`_repsHint`) and is never filled by ✓ or Fill (`_repsIsRange` in `_fillValues`); an empty ✓ on one says "Type your reps (target 5–10), then ✓" and focuses the box (`_rnAskFor`). Red→green: `tests-node/tick-copies-shown-numbers.test.mjs` "a 5–10 range saved as repsMin/repsMax" failed with the old fill and passes now. Spec: `tests/runner-logger-fixes-2026-12-07.spec.js`. Stays open until Jake confirms on his phone (the styling half has no red→green test).
+
+## Closed 2026-12-07
+
+Built in fbba799: a range shows whole ("5–10") and an empty ✓ on it is refused and asks for the reps (Jake: "Nothing: make me type").

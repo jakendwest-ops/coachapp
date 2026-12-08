@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-builder-box-sizes-inconsistent
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-06
-status_detail: "Reported by Jake 2026-12-06 from the local app (screenshot: the exercise sheet's Percentage box, 65). Investigated 2026-12-06; full builder review (canvas) https://claude.ai/artifact/RcrKwL3vsPwSDekJeQiYgS and tested prototype https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8; NOT approved to build."
+status_detail: "Fixed 2026-12-07: every box, stepper and switch row on the sheet is 46 px, measured by tests/builder-sheet-2026-12-07.spec.js at 390 px. Awaiting Jake. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Every input box in the builder and exercise sheet is one size (a check that measures them), and Jake confirms it."
 ---
 
@@ -25,3 +25,7 @@ Only weight & reps and unilateral use the new sheet (`_sfRender`): every box (Se
 | Interval | 31px tall, 60px |
 
 The Percentage box in Jake's screenshot is the same 46px as Reps; the mismatch he sees is between sheets (and the 96px range halves). Proposal: one box style for every number box in the sheet (46px, centred, bold), by giving the old editor's inputs the `sf-box` look. The old editor's layout is not rebuilt.
+
+## Fixed 2026-12-07
+
+The rebuilt sheet draws every number as a 46 px stepper row (`.sf-stp`, `.wb-step`, `.wb-seg`). A spec measures them.

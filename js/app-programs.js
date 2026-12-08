@@ -223,7 +223,7 @@ async function renderClientPrograms(clientId, el) {
                                   <div style="padding:5px 0;border-bottom:1px solid var(--border)">
                                     <div style="display:flex;justify-content:space-between;gap:8px">
                                       <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-                                      <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCount} set${_setCount !== 1 ? 's' : ''}</span>
+                                      <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
                                     </div>
                                     ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
                                   </div>`
@@ -1382,8 +1382,8 @@ async function openProgram(programId) {
   const anyMethod = phases.some(ph => _pgmPhaseMethod(ph) !== 'none')
   el.innerHTML = `
     <div class="pgm">
-    <a href="#" class="pgm-back" onclick="navigate('programs');return false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><polyline points="15 18 9 12 15 6"/></svg>
+    <a href="#" class="pgm-back page-back" onclick="navigate('programs');return false">
+      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
       All plans
     </a>
     <div class="pgm-titlerow">
@@ -3235,7 +3235,7 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
           const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
           const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
           const _setCount = _prescribedSetCount(ex.sets_json, _exIsInterval)
-          return `<div class="pwk-ex"><div style="flex:1;min-width:0"><span>${escapeHtml(ex.exercise_name)}</span>${presc ? `<div class="pwk-presc">${escapeHtml(presc)}</div>` : ''}</div><span class="s">${_setCount} set${_setCount !== 1 ? 's' : ''}</span></div>`
+          return `<div class="pwk-ex"><div style="flex:1;min-width:0"><span>${escapeHtml(ex.exercise_name)}</span>${presc ? `<div class="pwk-presc">${escapeHtml(presc)}</div>` : ''}</div><span class="s">${_setCountLabel(_setCount, ex.sets_json)}</span></div>`
         }).join('')
       : '<div class="pwk-ex" style="color:var(--text-muted)">No exercises yet</div>'
     return `<div class="pwk-detail">

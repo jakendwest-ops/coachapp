@@ -5,7 +5,7 @@
 // you start the workout — stays in each spec. Everything here is a click or a keystroke; nothing reaches the
 // app through page.evaluate except reading results back.
 const { expect } = require('./fixtures')
-const { acceptConfirm, openMoreSettings } = require('./helpers')
+const { acceptConfirm } = require('./helpers')
 
 const SHOTS = process.env.E2E_SHOTS
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }) }
@@ -42,18 +42,20 @@ async function buildTopSetTemplate(page, { tplName, exName, shotPrefix, viaCreat
   await page.locator('#exercise-picker-modal').getByText(exName, { exact: true }).click()
   await expect(page.locator('#add-to-template-modal')).toBeVisible()
 
-  await openMoreSettings(page)      // Top set + back-offs is a row in More settings (2026-12-06)
-  await page.locator('#ts-topset-0').click()
+  // The 2026-12-07 sheet: no Top set page. Two straight sets of 3 @ RPE 8, then Individual sets, and set 2 becomes 8 reps at 70% of
+  // today's e1RM (from set 1). The runner reads "set 1 sets the weight" from that shape (_set1IsReference), not from isTopSet.
   await page.locator('#ts-step-dec').click()   // a new lift opens at 3 sets; this journey is one top set and one back-off
   await page.locator('#ts-rmin-0').fill('3')
   await page.locator('#ts-emin-0').fill('8')
-  await expect(page.locator('#ts-topset-effort-warning'), 'an RPE is prescribed, so no warning').toBeHidden()
-  // 2026-10-28 builder: choosing "Top set + back-offs" already makes the back-off set (no Copy previous set tap), and its
-  // "% of" dropdown + percentage are on screen (no "More options" fold to open).
-  await expect(page.locator('#ts-rmin-1')).toBeVisible()
+  await page.locator('#sf-st-each').click()
+  await page.locator('#sf-tile-1').click()
   await page.locator('#ts-rmin-1').fill('8')
-  await page.locator('#sf-basis-topSet').click()   // the strength form (2026-11-15): four buttons, not a dropdown
+  await page.locator('#sf-load-pct').click()
+  await page.locator('#sf-basis-topSet').click()
   await page.locator('#ts-imin-1').fill('70')
+  await page.locator('#sf-tile-0').click()     // a redraw: the set 1 warning is drawn from what is saved
+  await expect(page.locator('#sf-tile-0')).toContainText('SETS THE WEIGHT')
+  await expect(page.locator('#ts-topset-effort-warning'), 'an RPE is prescribed, so no warning').toHaveCount(0)
   if (shotPrefix) await shot(page, `${shotPrefix}-builder`)
 
   await page.locator('#att-confirm-btn').click()
@@ -76,7 +78,7 @@ async function readSavedTemplateExercise(page, exName) {
 function assertSavedShape(saved, { exId } = {}) {
   if (exId) expect(saved.exercise_id, 'the library link must ride along').toBe(exId)
   expect(saved.sets_json.length).toBe(2)
-  expect(saved.sets_json[0].isTopSet).toBe(true)
+  expect(saved.sets_json[0].isTopSet, 'isTopSet is never saved now (2026-12-07): set 1 sets the weight by shape').toBeFalsy()
   expect(Number(saved.sets_json[0].effortMin)).toBe(8)
   expect(saved.sets_json[1].isTopSet, 'a copied flag must not persist on the backoff row').toBeFalsy()
   expect(Number(saved.sets_json[1].intensityMin), 'the 70% survived Copy + save').toBe(70)

@@ -6,7 +6,7 @@
 // mostly worked by accident before the fix — it is here so it cannot stop working, and so the min="1" on those inputs
 // (which made 0 look like an invalid entry) stays gone.
 const { test, expect } = require('./fixtures')
-const { loginAsPT, clickVisible, navTo, openMoreSettings } = require('./helpers')
+const { loginAsPT, clickVisible, navTo } = require('./helpers')
 const S = require('./rpe-journey-steps')
 
 let F = null   // the live fixture, read by cleanup even when the test threw
@@ -45,8 +45,7 @@ test('RIR 0 typed in the builder is saved, shown in the builder, and shown in th
   await page.locator('#exercise-picker-modal').getByText(exName, { exact: true }).click()
   await expect(page.locator('#add-to-template-modal')).toBeVisible()
   await page.locator('#ts-rmin-0').fill('5')
-  await openMoreSettings(page)
-  await page.locator('#sf-rir').click()      // "Effort as RIR instead of RPE" (2026-12-06; was an RPE / RIR switch under the box)
+  await page.locator('#sf-rir-0').click()      // "Effort as RIR instead of RPE" (2026-12-06; was an RPE / RIR switch under the box)
   await page.locator('#ts-emin-0').fill('0')
   await expect(page.locator('#ts-emin-0'), 'a 0 in the effort box is a valid entry, not an invalid one').toHaveJSProperty('validity.valid', true)
   await page.locator('#att-confirm-btn').click()

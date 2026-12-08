@@ -268,6 +268,13 @@ function _intervalTotalSecs(phases) {
 // from what the runner actually walks — so this derives it from the SAME expansion instead
 // (_expandIntervalBlock, Task 2), counting 'work' phases. One function so every badge site (day rows,
 // client-profile tab, builder slot, calendar day modal) reads the same number, always.
+// The badge beside an exercise: "4 sets", or "3–4 sets" when the last set is optional (phase B, review 2026-12-07). `n` is the count the
+// caller already worked out (_prescribedSetCount, or a legacy row's `sets`); an interval block never has optional sets.
+function _setCountLabel(n, sets) {
+  const opt = Array.isArray(sets) ? sets.filter(x => x?.optional).length : 0
+  const lo = n - opt
+  return opt > 0 && lo > 0 && opt < n ? `${lo}–${n} sets` : `${n} set${n !== 1 ? 's' : ''}`
+}
 function _prescribedSetCount(sets, isInterval) {
   const list = Array.isArray(sets) ? sets : []
   if (isInterval) return _expandIntervalBlock(list[0] || {}).filter(p => p.phase === 'work').length
@@ -426,7 +433,9 @@ function _fmtSetsCollapsed(sets, { isCardio = false, isInterval = false, isUnila
     // with only one entry the grouping below naturally emits it straight, with no "N ×" collapse.
     // Grouping is by rendered string, so an AMRAP set no longer collapses with its non-AMRAP
     // neighbours — "3 × 8 reps | 8 reps (AMRAP)" — which is exactly the distinction worth showing.
-    const detail = _fmtSetDetail(s, { isCardio, isInterval, isUnilateral, includeRest: true })
+    // An optional set (sets as a range, 2026-12-07) is said, and kept out of the "N ×" of the sets to do: "3 × 8 reps | 8 reps (optional)".
+    const d = _fmtSetDetail(s, { isCardio, isInterval, isUnilateral, includeRest: true })
+    const detail = s?.optional && d !== '—' ? `${d} (optional)` : d
     const last = groups[groups.length - 1]
     if (last && last.detail === detail) last.n++
     else groups.push({ detail, n: 1 })
@@ -502,6 +511,9 @@ function _cleanTemplateSets(sets, derived, metricType) {
     // Same stale-field class as the `tgt.weight && !isJumpMt` guard in app-runner.js:_buildTargetCols.
     // Fixed here rather than at the three render sites — one gate, not three (fix the class).
     amrap: _AMRAP_TYPES.has(metricType) && !!s.amrap,
+    // Sets as a range (phase B, 2026-12-07): the sets past "from" are optional in the logger. Allowlisted like amrap; an interval block is
+    // one entry, so it never has one.
+    optional: metricType !== 'interval' && metricType !== 'cardio' && !!s.optional,
     unilateral: derived.unilateral, timed: derived.timed,
     // `assisted`/`assistWeight` removed 2026-08-11 (Jake's call). The feature was unreachable — its
     // toggle only rendered when the flag was ALREADY true — and it silently corrupted training data:
@@ -603,6 +615,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
           // other either prints AMRAP twice or drops it entirely.
           let label = `Set ${si + 1}`
           if (s.amrap) label = 'AMRAP'
+          // Sets as a range (2026-12-07): an optional set says so after its detail.
 
           // Rest renders in its own right-aligned span here, so it is excluded from the detail string.
           const detail = _fmtSetDetail(s, { isCardio, isInterval, includeRest: false, markAmrap: false, isUnilateral: _mt === 'unilateral' })
@@ -612,7 +625,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
 
           return `<div style="display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)">
             <span style="font-size:var(--text-sm, 11px);font-weight:700;color:var(--text-muted);width:56px;flex-shrink:0">${label}</span>
-            <span style="font-size:var(--text-base, 13px);flex:1">${escapeHtml(detail)}</span>
+            <span style="font-size:var(--text-base, 13px);flex:1">${escapeHtml(detail)}${s.optional ? ' <span style="color:var(--text-muted)">(optional)</span>' : ''}</span>
             ${rest ? `<span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${escapeHtml(rest)}</span>` : ''}
           </div>`
         }).join('')
@@ -677,7 +690,7 @@ async function renderWorkoutLibrary(el) {
   // writers re-render into it.
   if (_isPersonalView()) {
     el.innerHTML = `
-      <button type="button" class="wk-linkbtn tap-link" data-more-back onclick="_openMoreSheet()">‹ More</button>
+      <button type="button" class="page-back" data-more-back onclick="_openMoreSheet()"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>More</button>
       <div class="page-header"><h1 class="page-title">Exercise library</h1></div>
       <div id="workout-tab-content"></div>`
     await renderExerciseLibrary(document.getElementById('workout-tab-content'))
@@ -1734,8 +1747,8 @@ async function openTemplate(id, ctx = {}) {
   clearTimeout(window._tplUndoTimer); window._tplRemoved = null
 
   el.innerHTML = `
-    <a class="back-btn" href="#" onclick="_templateGoBack();return false">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+    <a class="back-btn page-back" href="#" onclick="_templateGoBack();return false">
+      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
       ${/* escapeHtml, NOT raw. These ctx values arrive through an onclick JS-string literal escaped with
          escapeAttr at the source (app-programs.js:41/:102, :2983) — and that round-trips CLEANLY, so the
          runtime value here is the ORIGINAL client name, verified empirically 2026-08-19. Rendering it
@@ -1834,7 +1847,8 @@ function _tplExerciseLines(ex) {
   }
   const groups = []
   sets.slice(top ? 1 : 0).forEach(s => {
-    const detail = _fmtSetDetail(s, opts)
+    const d = _fmtSetDetail(s, opts)
+    const detail = s.optional && d !== '—' ? `${d} (optional)` : d   // sets as a range (2026-12-07), as _fmtSetsCollapsed says it
     const g = groups[groups.length - 1]
     if (g && g.detail === detail) g.n++; else groups.push({ detail, n: 1 })
   })
@@ -1890,9 +1904,10 @@ function _ssMoveBlock(rows, i, dir) {
 // cardio have one block, not a list of sets, so they are left alone. Mutates the rows.
 function _ssSyncSetCount(rows, letter, n, exceptKey) {
   if (!letter || !(n > 0)) return
+  const pattern = rows.find(r => r._draftKey === exceptKey)?.sets_json
   rows.forEach(r => {
     if (_ssKey(r) !== letter || r._draftKey === exceptKey || !_ssSetCount(r)) return
-    if (Array.isArray(r.sets_json) && r.sets_json.length) r.sets_json = _ssResize(r.sets_json, n)
+    if (Array.isArray(r.sets_json) && r.sets_json.length) r.sets_json = _ssResize(r.sets_json, n, pattern)
     r.sets = n
   })
 }
@@ -1903,11 +1918,14 @@ function _ssSetCount(row) {
   if (!row || mt === 'interval' || mt === 'cardio') return null
   return (Array.isArray(row.sets_json) && row.sets_json.length) || row.sets || 0
 }
-// n sets: fewer drop from the end, more copy the last set (never as a top set). Returns new objects; the input is left alone.
-function _ssResize(list, n) {
+// n sets: fewer drop from the end, more copy the last set (never as a top set). Returns new objects; the input is left alone. With
+// `pattern` (the member that set the count), set i is optional exactly when that member's set i is, so "3–4 sets" on A1 gives A2 three
+// sets to do and an optional fourth (review, 2026-12-07).
+function _ssResize(list, n, pattern) {
   const src = Array.isArray(list) ? list : []
   const next = src.slice(0, n).map(s => ({ ...s }))
   while (next.length < n) next.push(src.length ? { ...src[src.length - 1], isTopSet: false } : { effortType: 'rpe' })
+  if (Array.isArray(pattern)) next.forEach((s, i) => { if (pattern[i]?.optional) s.optional = true; else delete s.optional })
   return next
 }
 // Whether "Add + superset" is offered: the superset this would make or grow stays at three or fewer.
@@ -1921,8 +1939,9 @@ function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
   const key = ex._draftKey
   const name = escapeHtml(ex.exercise_name)
   const chips = [
-    ex.sets_json?.[0]?.isTopSet && _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json[0]) === 'weight_reps' ? '<span class="tpl-chip">Top set</span>' : '',
-    _mt === 'cardio' ? '<span class="tpl-chip tpl-chip-cardio">Cardio</span>' : '',
+    // Top set: an old top set, or set 1 setting the weight for later sets (the sheet since 2026-12-07). A type that is not Strength says so.
+    _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'weight_reps' && (ex.sets_json?.[0]?.isTopSet || (ex.sets_json || []).slice(1).some(s => _isTopSetBasis(s?.intensityBasis) && (_hasNumVal(s?.intensityMin) || _hasNumVal(s?.intensityMax)))) ? '<span class="tpl-chip">Top set</span>' : '',
+    (_mt === 'cardio' || _mt === 'interval') ? '<span class="tpl-chip tpl-chip-cardio">Cardio</span>' : _mt === 'timed_hold' ? '<span class="tpl-chip tpl-chip-cardio">Timed hold</span>' : (_mt === 'jump_height' || _mt === 'jump_distance') ? '<span class="tpl-chip tpl-chip-cardio">Jump</span>' : '',
     ssLabel ? `<span class="tpl-chip tpl-chip-ss">${escapeHtml(ssLabel)}</span>` : '',
     ex.sets_json?.[0]?.bodyweight ? '<span class="tpl-chip tpl-chip-bw">BW</span>' : ''
   ].join('')
@@ -2188,6 +2207,11 @@ function flushTemplateSets(containerId) {
   })
   // The grouped set editor (2026-10-28) draws only the FIRST set of each group, so copy it onto the rest: with a top set the back-offs (set 2
   // onwards) follow set 2, otherwise every set follows set 1. Per-set cards (the default for every other type) are untouched.
+  // A cardio target drawn as one number keeps a hidden high end (data-sf-one): it follows the low end, so 140 typed is 140-140, not 140-150.
+  document.querySelectorAll('[data-sf-one="1"]').forEach(hi => {
+    const lo = /** @type {any} */ (document.getElementById(hi.id.replace(/max-0$/, 'min-0')))
+    if (lo) { /** @type {any} */ (hi).value = lo.value; const s = window._templateSets?.[0]; const k = { 'ts-p500max-0': 'pace500Max', 'ts-wattsmax-0': 'wattsMax', 'ts-hrzmax-0': 'hrZoneMax', 'ts-srmax-0': 'strokeRateMax' }[hi.id]; if (s && k) s[k] = lo.value }
+  })
   const host = document.getElementById(containerId)
   // The strength form (2026-11-15): a field on Fixed has one box, so its high end is set to its low end; a Range keeps both, in order.
   if (host?.dataset.sf === '1') _sfApplyFixed(host)
@@ -2285,13 +2309,20 @@ function _syncTopSetEffortWarning() {
 // the specs, the save path and sets_json are all unchanged. Pure helpers first (tests-node/set-editor-groups.test.mjs).
 
 // The fields the sets of one group share. AMRAP is per-set and never shared: a group with an AMRAP set is not uniform.
-const _TS_SHARED = ['repsMin', 'repsMax', 'weight', 'intensityMin', 'intensityMax', 'intensityBasis', 'restMin', 'restMax', 'effortType', 'effortMin', 'effortMax', 'tempo', 'countdown', 'bodyweight']
+// duration / targetHeightCm / targetDistanceM: a timed hold's and a jump's own target, drawn once on Straight sets like the rest (review,
+// 2026-12-07: left out, a plank's 0:30 was saved on set 1 only).
+const _TS_SHARED = ['repsMin', 'repsMax', 'weight', 'intensityMin', 'intensityMax', 'intensityBasis', 'restMin', 'restMax', 'effortType', 'effortMin', 'effortMax', 'tempo', 'countdown', 'bodyweight', 'duration', 'targetHeightCm', 'targetDistanceM']
 // A field's value as the grouped view would compare it: an unset field and an empty one are the same, and the two defaults are spelled out.
 const _tsVal = (s, k) => {
   const v = s?.[k]
   if (k === 'effortType') return v || 'rpe'
   if (k === 'intensityBasis') return _intensityBasisOrDefault(v)
-  return (v == null || v === false || v === '') ? '' : String(v)
+  const blank = v == null || v === false || v === ''
+  // A blank top end is the bottom end: one number (the sheet writes 8 / 8 for a fixed 8 once a set is drawn, an untouched set has 8 / nothing).
+  // Without this, opening one tile made it differ from its untouched twins and Straight sets took the odd set out (found 2026-12-07).
+  // The old editor saved a blank rest top end as '0:00' (review, 2026-12-07): that is no top end either.
+  if ((blank || (k === 'restMax' && !parseRest(v))) && k.endsWith('Max')) return _tsVal(s, k.slice(0, -3) + 'Min')
+  return blank ? '' : String(v)
 }
 // The sets one edit changes together: with a top set, every set after the first; otherwise all of them.
 function _tsGroupStart(topMode) { return topMode ? 1 : 0 }
@@ -2779,7 +2810,7 @@ function sfLoadMode(mode, containerId) {
   const ui = _sfUiState()
   ui.loadMode = mode
   const sets = _sfWin._templateSets || []
-  if (mode === 'kg') sets.forEach(s => { s.intensityMin = ''; s.intensityMax = '' })
+  if (mode === 'kg') sets.forEach(s => { s.intensityMin = ''; s.intensityMax = ''; s.intensityBasis = 'stored' })   // as sfChipOff('load'): a basis left on made the logger treat set 1 as the reference (review, 2026-12-07)
   else sets.forEach(s => { s.weight = '' })
   _tsRerender(containerId)
 }
@@ -2788,7 +2819,7 @@ function sfLoadMode(mode, containerId) {
 // (or a note already exists - a hidden value is a lost value).
 function _sfShellFields(type) {
   const ui = _sfUiState()
-  const strength = _sfIsStrength(type)
+  const strength = true   // every type draws the sheet now (2026-12-07): the select is its source of truth, hidden, and Notes is a chip
   const typeField = _sfEl('att-type-field')
   if (typeField) typeField.style.display = strength && !ui.chips.type ? 'none' : ''
   const notesField = _sfEl('att-notes-field')
@@ -2823,189 +2854,531 @@ function _sfStartFromPrevious(prevRow) {
   return { sets: src.map(pick), from: prevRow.exercise_name || '' }
 }
 
+// ─── THE EXERCISE SHEET, ROUND 11 (Jake approved 2026-12-07; docs/bugs/2026-12-06-sheet-settings-inline-not-a-list.md) ──────────────────────
+// One sheet for every type: Strength (weight_reps, Unilateral a link that flips to unilateral), Timed hold, Jump (jump_height | jump_distance,
+// chosen by "Measured by"), Cardio (the interval block: Steady effort | Intervals, work by Time | Distance | Calories). Straight sets | Individual
+// sets; every field one full-width row with − / + and "Use a range" in its head; set tiles with "+ Add set", "Copy set N" and "Make sets … match
+// this one" (both with Undo); the Weight block always shown (kg or %, all four bases, the set-1 ones greyed on set 1); Tempo / Countdown / Notes
+// as + chips. Tested prototype: https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8 (round 11).
+// The data is unchanged: every box keeps the ts-* id flushTemplateSets reads, so the save path and sets_json are exactly as before. "Top set +
+// back-offs" is no longer a control: a saved top-set exercise opens as Individual sets and is saved as set 1 + sets 2 on at a % of set 1
+// (isTopSet cleared), which the runner already reads as "set 1 sets the weight" (_set1IsReference).
+const _SF_TYPES = [['weight_reps', 'Strength'], ['timed_hold', 'Timed hold'], ['jump', 'Jump'], ['interval', 'Cardio']]
+const _sfTypeKey = t => (t === 'unilateral' ? 'weight_reps' : (t === 'jump_height' || t === 'jump_distance') ? 'jump' : t === 'cardio' ? 'interval' : (t || 'weight_reps'))
+const _SF_TYPE_LABEL = { weight_reps: 'Strength', timed_hold: 'Timed hold', jump: 'Jump', interval: 'Cardio' }
+// The kind a new name most likely is: the cardio and jump words, else Strength (the prototype's suggestion).
+function _sfGuessType(name) {
+  const n = String(name || '')
+  if (/\b(run|jog|row|rower|rowing|bike|cycle|ski|erg|swim|walk|sprint)/i.test(n)) return 'interval'
+  if (/(jump|hop|bound)/i.test(n)) return 'jump_height'
+  if (/(plank|hold|hang|wall sit|l-sit)/i.test(n)) return 'timed_hold'
+  return 'weight_reps'
+}
+
+// − / + on a box: what one tap moves it by, where a blank box starts, and the bounds. Time boxes move in seconds and show m:ss.
+const _SF_BUMP = {
+  reps: { step: 1, start: 5, min: 1 }, rpe: { step: 0.5, start: 8, min: 1, max: 10 }, rir: { step: 1, start: 2, min: 0, max: 10 },
+  pct: { step: 2.5, start: 70, min: 0 }, kg: { step: 2.5, start: 20, min: 0 }, lb: { step: 5, start: 45, min: 0 },
+  hold: { step: 5, start: 30, min: 0, time: true }, cd: { step: 5, start: 10, min: 0, time: true }, rest: { step: 30, start: 60, min: 0, time: true },
+  jcm: { step: 1, start: 30, min: 0 }, jin: { step: 0.5, start: 12, min: 0 }, jm: { step: 0.1, start: 2, min: 0 },
+  work: { step: 30, start: 600, min: 0, time: true }, bshort: { step: 15, start: 30, min: 0, time: true }, blong: { step: 30, start: 300, min: 0, time: true },
+  dist: { step: 100, start: 1000, min: 0 }, mi: { step: 0.1, start: 1, min: 0 }, cal: { step: 1, start: 10, min: 1 }, count: { step: 1, start: 8, min: 1 },
+  bpm: { step: 5, start: 140, min: 0 }, watts: { step: 5, start: 150, min: 0 }, spm: { step: 1, start: 24, min: 0 }, pace: { step: 1, start: 125, min: 0, time: true },
+}
+function _sfBumpValue(kind, value, d) {
+  const k = _SF_BUMP[kind]
+  if (!k) return value
+  const raw = String(value ?? '').trim()
+  const cur = k.time ? (raw === '' ? null : parseRest(raw)) : (raw === '' ? null : parseFloat(raw))
+  if (cur == null || !Number.isFinite(cur)) return k.time ? fmtRestCountdown(k.start) : String(k.start)
+  let n = Math.round((cur + d * k.step) * 10) / 10
+  n = Math.max(k.min ?? 0, n)
+  if (k.max != null) n = Math.min(k.max, n)
+  return k.time ? fmtRestCountdown(n) : String(n)
+}
+// One tap on − / +: the box changes in place (no redraw, so the focus and the other boxes stay as typed), then a range keeps its ends in order.
+function sfBump(id, kind, d) {
+  const el = _sfEl(id)
+  if (!el) return
+  const next = _sfBumpValue(kind, el.value, d)
+  const m = /^(ts-(?:rmin|rmax|emin|emax|imin|imax|restmin|restmax))-(\d+)$/.exec(id)
+  if (m) {
+    // On a range each end STEPS up to the other end and stops there (Jake, 2026-11-13: "on a range each end stops at the other"); only
+    // TYPING past the other end moves it (sfTyped). Pinned by strength-form-2026-11-15.spec.js.
+    const key = { 'ts-rmin': 'reps', 'ts-rmax': 'reps', 'ts-emin': 'effort', 'ts-emax': 'effort', 'ts-imin': 'pct', 'ts-imax': 'pct', 'ts-restmin': 'rest', 'ts-restmax': 'rest' }[m[1]]
+    const isMin = /min$/.test(m[1])
+    const [ia, ib] = _SF_IDS[key]
+    const other = _sfEl(`${isMin ? ib : ia}-${m[2]}`)
+    if (other && other.dataset.sfOne !== '1' && other.value !== '') {
+      const num = _SF_NUM[key], v = num(next), o = num(other.value)
+      if (Number.isFinite(v) && Number.isFinite(o) && (isMin ? v > o : v < o)) return
+    }
+  }
+  el.value = next
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+// The pair boxes of a cardio target (pace, watts, HR, stroke rate): a min and a max with no range flag of their own.
+function sfBumpPair(idMin, idMax, kind, end, d) {
+  sfBump(end === 'max' ? idMax : idMin, kind, d)
+  const lo = _sfEl(idMin), hi = _sfEl(idMax)
+  if (hi && hi.dataset.sfOne === '1' && lo) hi.value = lo.value   // one number: the hidden high end follows
+}
+
+// Straight sets | Individual sets. Going to Straight sets: every set takes the numbers MOST sets have (the working sets, not a heavier set 1),
+// ties to the later set; set 1 keeps no % when it sets the weight. Straight and straight back loses nothing (the memo), and a range flag follows
+// the set it was on, never its position (docs/bugs/2026-12-06-range-lost-switching-top-set-and-straight.md).
+function sfStyle(to, containerId) {
+  flushTemplateSets(containerId)
+  const ui = _sfUiState()
+  const sets = _sfWin._templateSets || []
+  const custom = !!_sfWin._tsView?.custom
+  if ((to === 'each') === custom && !(to === 'same' && !_tsGroupUniform(sets, false, _sfEl(_tsTid(containerId))?.value))) return
+  if (to === 'each') {
+    const m = ui.memo
+    if (m && JSON.stringify(m.same) === JSON.stringify(sets) && JSON.stringify(m.sameRange) === JSON.stringify(ui.range)) {
+      _sfWin._templateSets = m.each.map(s => ({ ...s })); ui.range = { ...m.range }
+    } else {
+      const r0 = Object.fromEntries(Object.entries(ui.range).filter(([k]) => k.endsWith(':0')))
+      sets.forEach((_, i) => { for (const [k, on] of Object.entries(r0)) ui.range[k.replace(/:0$/, ':' + i)] = on })
+    }
+    ui.memo = null; ui.sel = 0
+    _sfWin._tsView = { custom: true }
+    _tsRerender(containerId)
+    return
+  }
+  const type = _sfEl(_tsTid(containerId))?.value
+  const s1 = _sfSet1Shape(sets, false, type)
+  const sig = s => JSON.stringify(_TS_SHARED.filter(k => !(s1 && _SF_PCT_KEYS.has(k))).map(k => _tsVal(s, k)))
+  const counts = {}
+  sets.forEach(s => { counts[sig(s)] = (counts[sig(s)] || 0) + 1 })
+  let best = sets.length - 1, bc = 0
+  for (let i = sets.length - 1; i >= 0; i--) { const c = counts[sig(sets[i])]; if (c > bc) { bc = c; best = i } }
+  const memo = { each: sets.map(s => ({ ...s })), range: { ...ui.range } }
+  const src = { ...sets[best] }
+  const pctSrc = s1 ? { ...sets[best === 0 ? 1 : best] } : null
+  sets.forEach((s, i) => {
+    for (const k of _TS_SHARED) { if (!(s1 && _SF_PCT_KEYS.has(k))) s[k] = src[k] }
+    if (s1 && i > 0) for (const k of _SF_PCT_KEYS) s[k] = pctSrc[k]
+    s.amrap = false
+  })
+  // The range flags of the set that won become the straight view's (it draws set 1, and set 2's % when set 1 sets the weight).
+  const keep = {}
+  for (const [k, on] of Object.entries(ui.range)) {
+    const [key, n] = k.split(':')
+    if (Number(n) === best) { keep[`${key}:0`] = on; if (s1) keep[`${key}:1`] = on }
+  }
+  ui.range = keep
+  ui.memo = memo; ui.sel = 0
+  _sfWin._tsView = { custom: false }
+  _tsRerender(containerId)
+  // The memo is compared against what the straight view flushes back, so take it from a flush, not from the sets before drawing:
+  // the boxes normalise values (a blank top of a range, number vs string) and the comparison would never match.
+  flushTemplateSets(containerId)
+  memo.same = (_sfWin._templateSets || []).map(s => ({ ...s })); memo.sameRange = { ...ui.range }
+}
+
+// The type line: "Strength ▾" opens the four types. Unilateral and Bodyweight sit beside it (Strength only).
+function sfTypeOpen(containerId) { flushTemplateSets(containerId); const ui = _sfUiState(); ui.typeOpen = !ui.typeOpen; _tsRerender(containerId) }
+function sfSetType(t, containerId) {
+  flushTemplateSets(containerId)
+  const sel = _sfEl(_tsTid(containerId))
+  if (!sel) return
+  const cur = sel.value
+  // Jump keeps the measure it had; Strength keeps Unilateral if it was on.
+  const next = t === 'jump_height' && (cur === 'jump_height' || cur === 'jump_distance') ? cur : (t === 'weight_reps' && cur === 'unilateral' ? cur : t)
+  const ui = _sfUiState()
+  ui.typeOpen = false; ui.askType = false
+  if (_sfTypeKey(next) !== _sfTypeKey(cur)) { ui.range = {}; ui.sel = 0 }
+  if (next !== 'interval' && (cur === 'interval' || cur === 'cardio')) {
+    // Leaving a cardio block: start from a plain 3 sets rather than one row of interval keys.
+    _sfWin._templateSets = Array.from({ length: 3 }, () => ({ effortType: 'rpe' }))
+    _sfWin._tsView = { custom: false }
+  }
+  sel.value = next
+  renderTemplateSets(containerId, next)
+}
+// The kind a NEW exercise is, asked before any boxes (Jake, 2026-12-07). Answering it is the same as picking the type.
+function sfAskType(t, containerId) { sfSetType(t, containerId) }
+
+// Jump: Height | Distance. Each keeps its own targets, so 45 cm is never read as 45 m (round 10).
+function sfJumpBy(m, containerId) {
+  flushTemplateSets(containerId)
+  const to = m === 'distance' ? 'jump_distance' : 'jump_height'
+  const sel = _sfEl(_tsTid(containerId))
+  if (!sel || sel.value === to) return
+  const ui = _sfUiState()
+  const sets = _sfWin._templateSets || []
+  const field = { jump_height: 'targetHeightCm', jump_distance: 'targetDistanceM' }
+  ui.jumpMemo = ui.jumpMemo || {}
+  ui.jumpMemo[sel.value] = sets.map(s => s[field[sel.value]] ?? '')
+  const back = ui.jumpMemo[to] || []
+  sets.forEach((s, i) => { s[field[sel.value]] = ''; s[field[to]] = back[i] ?? '' })
+  sel.value = to
+  renderTemplateSets(containerId, to)
+}
+
+// Cardio: Steady effort | Intervals, exactly as toggleTsSteady (to Intervals: 8 sets, 0:30 rest; to Steady: one round, nothing else).
+function sfCardioMode(mode, containerId) {
+  const s = (_sfWin._templateSets || [])[0] || {}
+  const steady = _isSteadyIntervalBlock(s)
+  if ((mode === 'steady') === steady) return
+  toggleTsSteady(containerId)
+}
+
+// AMRAP on one set (Individual sets).
+function sfAmrap(i, containerId) {
+  flushTemplateSets(containerId)
+  const s = _sfWin._templateSets?.[i]
+  if (s) s.amrap = !s.amrap
+  _tsRerender(containerId)
+}
+
+// The percentage base for the sets on screen: every set in Straight sets (sfBasis), the open set in Individual sets.
+function sfBasisAt(b, i, containerId) {
+  if (!_sfWin._tsView?.custom) return sfBasis(b, containerId)
+  flushTemplateSets(containerId)
+  const s = _sfWin._templateSets?.[i]
+  if (s && !(i === 0 && _isTopSetBasis(b))) s.intensityBasis = b   // set 1 cannot be a % of itself
+  _tsRerender(containerId)
+}
+
+// "Copy set N" (take the set before) and "Make sets … match this one" (push this set forward), both with Undo (rounds 7-8).
+const _sfCopyKeys = s => { const { optional, amrap, ...rest } = s || {}; return rest }
+function sfCopyPrev(i, containerId) {
+  flushTemplateSets(containerId)
+  const sets = _sfWin._templateSets || [], ui = _sfUiState()
+  if (i < 1 || !sets[i]) return
+  ui.undo = { sets: sets.map(s => ({ ...s })), range: { ...ui.range }, sel: ui.sel, text: `Set ${i + 1} now matches set ${i}.` }
+  sets[i] = { ...sets[i], ..._sfCopyKeys(sets[i - 1]), amrap: false }
+  for (const [k, on] of Object.entries(ui.range)) { const [key, n] = k.split(':'); if (Number(n) === i - 1) ui.range[`${key}:${i}`] = on }
+  _tsRerender(containerId)
+}
+function sfCopyDown(i, containerId) {
+  flushTemplateSets(containerId)
+  const sets = _sfWin._templateSets || [], ui = _sfUiState(), n = sets.length
+  if (i >= n - 1) return
+  const word = i + 2 === n ? `Set ${n} now matches` : `Sets ${i + 2}–${n} now match`
+  ui.undo = { sets: sets.map(s => ({ ...s })), range: { ...ui.range }, sel: ui.sel, text: `${word} set ${i + 1}.` }
+  for (let j = i + 1; j < n; j++) {
+    sets[j] = { ...sets[j], ..._sfCopyKeys(sets[i]), amrap: false }
+    for (const [k, on] of Object.entries(ui.range)) { const [key, x] = k.split(':'); if (Number(x) === i) ui.range[`${key}:${j}`] = on }
+  }
+  _tsRerender(containerId)
+}
+function sfUndo(containerId) {
+  const ui = _sfUiState(), u = ui.undo
+  if (!u) return
+  _sfWin._templateSets = u.sets; ui.range = u.range; ui.sel = u.sel; ui.undo = null
+  _tsRerender(containerId)
+}
+
 function _sfRender(container, containerId, type) {
   const ui = _sfUiState()
-  const sets = _sfWin._templateSets && _sfWin._templateSets.length ? _sfWin._templateSets : (_sfWin._templateSets = [{ effortType: 'rpe' }])
-  const top = type === 'weight_reps' && !!sets[0]?.isTopSet
-  const tid = _tsTid(containerId)
-  const esc = escapeHtml
   const cid = containerId
-  const uniform = _tsGroupUniform(sets, top, type)
-  const hasGroup = sets.length > _tsGroupStart(top)
-  const s1 = _sfSet1Shape(sets, top, type)
-  const custom = !!_sfWin._tsView?.custom || !uniform || !hasGroup
+  const esc = escapeHtml
+  const key = _sfTypeKey(type)
+  const sets = _sfWin._templateSets && _sfWin._templateSets.length ? _sfWin._templateSets : (_sfWin._templateSets = [{ effortType: 'rpe' }])
+  // A saved top set opens as Individual sets with set 1 setting the weight (approved 2026-12-07): the flag is cleared here and never saved again.
+  if (sets[0]?.isTopSet) {
+    sets[0].isTopSet = false
+    for (let i = 1; i < sets.length; i++) if (!sets[i].intensityBasis || sets[i].intensityBasis === 'stored') { if (!_hasNumVal(sets[i].intensityMin)) sets[i].intensityBasis = 'topSetWeight' }
+    _sfWin._tsView = { custom: true }
+  }
+  // Straight sets has no AMRAP (it is per set, on Individual sets: round 2), so a set saved as AMRAP opens as Individual sets, never hidden.
+  const uniform = _tsGroupUniform(sets, false, type) && !sets.some(x => x?.amrap)
+  const view = _sfWin._tsView || {}
+  const chosenEach = !!view.custom && !view.auto   // the coach's tap (or a saved top set), as opposed to sets that simply differ
+  const custom = key !== 'interval' && (!!view.custom || !uniform)
+  // Individual sets stays put once shown: only a tap on Straight sets leaves it. Otherwise "Make sets 2–3 match this one" made the sets match,
+  // the next draw went to Straight sets by itself, and Undo went with it (found 2026-12-07, builder-sheet-2026-12-07.spec.js). `auto` keeps
+  // "these sets differ" apart from a choice, for the notice below.
+  if (custom && !view.custom) _sfWin._tsView = { custom: true, auto: true }
+  const s1 = _sfSet1Shape(sets, false, type)
   if (ui.sel >= sets.length) ui.sel = sets.length - 1
-  const drawn = []   // the set indices whose boxes are on screen, for _sfApplyFixed
-
+  const sel = custom ? Math.max(0, ui.sel) : 0
+  const drawn = []
   const v = x => (_hasNumVal(x) ? ` value="${esc(String(x))}"` : '')
-  const fld = (label, pills, box, under = '', id = '') => `<div class="sf-fld"${id ? ` id="${id}"` : ''}><p class="sf-lab">${label}</p><div class="sf-pills">${pills}</div>${box}${under}</div>`
-  // Jake, 2026-12-06 (the simpler sheet): no Fixed / Range switch over every box. Reps and a percentage get a small link under the box; effort and rest
-  // ranges are rows in More settings. The link keeps the id of the button it replaced for what it does (sf-reps-range-0 makes a range).
-  const rangeLink = (key, i) => {
-    const r = _sfIsRange(key, i)
-    return `<button type="button" class="sf-rlink" id="sf-${key}-${r ? 'fixed' : 'range'}-${i}" onclick="sfSetRange('${key}',${i},${!r},'${cid}')">${r ? 'Use one number' : 'Use a range'}</button>`
+  const lk = (id, label, onclick, pressed) => `<button type="button" class="sf-lk" id="${id}"${pressed == null ? '' : ` aria-pressed="${!!pressed}"`} ${onclick}>${label}</button>`
+  const fh = (label, links = '') => `<div class="sf-fh"><p class="sf-lab">${label}</p><span class="sf-fl">${links}</span></div>`
+  const pair = (a, b) => `<div class="sf-two">${a}<span class="sf-dash" aria-hidden="true">–</span>${b}</div>`
+  // A number box with − and + either side (round 3). `bump` is the _SF_BUMP kind.
+  const stp = (id, aria, attrs, value, bump) => `<div class="sf-stp"><button type="button" class="sf-pm" id="${id}-dec" aria-label="${aria}: less" onclick="sfBump('${id}','${bump}',-1)">−</button><input id="${id}" class="field-input sf-box" aria-label="${aria}" ${attrs}${value}><button type="button" class="sf-pm" id="${id}-inc" aria-label="${aria}: more" onclick="sfBump('${id}','${bump}',1)">+</button></div>`
+  const rangeLink = (k, i) => { const r = _sfIsRange(k, i); return lk(`sf-${k}-${r ? 'fixed' : 'range'}-${i}`, r ? 'Use one number' : 'Use a range', `onclick="sfSetRange('${k}',${i},${!r},'${cid}')"`) }
+  const NUM = 'type="text" inputmode="decimal" placeholder="—"'
+  const INT = 'type="text" inputmode="numeric" placeholder="—"'
+  const TIME = 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"'
+  // A field that may be a range (reps, effort, %, rest): one stepper box, or "from – to" side by side in the same row (round 4).
+  const rangeFld = (k, i, label, attrs, bump, links = '') => {
+    const [a, b] = _SF_FIELDS[k], [ia, ib] = _SF_IDS[k], s = sets[i] || {}
+    const r = _sfIsRange(k, i)
+    const val = x => (k === 'rest' ? ` value="${esc(String(x || '0:00'))}"` : v(x))
+    const one = k === 'rest' ? (_hasTimeTarget(s[a]) ? s[a] : s[b]) : (_hasNumVal(s[a]) ? s[a] : s[b])
+    const box = r
+      ? pair(stp(`${ia}-${i}`, `${label} from`, `${attrs} onchange="sfTyped('${k}',${i},'min')"`, val(s[a]), bump), stp(`${ib}-${i}`, `${label} to`, `${attrs} onchange="sfTyped('${k}',${i},'max')"`, val(s[b]), bump))
+      : stp(`${ia}-${i}`, label, attrs, val(one), bump)
+    return `<div class="sf-row2">${fh(label, rangeLink(k, i) + links)}${box}</div>`
   }
-  const numBox = (key, i, attrs, label, srcIdx = i) => {
-    const [a, b] = _SF_FIELDS[key], [ia, ib] = _SF_IDS[key], s = sets[srcIdx] || {}
-    // Fixed shows the low end, or the high end when only that was ever stored (an old "up to 8" row): never an empty box over a real value.
-    if (!_sfIsRange(key, i)) return `<input id="${ia}-${i}" class="field-input sf-box" aria-label="${label}" ${attrs}${v(_hasNumVal(s[a]) ? s[a] : s[b])}>`
-    return `<div class="sf-two"><input id="${ia}-${i}" class="field-input sf-box" aria-label="${label} from" ${attrs} onchange="sfTyped('${key}',${i},'min')"${v(s[a])}><span class="sf-dash" aria-hidden="true">–</span><input id="${ib}-${i}" class="field-input sf-box" aria-label="${label} to" ${attrs} onchange="sfTyped('${key}',${i},'max')"${v(s[b])}></div>`
-  }
-  const REPS = 'type="number" inputmode="numeric" min="0" placeholder="—"'
-  const EFF = 'type="number" inputmode="decimal" step="0.5" min="0" max="10" placeholder="—"'
-  const PCT = 'type="number" inputmode="decimal" min="0" placeholder="—"'
-  const restIn = (i, end) => {
-    const val = end === 'max' ? sets[i].restMax : (_sfIsRange('rest', i) ? sets[i].restMin : (_hasTimeTarget(sets[i].restMin) ? sets[i].restMin : sets[i].restMax))
-    const id = end === 'max' ? `ts-restmax-${i}` : `ts-restmin-${i}`
-    return `<input id="${id}" class="field-input sf-rest-in" type="text" inputmode="numeric" aria-label="Rest${_sfIsRange('rest', i) ? (end === 'max' ? ' to' : ' from') : ''}" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"${_sfIsRange('rest', i) ? ` onchange="sfTyped('rest',${i},'${end}')"` : ''} value="${esc(String(val || '0:00'))}">`
-  }
-  const pm = (i, end, d) => `<button type="button" class="sf-pm" id="sf-rest-${d < 0 ? 'dec' : 'inc'}-${end}-${i}" aria-label="${d < 0 ? '30 seconds less' : '30 seconds more'}${_sfIsRange('rest', i) ? (end === 'max' ? ' (to)' : ' (from)') : ''}" onclick="sfRestStep(${i},'${end}',${d},'${cid}')">${d < 0 ? '−' : '+'}</button>`
-  const restBox = i => _sfIsRange('rest', i)
-    ? `<div class="sf-two"><div class="sf-rest-end">${restIn(i, 'min')}<div class="sf-pmrow">${pm(i, 'min', -30)}${pm(i, 'min', 30)}</div></div><span class="sf-dash" aria-hidden="true">–</span><div class="sf-rest-end">${restIn(i, 'max')}<div class="sf-pmrow">${pm(i, 'max', -30)}${pm(i, 'max', 30)}</div></div></div>`
-    : `<div class="sf-rest">${pm(i, 'min', -30)}${restIn(i, 'min')}${pm(i, 'min', 30)}</div>`
-  const effHint = i => `<p class="sf-hint">${sets[i].effortType === 'rir' ? '0' : '10'} = nothing left</p>`
-  const stepper = () => `<div class="wb-step sf-step"><button type="button" id="ts-step-dec" aria-label="One fewer set" onclick="tsStep(-1,'${cid}')">−</button><output id="ts-step-n" aria-live="polite">${sets.length - _tsGroupStart(top)}</output><button type="button" id="ts-step-inc" aria-label="One more set" onclick="tsStep(1,'${cid}')">+</button></div>`
-  const fixedOne = `<div class="wb-step sf-step" aria-label="Top set: always 1 set"><button type="button" disabled aria-hidden="true">−</button><output>1</output><button type="button" disabled aria-hidden="true">+</button></div>`
-  const effortSync = i => (i === 0 ? ' oninput="_syncTopSetEffortWarning()"' : '')
-  const fourFields = (i, setsCell) => {
-    drawn.push(i)
-    return `<div class="sf-grid">
-      ${setsCell}
-      ${fld('Reps', '', numBox('reps', i, REPS, 'Reps'), rangeLink('reps', i))}
-      ${fld(`Effort (${sets[i].effortType === 'rir' ? 'RIR' : 'RPE'})`, '', numBox('effort', i, EFF + effortSync(i), 'Effort'), effHint(i))}
-      ${fld('Rest', '', restBox(i))}
-    </div>`
-  }
-  const BASES = [['stored', '% of saved 1RM'], ['topSetWeight', top ? '% of top set' : "% of set 1's weight"], ['topSet', "% of today's e1RM"], ['lastBest', "% of last session's e1RM"]]
-  const baseSeg = (b) => type !== 'weight_reps' ? '' : `<div class="sf-bases" role="group" aria-label="Percentage of">${BASES.map(([k, l]) => `<button type="button" id="sf-basis-${k}" aria-pressed="${b === k}" onclick="sfBasis('${k}','${cid}')">${l}</button>`).join('')}</div>`
-  const pctField = (i, srcIdx = i) => fld('Percentage', '', numBox('pct', i, PCT, 'Percentage', srcIdx), rangeLink('pct', i), 'sf-pct-field')
+  const one = (id, label, attrs, value, bump, links = '') => `<div class="sf-row2">${fh(label, links)}${stp(id, label, attrs, value, bump)}</div>`
+  const sTop = chosenEach
+  const g = 0
+  const n = sets.length
 
-  // ── the head. Straight sets / Top set + back-offs is a row in More settings now (2026-12-06); a top-set exercise still draws its two blocks up front.
+  // ── the head: type line, the type list, a new exercise's "what kind" question, the copied-from line
   let html = ''
-  if (type !== 'weight_reps' && sets.some(x => _isLiveBasis(x?.intensityBasis) && (_hasNumVal(x?.intensityMin) || _hasNumVal(x?.intensityMax)))) {
-    const n = sets.map((x, i) => (_isLiveBasis(x?.intensityBasis) ? i + 1 : null)).filter(Boolean).join(', ')
-    html += `<div class="wb-notice" id="sf-basis-unsupported">Set ${n} is a % of today's top set or last session, which a unilateral exercise does not have. It will be saved as a % of the saved 1RM.</div>`
-  }
-  if (top || (s1 && _tsVal(sets[1], 'intensityBasis') === 'topSet')) {
-    const s0 = sets[0]
-    const effSet = [s0?.effortMin, s0?.effortMax].some(_hasNumVal)
-    html += `<div id="ts-topset-effort-warning" class="wb-notice"${effSet ? ' style="display:none"' : ''}>Set 1 ${top ? 'is a top set' : 'sets the weight'} but has no ${s0?.effortType === 'rir' ? 'RIR' : 'RPE'} prescribed. Without one the runner cannot estimate a 1RM and any set using "% of today's e1RM" will have no target.</div>`
-  }
-
-  // ── the body: same-for-every-set, or Customise each set
-  const loadOn = top
-    ? !!(ui.chips.load || sets.slice(1).some(s => _hasNumVal(s.weight)))
-    : !!(ui.chips.load || sets.some(s => _hasNumVal(s.weight) || _hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)))
-  const loadMode = ui.loadMode || (sets.some(s => _hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)) ? 'pct' : sets.some(s => _hasNumVal(s.weight)) ? 'kg' : 'kg')
-  if (!custom) {
-    if (top) {
-      const b = _intensityBasisOrDefault(sets[1]?.intensityBasis)
-      html += `<div class="sf-sec" id="ts-block-top"><div class="sf-head"><b>Top set</b><span>the heaviest set</span></div>
-        ${fourFields(0, fld('Sets', '', fixedOne))}
-        <p class="wb-hint">You log the weight you work up to in the logger.</p></div>
-        <div class="sf-sec sf-line" id="ts-block-back"><div class="sf-head"><b>Back-offs</b></div>
-        ${fourFields(1, fld('Sets', '', stepper()))}
-        <p class="sf-lab">Back-off weight is a percentage of</p>${baseSeg(b)}<p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp(b)}</p>
-        <div class="sf-grid">${pctField(1)}</div></div>`
-    } else {
-      html += `<div class="sf-sec" id="ts-block-all">${fourFields(0, fld('Sets', '', stepper()))}</div>`
+  const uniOn = type === 'unilateral', bwOn = !!sets[g]?.bodyweight
+  const refsSet1 = key === 'weight_reps' && type === 'weight_reps' && sets.slice(1).some(s => _isTopSetBasis(s?.intensityBasis) && (_hasNumVal(s?.intensityMin) || _hasNumVal(s?.intensityMax)))
+  html += `<div class="sf-meta" id="sf-meta"><button type="button" class="sf-lk sf-inline" id="sf-type-btn" aria-expanded="${!!ui.typeOpen}" onclick="sfTypeOpen('${cid}')">${_SF_TYPE_LABEL[key]} ▾</button>${key === 'weight_reps'
+    ? `<span aria-hidden="true">·</span>${lk('sf-chip-unilateral', 'Unilateral', `onclick="toggleUnilateralType('${cid}')"`, uniOn)}${refsSet1 ? '' : `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${cid}')"`, bwOn)}`}`
+    : key === 'timed_hold' ? `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${cid}')"`, bwOn)}` : ''}</div>`
+  if (ui.typeOpen || ui.askType) {
+    const guess = ui.askType ? _sfTypeKey(_sfGuessType(_sfEl('att-name-display')?.textContent)) : null
+    html += `${ui.askType ? `<p class="sf-ask" id="sf-ask">What kind of exercise is <b>${esc(_sfEl('att-name-display')?.textContent || '')}</b>?</p>` : ''}<div class="sf-seg4 sf-col" role="group" aria-label="Exercise type" id="sf-type-list">${_SF_TYPES.map(([k, l]) => `<button type="button" id="sf-type-${k}" aria-pressed="${!ui.askType && key === k}" onclick="sfSetType('${k === 'jump' ? 'jump_height' : k}','${cid}')">${l}${k === guess ? ' <small>suggested</small>' : ''}</button>`).join('')}</div>`
+    if (ui.askType) {
+      html += `<p class="wb-hint">You can change it later from the type at the top of the exercise.</p>`
+      container.dataset.sf = '1'; container.dataset.sfType = type; container.dataset.sfIdx = ''; container.dataset.tsView = 'custom'; container.dataset.tsTop = '0'
+      container.innerHTML = html
+      _sfShellFields(type)
+      return
     }
+  }
+  if (_sfWin._sfCopiedFrom) html += `<p class="wb-hint sf-copied" id="sf-copied">Sets, reps, effort and rest copied from ${esc(_sfWin._sfCopiedFrom)}.</p>`
+
+  // ── Cardio: the interval block (one entry), built from the same pieces (round 9)
+  if (key === 'interval') {
+    html += _sfCardioHtml(cid, stp, one, fh, lk)
   } else {
-    if (!uniform && !_sfWin._tsView?.custom) html += `<div class="wb-notice">These sets have different targets, so each one is shown.</div>`
-    const name = i => (top ? (i === 0 ? 'Top set' : `Back-off ${i}`) : `Set ${i + 1}`)
-    const sel = Math.max(0, Math.min(ui.sel, sets.length - 1))
-    // A per-set flag the tiles cannot edit (AMRAP / bodyweight on one set, a different base) is still SHOWN, never invisible (review C).
-    const tileTags = (s, i) => [s.amrap && i !== sets.length - 1 ? 'AMRAP' : '', s.bodyweight && !sets[_tsGroupStart(top)]?.bodyweight ? 'BW' : '', type === 'weight_reps' && (_hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)) ? esc(_intensityBasisShort(s.intensityBasis)) : ''].filter(Boolean).map(t => `<em class="sf-tag">${t}</em>`).join('')
-    const line = (lo, hi) => (_hasNumVal(lo) && _hasNumVal(hi) && String(lo) !== String(hi) ? `${lo}–${hi}` : (_hasNumVal(lo) ? String(lo) : (_hasNumVal(hi) ? String(hi) : '—')))
-    html += `<p class="sf-lab">Each set different: tap a set to change it</p><div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${cid}')"><b>${name(i)}</b><span>${esc(line(s.repsMin, s.repsMax))} reps</span><span>${(s.effortType === 'rir' ? 'RIR ' : 'RPE ') + esc(line(s.effortMin, s.effortMax))}</span>${tileTags(s, i)}<span>${esc(line(_hasNumVal(s.restMin) ? fmtRestValue(s.restMin) : s.restMin, _hasNumVal(s.restMax) ? fmtRestValue(s.restMax) : s.restMax))}</span></button>`).join('')}</div>`
-    const canDel = sets.length > 1 && !(top && sel === 0)
-    const nameCell = `<div class="sf-fld"><p class="sf-lab">Set</p><div class="sf-pills"></div><div class="sf-setname"><span>${name(sel)}</span>${canDel ? `<button type="button" class="sf-x" id="sf-del-${sel}" aria-label="Delete ${name(sel)}" onclick="sfDeleteSet(${sel},'${cid}')">&times;</button>` : ''}</div></div>`
-    html += `<div class="sf-sec">${fourFields(sel, nameCell)}`
-    const showPct = (top && sel > 0) || (!top && loadOn && loadMode === 'pct' && !(sel === 0 && s1))
-    if (showPct) html += `<div class="sf-grid">${pctField(sel)}</div>${type === 'weight_reps' ? `<p class="wb-hint" id="sf-sel-basis">Percentage of: ${esc(_intensityBasisLabel(_intensityBasisOrDefault(sets[sel]?.intensityBasis)))}</p>` : ''}`
-    const showKg = loadOn && !sets[sel]?.bodyweight && (top ? sel > 0 : loadMode === 'kg')
-    if (showKg) html += `<div class="sf-grid">${fld(`Weight (${_sfWin._unitPrefs.weight})`, '', `<input id="ts-weight-${sel}" class="field-input sf-box" type="text" inputmode="decimal" aria-label="Weight" placeholder="—"${sets[sel]?.weight ? ` ${weightInputAttrs(sets[sel].weight)}` : ''}>`)}</div>`
-    html += `</div><button type="button" class="sf-add" id="sf-add-set" onclick="sfAddSet('${cid}')">+ Add set (copies ${name(sets.length - 1).toLowerCase()})</button>
-      <button type="button" class="sf-row sf-back" id="ts-hide-each" onclick="tsMakeSetsSame('${cid}')"><span aria-hidden="true">‹</span> Back to the same for every set</button>
-      <p class="wb-hint">Going back makes every ${top ? 'back-off ' : ''}set match ${top ? 'back-off 1' : 'set 1'}; changes to single sets are dropped.</p>`
+    if (key === 'jump') html += `<p class="sf-lab">Measured by</p><div class="sf-seg4 sf-two-b" role="group" aria-label="Measured by">${[['height', 'Height'], ['distance', 'Distance']].map(([m, l]) => `<button type="button" id="sf-jump-${m}" aria-pressed="${type === 'jump_' + m}" onclick="sfJumpBy('${m}','${cid}')">${l}</button>`).join('')}</div>`
+    html += `<div class="wb-seg sf-style" role="group" aria-label="How are the sets set up?"><button type="button" id="sf-st-same" aria-pressed="${!custom}" onclick="sfStyle('same','${cid}')">Straight sets</button><button type="button" id="sf-st-each" aria-pressed="${custom}" onclick="sfStyle('each','${cid}')">Individual sets</button></div>
+      <p class="wb-hint" id="sf-style-help">${custom ? 'Give each set its own numbers.' + (key === 'weight_reps' ? ' For a top set and back-offs, make the later sets a % of set 1.' : '') : 'Every set has the same numbers.'}</p>`
+    if (!uniform && !sTop) html += `<div class="wb-notice" id="sf-differ">These sets have different numbers, so each one is shown.</div>`
+    // Unilateral (or any type but weight_reps) cannot save a "today's" or last-session base: _cleanTemplateSets makes it 'stored'. Say so, never
+    // change it silently (ported from the old sheet, 2026-12-07; pinned by rpe-top-set-2026-09-29.spec.js).
+    if (type !== 'weight_reps' && sets.some(x => _isLiveBasis(x?.intensityBasis) && (_hasNumVal(x?.intensityMin) || _hasNumVal(x?.intensityMax)))) {
+      const nums = sets.map((x, i) => (_isLiveBasis(x?.intensityBasis) ? i + 1 : null)).filter(Boolean).join(', ')
+      html += `<div class="wb-notice" id="sf-basis-unsupported">Set ${nums} is a % of today's top set or last session, which a unilateral exercise does not have. It will be saved as a % of the saved 1RM.</div>`
+    }
+    if (refsSet1 && sets.slice(1).some(s => s?.intensityBasis === 'topSet') && ![sets[0]?.effortMin, sets[0]?.effortMax].some(_hasNumVal)) {
+      html += `<div id="ts-topset-effort-warning" class="wb-notice">Set 1 sets the weight but has no ${sets[0]?.effortType === 'rir' ? 'RIR' : 'RPE'}, so the logger cannot estimate today's e1RM for the later sets.</div>`
+    }
+    // The fields of one set (or of every set, in Straight sets).
+    const fields = i => {
+      drawn.push(i)
+      const s = sets[i] || {}
+      const rir = s.effortType === 'rir'
+      const amrap = custom && key === 'weight_reps' ? lk(`sf-amrap-${i}`, 'AMRAP', `onclick="sfAmrap(${i},'${cid}')"`, !!s.amrap) : ''
+      const rest = rangeFld('rest', i, 'Rest', TIME, 'rest')
+      if (key === 'timed_hold') return one(`ts-duration-${i}`, 'Hold (m:ss)', TIME, ` value="${esc(String(s.duration || ''))}"`, 'hold') + rest
+      if (key === 'jump') {
+        const h = type === 'jump_height'
+        const unitH = _sfWin._unitPrefs.jumpHeight === 'in' ? 'in' : 'cm'
+        const tgt = h
+          ? one(`ts-jheight-${i}`, `Target height (${unitH})`, NUM, _hasNumVal(s.targetHeightCm) ? ` value="${esc(String(jumpHeightToPref(s.targetHeightCm)))}"` : '', unitH === 'in' ? 'jin' : 'jcm')
+          : one(`ts-jdist-${i}`, 'Target distance (m)', NUM, v(s.targetDistanceM), 'jm')
+        return rangeFld('reps', i, 'Jumps', INT, 'reps') + tgt + rest
+      }
+      return rangeFld('reps', i, 'Reps', INT, 'reps', amrap)
+        + rangeFld('effort', i, `Effort (${rir ? 'RIR' : 'RPE'})`, `${NUM}${i === 0 ? ' oninput="_syncTopSetEffortWarning()"' : ''}`, rir ? 'rir' : 'rpe', lk(`sf-rir-${i}`, rir ? 'Use RPE' : 'Use RIR', `onclick="sfEffortScale('${rir ? 'rpe' : 'rir'}','${cid}','${custom ? i : sets.map((_, x) => x).join(',')}')"`))
+        + rest
+    }
+    // The Weight block: always there on Strength and Timed hold (blank = no target), hidden on Bodyweight (round 3).
+    const loadHtml = i => {
+      if (!(key === 'weight_reps' || key === 'timed_hold') || bwOn || sets[i]?.bodyweight) return ''
+      // Unilateral takes a % of the saved 1RM only: the save makes every other base 'stored', so no bases are offered (2026-11-15 rule).
+      const pctOk = type === 'weight_reps' || type === 'unilateral'
+      const hasPct = sets.some(s => _hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax))
+      const mode = pctOk ? (ui.loadMode || (hasPct ? 'pct' : 'kg')) : 'kg'
+      const unit = _sfWin._unitPrefs.weight
+      let h = `<div class="sf-opt" id="sf-opt-load"><div class="sf-opt-head"><b>Weight${custom ? ` · Set ${i + 1}` : ''}</b><span class="wb-hint">optional</span></div>`
+      if (pctOk) h += `<div class="wb-seg" role="group" aria-label="Weight as"><button type="button" id="sf-load-kg" aria-pressed="${mode === 'kg'}" onclick="sfLoadMode('kg','${cid}')">Weight (${unit})</button><button type="button" id="sf-load-pct" aria-pressed="${mode === 'pct'}" onclick="sfLoadMode('pct','${cid}')">Percentage</button></div>`
+      if (mode === 'kg') {
+        h += one(`ts-weight-${i}`, `Weight (${unit})`, 'type="text" inputmode="decimal" placeholder="—"', sets[i]?.weight ? ` ${weightInputAttrs(sets[i].weight)}` : '', unit === 'lb' ? 'lb' : 'kg')
+      } else {
+        // Straight sets where set 1 sets the weight: the % lives on set 2 (set 1 has none), as before.
+        const pi = !custom && s1 ? 1 : i
+        if (!custom && s1) drawn.push(1)
+        const b = _intensityBasisOrDefault(sets[pi]?.intensityBasis)
+        const onSet1 = custom && i === 0
+        h += (onSet1 && _isTopSetBasis(b)) ? '' : rangeFld('pct', pi, 'Percentage', NUM, 'pct')
+        if (type !== 'weight_reps') return h + `<p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp('stored')}</p></div>`
+        h += `<p class="sf-lab">Percentage of</p><div class="sf-bases" role="group" aria-label="Percentage of">${[['stored', '% of saved 1RM'], ['topSetWeight', "% of set 1's weight today"], ['topSet', "% of today's e1RM (from set 1)"], ['lastBest', "% of last session's e1RM"]].map(([k, l]) => {
+          const off = onSet1 && _isTopSetBasis(k)
+          return `<button type="button" id="sf-basis-${k}" aria-pressed="${b === k}"${off ? ' disabled aria-disabled="true"' : ` onclick="sfBasisAt('${k}',${pi},'${cid}')"`}>${l}</button>`
+        }).join('')}</div>`
+        if (onSet1) h += `<p class="wb-hint" id="sf-set1-basis-note">Set 1 can't be a % of itself. Pick set 2 or later to use set 1's weight or today's e1RM.</p>`
+        if (!custom && _isTopSetBasis(b)) h += `<p class="wb-hint" id="sf-set1-note">Set 1 is worked up to by effort; sets 2 on use the %.</p>`
+        else h += `<p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp(b)}</p>`
+      }
+      return h + '</div>'
+    }
+    if (!custom) {
+      html += `<div class="sf-rows" id="ts-block-all">${_sfSetsField(cid, sets, fh, lk)}${fields(0)}</div>${loadHtml(0)}`
+    } else {
+      const line = (lo, hi) => (_hasNumVal(lo) && _hasNumVal(hi) && String(lo) !== String(hi) ? `${lo}–${hi}` : (_hasNumVal(lo) ? String(lo) : (_hasNumVal(hi) ? String(hi) : '—')))
+      const restLine = s => { const a = _hasTimeTarget(s.restMin) ? fmtRestValue(s.restMin) : '', b = _hasTimeTarget(s.restMax) ? fmtRestValue(s.restMax) : ''; return a && b && a !== b ? `${a}–${b}` : (a || b || '0:00') }
+      const main = s => key === 'timed_hold' ? `<span>${esc(s.duration || '—')} hold</span>` : key === 'jump' ? `<span>${esc(line(s.repsMin, s.repsMax))} jumps</span>` : `<span>${esc(line(s.repsMin, s.repsMax))} reps</span><span>${(s.effortType === 'rir' ? 'RIR ' : 'RPE ') + esc(line(s.effortMin, s.effortMax))}</span>`
+      const load = s => (_hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)) ? `<span>${esc(line(s.intensityMin, s.intensityMax))}${esc(_intensityBasisShort(s.intensityBasis))}</span>` : (_hasNumVal(s.weight) && s.weight !== 'BW' ? `<span>${esc(fmtWeight(s.weight, { spaced: true }))}</span>` : '')
+      const tags = (s, i) => [i === 0 && refsSet1 ? 'SETS THE WEIGHT' : '', s.amrap ? 'AMRAP' : '', s.optional ? 'OPTIONAL' : '', s.bodyweight && !bwOn ? 'BW' : ''].filter(Boolean).map(t => `<em class="sf-tag">${t}</em>`).join('')
+      html += `<div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${cid}')"><b>Set ${i + 1}</b>${main(s)}${load(s)}<span>${esc(restLine(s))}</span>${tags(s, i)}</button>`).join('')}</div>`
+      const tools = [
+        sel > 0 ? lk('sf-copy-prev', `Copy set ${sel}`, `onclick="sfCopyPrev(${sel},'${cid}')"`) : '',
+        sel < n - 1 ? lk('sf-copy-down', `Make ${sel + 2 === n ? `set ${n}` : `sets ${sel + 2}–${n}`} match this one`, `onclick="sfCopyDown(${sel},'${cid}')"`) : '',
+        n > 1 ? `<button type="button" class="sf-lk sf-danger" id="sf-del-${sel}" onclick="sfDeleteSet(${sel},'${cid}')">Delete set ${sel + 1}</button>` : '',
+      ].filter(Boolean).join('')
+      html += `<div class="sf-setbar"><b id="sf-sel-name">Set ${sel + 1}</b><button type="button" class="sf-add" id="sf-add-set" aria-label="Add a set (a copy of set ${n})" onclick="sfAddSet('${cid}')">+ Add set</button></div>`
+      if (ui.undo) html += `<div class="sf-undo" id="sf-undo" role="status"><span>${esc(ui.undo.text)}</span><button type="button" id="sf-undo-btn" onclick="sfUndo('${cid}')">Undo</button></div>`
+      if (tools) html += `<div class="sf-tools" id="sf-tools">${tools}</div>`
+      html += `<div class="sf-rows">${fields(sel)}</div>${loadHtml(sel)}`
+    }
   }
 
-  // ── More options
-  const g = _tsGroupStart(top)
-  // ── More settings (Jake, 2026-12-06): one list of rows, each saying what it is set to. It opens by itself when any of them is in use, so a setting
-  // is never hidden behind a closed fold; the coach's own open/closed choice is kept across redraws (ui.more). The rows keep the ids of the chips and
-  // switches they replaced (sf-chip-load, ts-amrap-last, ts-topset-0 ...), so the handlers and the save path are unchanged.
-  const tempoOn = !!(ui.chips.tempo || sets.some(s => s.tempo))
-  const cdOn = !!(ui.chips.countdown || sets.some(s => s.countdown))
+  // ── Tempo / Countdown / Notes: + chips, each box with ✕ Remove (round 8)
+  const at = custom ? sel : 0
+  const tempoOn = key === 'weight_reps' && !!(ui.chips.tempo || sets.some(s => s.tempo))
+  const cdOn = key !== 'interval' && !!(ui.chips.countdown || sets.some(s => s.countdown))
   const notesOn = !!(ui.chips.notes || _sfEl('att-notes')?.value.trim())
-  const bw = !!sets[g]?.bodyweight
-  const amrap = !!sets[sets.length - 1]?.amrap
-  const typeLabel = type === 'unilateral' ? 'Strength, per side' : 'Strength'
-  const fieldIdx = [...drawn]      // the sets whose Effort and Rest are on screen: the range rows apply to these
-  const rir = fieldIdx.length ? fieldIdx.every(i => sets[i]?.effortType === 'rir') : sets[0]?.effortType === 'rir'
-  const effRange = fieldIdx.some(i => _sfIsRange('effort', i)), restRange = fieldIdx.some(i => _sfIsRange('rest', i))
-  const idxArg = fieldIdx.join(',')
-  const row = (id, label, state, act, on) => `<button type="button" class="sf-mrow" id="${id}" aria-pressed="${!!on}" onclick="sfMoreRow('${act}','${cid}','${idxArg}')"><span>${label}</span><span class="sf-mstate">${state}</span></button>`
-  const onOff = on => (on ? 'On' : 'Off')
-  const rows = [
-    type === 'weight_reps' ? row(top ? 'ts-straight-0' : 'ts-topset-0', 'Top set + back-offs', onOff(top), top ? 'straight' : 'top', top) : '',
-    row(custom ? 'sf-each-on' : 'ts-show-each', 'Change each set on its own', custom ? 'On' : `${sets.length} set${sets.length === 1 ? '' : 's'}`, custom ? 'each-off' : 'each-on', custom),
-    row('sf-rir', 'Effort as RIR instead of RPE', rir ? 'RIR' : 'RPE', rir ? 'rpe' : 'rir', rir),
-    row('sf-effort-range', 'Effort as a range', onOff(effRange), effRange ? 'effort-off' : 'effort-on', effRange),
-    row('sf-rest-range', 'Rest as a range', onOff(restRange), restRange ? 'rest-off' : 'rest-on', restRange),
-    (!bw && !loadOn) ? row('sf-chip-load', top ? 'Back-off weight (kg instead of %)' : 'Load (% of 1RM or kg)', 'None', 'load', false) : '',
-    tempoOn ? '' : row('sf-chip-tempo', 'Tempo', 'None', 'tempo', false),
-    cdOn ? '' : row('sf-chip-countdown', 'Countdown', 'None', 'countdown', false),
-    notesOn ? '' : row('sf-chip-notes', 'Notes', 'None', 'notes', false),
-    row('ts-amrap-last', 'Last set AMRAP', onOff(amrap), 'amrap', amrap),
-    row('sf-chip-unilateral', 'Unilateral (per side)', onOff(type === 'unilateral'), 'unilateral', type === 'unilateral'),
-    top ? '' : row('ts-bw-all', 'Bodyweight', onOff(bw), 'bw', bw),
-    row('sf-chip-type', 'Type', esc(typeLabel), 'type', ui.chips.type),
-  ].join('')
-  const inUse = top || custom || rir || effRange || restRange || loadOn || tempoOn || cdOn || notesOn || amrap || bw || type === 'unilateral' || !!ui.chips.type
-  const xBtn = (k, label) => `<button type="button" class="sf-x" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfChipOff('${k}','${cid}')">&times;</button>`
-  let boxes = ''
-  if (loadOn && top) {
-    boxes += `<div class="sf-opt" id="sf-opt-load"><div class="sf-opt-head"><b>Back-off weight</b>${xBtn('load', 'back-off weight')}</div><p class="wb-hint">A fixed weight for the back-offs, instead of a percentage.</p>${custom ? '' : `<div class="sf-grid">${fld(`Weight (${_sfWin._unitPrefs.weight})`, '', `<input id="ts-weight-1" class="field-input sf-box" type="text" inputmode="decimal" aria-label="Back-off weight" placeholder="—"${sets[1]?.weight ? ` ${weightInputAttrs(sets[1].weight)}` : ''}>`)}</div>`}</div>`
-  }
-  if (loadOn && !top && !bw) {
-    const b = _intensityBasisOrDefault(sets[s1 ? 1 : 0]?.intensityBasis)
-    const pctIdx = s1 ? 1 : 0   // the group's % box: set 2's when set 1 sets the weight
-    if (!custom) drawn.push(pctIdx)
-    boxes += `<div class="sf-opt" id="sf-opt-load"><div class="sf-opt-head"><b>Load</b>${xBtn('load', 'load')}</div>
-      <div class="wb-seg" role="group" aria-label="Load as"><button type="button" id="sf-load-kg" aria-pressed="${loadMode === 'kg'}" onclick="sfLoadMode('kg','${cid}')">Weight (${_sfWin._unitPrefs.weight})</button><button type="button" id="sf-load-pct" aria-pressed="${loadMode === 'pct'}" onclick="sfLoadMode('pct','${cid}')">Percentage</button></div>
-      ${loadMode === 'kg'
-        ? (custom ? '<p class="wb-hint">Each set\'s weight is set on its own tile.</p>' : `<div class="sf-grid">${fld(`Weight (${_sfWin._unitPrefs.weight})`, '', `<input id="ts-weight-0" class="field-input sf-box" type="text" inputmode="decimal" aria-label="Weight" placeholder="—"${sets[0].weight ? ` ${weightInputAttrs(sets[0].weight)}` : ''}>`)}</div>`)
-        : `${baseSeg(b)}<p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp(type === 'weight_reps' ? b : 'stored')}</p>${type === 'weight_reps' && _isTopSetBasis(b) ? `<p class="wb-hint" id="sf-set1-note">Set 1 sets the weight: work up to it with no %, and the percentage applies to sets 2 onwards.</p>` : ''}${custom ? '' : `<div class="sf-grid">${pctField(pctIdx)}</div>`}`}
-    </div>`
-  }
-  if (tempoOn) {
-    const tIn = (i, lab) => fld(lab, '', `<input id="ts-tempo-${i}" class="field-input sf-box" type="text" maxlength="4" aria-label="Tempo${top ? ` (${lab})` : ''}" placeholder="e.g. 3011"${v(sets[i]?.tempo)}>`)
-    boxes += `<div class="sf-opt" id="sf-opt-tempo"><div class="sf-opt-head"><b>Tempo</b>${xBtn('tempo', 'tempo')}</div><div class="sf-grid">${custom ? tIn(ui.sel, 'Tempo') : top ? tIn(0, 'Top set') + (sets[1] ? tIn(1, 'Back-offs') : '') : tIn(0, 'Tempo')}</div></div>`
-  }
-  if (cdOn) {
-    const cIn = (i, lab) => fld(lab, '', `<input id="ts-cd-${i}" class="field-input sf-box" type="text" inputmode="numeric" aria-label="Countdown${top ? ` (${lab})` : ''}" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"${_cdShow(sets[i]?.countdown)}>`)
-    boxes += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown</b>${xBtn('countdown', 'countdown')}</div><div class="sf-grid">${custom ? cIn(ui.sel, 'Time') : top ? cIn(0, 'Top set') + (sets[1] ? cIn(1, 'Back-offs') : '') : cIn(0, 'Time')}</div></div>`
-  }
-  const moreOpen = ui.more ?? inUse
-  html += `<details class="sf-more" id="sf-more"${moreOpen ? ' open' : ''} ontoggle="_sfUiState().more=this.open"><summary>More settings${inUse ? ' <span class="sf-inuse">· in use</span>' : ''}</summary><div class="sf-mrows">${rows}</div>${boxes}</details>`
-  if (_sfWin._sfCopiedFrom) html = `<p class="wb-hint sf-copied" id="sf-copied">Sets, reps, effort and rest copied from ${esc(_sfWin._sfCopiedFrom)}.</p>` + html
+  const rm = (k, label) => `<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfChipOff('${k}','${cid}')">✕ Remove</button>`
+  if (tempoOn) html += `<div class="sf-opt" id="sf-opt-tempo"><div class="sf-opt-head"><b>Tempo${custom ? ` · Set ${at + 1}` : ''}</b>${rm('tempo', 'tempo')}</div><input id="ts-tempo-${at}" class="field-input sf-box" type="text" maxlength="4" aria-label="Tempo" placeholder="e.g. 3011"${v(sets[at]?.tempo)}></div>`
+  if (cdOn) html += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown${custom ? ` · Set ${at + 1}` : ''}</b>${rm('countdown', 'countdown')}</div>${stp(`ts-cd-${at}`, 'Countdown', TIME, _cdShow(sets[at]?.countdown), 'cd')}</div>`
+  const chips = []
+  if (key === 'weight_reps' && !tempoOn) chips.push(['tempo', 'Tempo'])
+  if (key !== 'interval' && !cdOn) chips.push(['countdown', 'Countdown'])
+  if (!notesOn) chips.push(['notes', 'Notes'])
+  if (chips.length) html += `<div class="sf-chips" id="sf-chips"><p class="sf-lab">Add to this exercise</p><div class="sf-chip-row">${chips.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${cid}')">+ ${l}</button>`).join('')}</div></div>`
 
   container.dataset.sf = '1'
   container.dataset.sfType = type
-  container.dataset.tsTop = top ? '1' : '0'
+  container.dataset.tsTop = '0'
   container.dataset.sfIdx = drawn.join(',')
-  container.dataset.tsView = custom ? 'custom' : 'uniform'
+  container.dataset.tsView = custom || key === 'interval' ? 'custom' : 'uniform'
   container.innerHTML = html
   _sfShellFields(type)
+}
+
+// Sets in Straight sets: a stepper, or (phase B) a range whose extra sets are optional.
+// Sets as a range (phase B, APPROVED 2026-12-07): "3–4 sets" is 3 sets to do and 1 optional. The sets past "from" carry optional:true, and the
+// logger shows them as optional rather than missed. The state lives in the data (some set is optional), so nothing else has to remember it.
+function _sfSetsField(cid, sets, fh, lk) {
+  const n = sets.length, lo = sets.filter(s => !s?.optional).length || n, r = lo < n
+  const link = lk(r ? 'sf-sets-fixed' : 'sf-sets-range', r ? 'Use one number' : 'Use a range', `onclick="sfSetsRange('${cid}')"`)
+  const step = (ids, v, off, aria, dec, inc) => `<div class="wb-step sf-step"><button type="button" id="${ids[0]}" aria-label="${aria}: one fewer" ${dec}${off ? ' disabled' : ''}>−</button><output id="${ids[1]}" aria-live="polite">${v}</output><button type="button" id="${ids[2]}" aria-label="${aria}: one more" ${inc}>+</button></div>`
+  if (!r) return `<div class="sf-row2">${fh('Sets', link)}${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], n, n <= 1, 'Sets', `onclick="tsStep(-1,'${cid}')"`, `onclick="tsStep(1,'${cid}')"`)}</div>`
+  const opt = n - lo === 1 ? `Set ${n} is optional` : `Sets ${lo + 1}–${n} are optional`
+  return `<div class="sf-row2">${fh('Sets', link)}<div class="sf-two">${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], lo, lo <= 1, 'Sets, from', `onclick="sfSetsStep('from',-1,'${cid}')"`, `onclick="sfSetsStep('from',1,'${cid}')"`)}<span class="sf-dash" aria-hidden="true">–</span>${step(['sf-sets-to-dec', 'sf-sets-to', 'sf-sets-to-inc'], n, n <= lo + 1, 'Sets, to', `onclick="sfSetsStep('to',-1,'${cid}')"`, `onclick="sfSetsStep('to',1,'${cid}')"`)}</div><p class="wb-hint" id="sf-sets-opt">${opt}: the logger shows ${n - lo === 1 ? 'it' : 'them'} as optional, never as missed.</p></div>`
+}
+// lo sets to do, hi in all: the sets there are stay as they are, new ones copy the last, and the ones past lo are optional.
+function _sfSetCount(lo, hi) {
+  const sets = _sfWin._templateSets || []
+  _sfWin._templateSets = Array.from({ length: hi }, (_, i) => ({ ...(sets[i] || sets[sets.length - 1] || { effortType: 'rpe' }), isTopSet: false, amrap: false, optional: i >= lo }))
+}
+function sfSetsRange(containerId) {
+  flushTemplateSets(containerId)
+  const sets = _sfWin._templateSets || []
+  const lo = sets.filter(s => !s?.optional).length || 1
+  if (lo < sets.length) _sfWin._templateSets = sets.slice(0, lo).map(s => ({ ...s, optional: false }))   // Use one number: the "from"
+  else _sfSetCount(lo, lo + 1)
+  _tsRerender(containerId)
+}
+function sfSetsStep(end, d, containerId) {
+  flushTemplateSets(containerId)
+  const sets = _sfWin._templateSets || []
+  let lo = sets.filter(s => !s?.optional).length || 1, hi = sets.length
+  if (end === 'from') { lo = Math.max(1, lo + d); hi = Math.max(hi, lo + 1) } else hi = Math.max(lo + 1, hi + d)
+  _sfSetCount(lo, hi)
+  _tsRerender(containerId)
+}
+
+// Cardio (round 9): Steady effort | Intervals, work by Time | Distance | Calories, the interval fields, the total, and More targets as chips.
+function _sfCardioHtml(cid, stp, one, fh, lk) {
+  const b0 = (_sfWin._templateSets || [])[0] || {}
+  _sfWin._templateSets = [{ ...b0,
+    countdownSecs: b0.countdownSecs ?? 5, warmupSecs: b0.warmupSecs ?? 0,
+    isDistanceBased: !!b0.isDistanceBased, workSecs: b0.workSecs ?? 30, workDistanceM: b0.workDistanceM ?? null,
+    isCalorieBased: !!b0.isCalorieBased, workCalories: b0.workCalories ?? null,
+    restSecs: b0.restSecs ?? 0, sets: b0.sets ?? 1, recoverySecs: b0.recoverySecs ?? 0,
+    cycles: b0.cycles ?? 1, cooldownSecs: b0.cooldownSecs ?? 0 }]
+  const s = _sfWin._templateSets[0]
+  const ui = _sfUiState()
+  const esc = escapeHtml
+  const steady = _isSteadyIntervalBlock(s)
+  const measure = _blockWorkMeasure(s)
+  const mi = _sfWin._unitPrefs.cardioDistance === 'mi'
+  const TIME = 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"'
+  const INT = 'type="text" inputmode="numeric" placeholder="—"'
+  const tv = secs => ` value="${fmtRestCountdown(secs || 0)}"`
+  let h = `<div class="wb-seg" role="group" aria-label="Effort"><button type="button" id="sf-cardio-steady" aria-pressed="${steady}" onclick="sfCardioMode('steady','${cid}')">Steady effort</button><button type="button" id="sf-cardio-intervals" aria-pressed="${!steady}" onclick="sfCardioMode('intervals','${cid}')">Intervals</button></div>
+    <p class="wb-hint" id="sf-cardio-help">${steady ? 'One continuous piece of work.' : 'Sets of work and rest, in cycles, with a warm-up and cool-down if you want them.'}</p>
+    <p class="sf-lab">Work measured by</p><div class="sf-seg4 sf-three" role="group" aria-label="Work measured by">${[['time', 'Time'], ['distance', 'Distance'], ['calories', 'Calories']].map(([k, l]) => `<button type="button" id="sf-by-${k}" aria-pressed="${measure === k}" onclick="setTsWorkMeasure('${k}','${cid}')">${l}</button>`).join('')}</div><div class="sf-rows">`
+  if (!steady) h += one('ts-countdown-0', 'Initial countdown', TIME, tv(s.countdownSecs), 'bshort') + one('ts-warmup-0', 'Warm-up', TIME, tv(s.warmupSecs), 'blong')
+  if (measure === 'time') h += one('ts-worksecs-0', 'Work (m:ss)', TIME, tv(s.workSecs), 'work')
+  if (measure === 'calories') h += one('ts-workcal-0', 'Work (cal)', INT, s.workCalories ? ` value="${esc(String(s.workCalories))}"` : '', 'cal')
+  if (measure === 'distance') h += one('ts-workdist-0', `Work (${mi ? 'mi' : 'm'})`, 'type="text" inputmode="decimal" placeholder="—"', s.workDistanceM ? ` value="${esc(String(distanceToPref(s.workDistanceM)))}"` : '', mi ? 'mi' : 'dist')
+  if (!steady) {
+    h += one('ts-restsecs-0', 'Rest', TIME, tv(s.restSecs), 'bshort') + one('ts-sets-0', 'Sets', INT, s.sets ? ` value="${esc(String(s.sets))}"` : '', 'count')
+      + one('ts-recovery-0', 'Recovery', TIME, tv(s.recoverySecs), 'bshort') + one('ts-cycles-0', 'Cycles', INT, s.cycles ? ` value="${esc(String(s.cycles))}"` : '', 'count')
+      + one('ts-cooldown-0', 'Cool-down', TIME, tv(s.cooldownSecs), 'blong')
+  }
+  h += '</div>'
+  if (!steady) {
+    const { total, hasUnknown } = _intervalTotalSecs(_expandIntervalBlock(s))
+    h += `<div class="sf-total" id="sf-cardio-total"><b>Total time</b><b id="ts-interval-total">${hasUnknown ? `${fmtRestCountdown(total)} + work time` : fmtRestCountdown(total)}</b></div>`
+  }
+  // More targets: one block each, added with a chip and taken away with ✕ Remove (which clears it). A min-max pair shows as one box until
+  // "Use a range"; the hidden high end then follows the low end.
+  const tg = [
+    ['pace', 'Pace / 500m', 'pace500Min', 'pace500Max', 'ts-p500min-0', 'ts-p500max-0', 'pace', 'text', `oninput="tsPace500Input(0,'${cid}')"`],
+    ['watts', 'Watts', 'wattsMin', 'wattsMax', 'ts-wattsmin-0', 'ts-wattsmax-0', 'watts', 'numeric', ''],
+    ['hr', 'Heart rate (BPM)', 'hrZoneMin', 'hrZoneMax', 'ts-hrzmin-0', 'ts-hrzmax-0', 'bpm', 'numeric', ''],
+    ['stroke', 'Stroke rate (spm)', 'strokeRateMin', 'strokeRateMax', 'ts-srmin-0', 'ts-srmax-0', 'spm', 'numeric', ''],
+  ]
+  const has = x => (x === 'pace' ? (_hasTimeTarget(s.pace500Min) || _hasTimeTarget(s.pace500Max)) : false)
+  const chipsLeft = []
+  for (const [k, label, a, bKey, ia, ib, bump, mode, extra] of tg) {
+    const on = !!ui.chips[k] || (k === 'pace' ? has('pace') : (_hasNumVal(s[a]) || _hasNumVal(s[bKey])))
+    if (!on) { chipsLeft.push([k, label.replace(/ \(.*\)| \/ 500m/, '')]); continue }
+    const r = ui.range[`b-${k}`] ?? (String(s[a] ?? '') !== String(s[bKey] ?? '') && s[bKey] != null && s[bKey] !== '')
+    const attrs = `type="text" inputmode="${mode}" placeholder="${k === 'pace' ? '0:00' : '—'}" ${extra}`
+    const box = (id, end) => `<div class="sf-stp"><button type="button" class="sf-pm" id="${id}-dec" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}: less" onclick="sfBumpPair('${ia}','${ib}','${bump}','${end}',-1)">−</button><input id="${id}" class="field-input sf-box" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}" ${attrs}${end === 'max' && !r ? ' data-sf-one="1"' : ''} value="${esc(String((end === 'max' ? s[bKey] : s[a]) ?? ''))}"><button type="button" class="sf-pm" id="${id}-inc" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}: more" onclick="sfBumpPair('${ia}','${ib}','${bump}','${end}',1)">+</button></div>`
+    const body = r ? `<div class="sf-two">${box(ia, 'min')}<span class="sf-dash" aria-hidden="true">–</span>${box(ib, 'max')}</div>` : `${box(ia, 'min')}<div hidden>${box(ib, 'max')}</div>`
+    const p1000 = k === 'pace' ? `<p class="wb-hint" id="ts-p1000-0">Pace / 1000m: ${calcPace1000(s.pace500Min, s.pace500Max)}</p>` : ''
+    h += `<div class="sf-opt" id="sf-opt-${k}"><div class="sf-opt-head"><b>${label}</b><span class="sf-fl">${lk(`sf-b-${k}-range`, r ? 'Use one number' : 'Use a range', `onclick="sfBlockRange('${k}','${cid}')"`)}<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfBlockTargetOff('${k}','${cid}')">✕ Remove</button></span></div>${body}${p1000}</div>`
+  }
+  const restHrOn = !!ui.chips.restHr || _hasNumVal(s.restHrMax)
+  if (restHrOn) h += `<div class="sf-opt" id="sf-opt-restHr"><div class="sf-opt-head"><b>Rest HR max (BPM)</b><button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-restHr" aria-label="Remove rest HR max" onclick="sfBlockTargetOff('restHr','${cid}')">✕ Remove</button></div>${stp('ts-resthr-0', 'Rest HR max', 'type="text" inputmode="numeric" placeholder="—"', _hasNumVal(s.restHrMax) ? ` value="${esc(String(s.restHrMax))}"` : '', 'bpm')}</div>`
+  else chipsLeft.push(['restHr', 'Rest HR max'])
+  if (_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) {
+    h += `<div class="sf-opt" id="sf-opt-pacekm"><div class="sf-opt-head"><b>Pace / km (legacy)</b></div><div class="sf-two"><input id="ts-pkmmin-0" class="field-input sf-box" type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${esc(s.paceKmMin || '')}"><span class="sf-dash">–</span><input id="ts-pkmmax-0" class="field-input sf-box" type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${esc(s.paceKmMax || '')}"></div></div>`
+  }
+  if (chipsLeft.length) h += `<div class="sf-chips" id="sf-more-targets"><p class="sf-lab">More targets</p><div class="sf-chip-row">${chipsLeft.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${cid}')">+ ${l}</button>`).join('')}</div></div>`
+  return h
+}
+// A cardio target's "Use a range" / "Use one number". One number: the high end takes the low end.
+function sfBlockRange(k, containerId) {
+  flushTemplateSets(containerId)
+  const ui = _sfUiState(), s = (_sfWin._templateSets || [])[0] || {}
+  const keys = { pace: ['pace500Min', 'pace500Max'], watts: ['wattsMin', 'wattsMax'], hr: ['hrZoneMin', 'hrZoneMax'], stroke: ['strokeRateMin', 'strokeRateMax'] }[k]
+  if (!keys) return
+  const on = !(ui.range[`b-${k}`] ?? (String(s[keys[0]] ?? '') !== String(s[keys[1]] ?? '') && s[keys[1]] != null && s[keys[1]] !== ''))
+  ui.range[`b-${k}`] = on
+  if (!on) s[keys[1]] = s[keys[0]]
+  _tsRerender(containerId)
+}
+// ✕ Remove on a cardio target: the block goes and so does what it held (a closed target never hides a value).
+function sfBlockTargetOff(k, containerId) {
+  flushTemplateSets(containerId)
+  const ui = _sfUiState(), s = (_sfWin._templateSets || [])[0] || {}
+  ui.chips[k] = false
+  const keys = { pace: ['pace500Min', 'pace500Max'], watts: ['wattsMin', 'wattsMax'], hr: ['hrZoneMin', 'hrZoneMax'], stroke: ['strokeRateMin', 'strokeRateMax'], restHr: ['restHrMax'] }[k] || []
+  for (const f of keys) s[f] = ''
+  delete ui.range[`b-${k}`]
+  _tsRerender(containerId)
 }
 
 function renderTemplateSets(containerId, type) {
   const container = document.getElementById(containerId)
   if (!container) return
   container.dataset.sf = '0'
-  // Weight & reps and Unilateral: the strength form (Step B, 2026-11-15). Every other type keeps the editor below, unchanged.
-  if (_sfIsStrength(type) && document.getElementById('att-type-field')) { _sfRender(container, containerId, type); return }
+  // Every type in the exercise sheet draws the round 11 sheet (Jake approved 2026-12-07); a legacy 'cardio' row is the interval block.
+  if (document.getElementById('att-type-field')) { _sfRender(container, containerId, type === 'cardio' ? 'interval' : type); return }
   if (document.getElementById('att-type-field')) _sfShellFields(type)
   // Per-set cards unless the grouped view below says otherwise: flushTemplateSets copies a group's first set onto the rest ONLY while
   // the grouped view is on screen, so a stale 'uniform' left by a previous type (an interval block has no grouped view) must never survive.
@@ -3527,6 +3900,8 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
   mountModal(overlay)
   window._tsView = { custom: false }   // every editor opens on the grouped view; "Customise each set" switches it for this edit only
   _sfWin._sfUi = { custom: false, sel: 0, range: {}, chips: {} }   // the strength form's UI-only state, fresh for every open
+  // A name created just now from the picker: ask what kind of exercise it is first (Jake, 2026-12-07; the builder only, the logger adds as before).
+  if (picked?.isNew && !isRunner && !editingTexId) _sfWin._sfUi.askType = true
   _sfWin._sfCopiedFrom = null
   // A new lift in the builder opens at 3 sets, the common case, so most exercises need no stepper taps. Intervals, jumps and a mid-session add keep their own single starting row.
   const startSets = !isRunner && !editingTexId && ['weight_reps', 'unilateral'].includes(existingType) ? 3 : 1
@@ -3542,8 +3917,9 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
   // The next member of a superset opens with EXACTLY the set count of the one it joins, top set included and whatever its type, so
   // adding it never trims the others (review, 2026-11-16: a top set + 3 back-offs used to give A2 three sets, and saving cut A1 to three).
   if (ssJoin && !editingTexId && !(existingSets && existingSets.length)) {
-    const n = _ssSetCount(draftRows.find(e => e._draftKey === ssJoin.partnerKey))
-    if (n && existingType !== 'interval' && existingType !== 'cardio') _sfWin._templateSets = _ssResize(_sfWin._templateSets, n)
+    const partnerRow = draftRows.find(e => e._draftKey === ssJoin.partnerKey)
+    const n = _ssSetCount(partnerRow)
+    if (n && existingType !== 'interval' && existingType !== 'cardio') _sfWin._templateSets = _ssResize(_sfWin._templateSets, n, partnerRow?.sets_json)
   }
   // Same normalization as the Type <select>'s own 'interval' option above (:1697) — a legacy
   // metric_type='cardio' row must render the interval block editor it's now labeled as, not the old
@@ -3561,14 +3937,25 @@ function _reopenExercisePickerFromDetail() {
   const currentType = document.getElementById('att-type')?.value || 'weight_reps'
   const currentNotes = document.getElementById('att-notes')?.value || ''
   const currentSets = window._templateSets
-  document.getElementById(modalId)?.remove()
+  // The sheet is HIDDEN, not removed, while the picker is up: closing the picker without a pick brings it back exactly as it was, edits and all
+  // (docs/bugs/2026-12-06-change-exercise-close-loses-sheet-edits.md). A pick replaces it as before.
+  const sheet = document.getElementById(modalId)
+  if (sheet) sheet.style.display = 'none'
+  const uiKept = _sfWin._sfUi, viewKept = window._tsView
   _openExercisePicker(ctx.coachId, picked => {
+    document.getElementById(modalId)?.remove()
     _showExerciseSetsModal({
       targetId: ctx.targetId, runnerCtx: ctx.runnerCtx, coachId: ctx.coachId, picked,
       editingTexId: ctx.editingTexId, existingSets: currentSets, existingType: currentType,
       existingNotes: currentNotes, ssJoin: ctx.ssJoin || null
     })
   })
+  if (_exercisePickerState) _exercisePickerState.onClose = () => {
+    const back = document.getElementById(modalId)
+    if (!back) return
+    back.style.display = ''
+    window._templateSets = currentSets; _sfWin._sfUi = uiKept; window._tsView = viewKept
+  }
 }
 
 function _setExercisePickerButtonsDisabled(disabled) {
@@ -3822,10 +4209,12 @@ function _toggleArchivedExercisePicks() {
   if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none'
 }
 
-function _pickExercise(id, name, metricType) {
+function _pickExercise(id, name, metricType, isNew = false) {
   const cb = _exercisePickerState?.onPick
+  if (_exercisePickerState) _exercisePickerState.onClose = null   // a pick is not a close: the sheet it came from is replaced, not restored
   _closeExercisePicker()
-  if (cb) cb({ id, name, metric_type: metricType || 'weight_reps' })
+  // isNew: a name just created from the picker, so the sheet asks what kind of exercise it is before any boxes (Jake, 2026-12-07).
+  if (cb) cb({ id, name, metric_type: metricType || 'weight_reps', isNew: !!isNew })
 }
 
 
@@ -3855,7 +4244,7 @@ async function _createExerciseFromPicker(name) {
     rows.splice(at < 0 ? rows.length : at, 0, { id: created.id, name: created.name, muscle_group: null, is_archived: false, metric_type: null })
     _exerciseLibCache = { key: ck, rows }
   }
-  _pickExercise(created.id, created.name)
+  _pickExercise(created.id, created.name, null, true)
 }
 guardReentry('_createExerciseFromPicker')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
@@ -3869,7 +4258,9 @@ function _syncExercisePickerHeight() {
 
 function _closeExercisePicker() {
   document.getElementById('exercise-picker-modal')?.remove()
+  const onClose = _exercisePickerState?.onClose
   _exercisePickerState = null
+  if (typeof onClose === 'function') onClose()
   if (window.visualViewport) window.visualViewport.removeEventListener('resize', _syncExercisePickerHeight)
 }
 
@@ -5670,7 +6061,7 @@ function _wkExerciseBlockHtml(exs) {
     <div style="padding:5px 0;border-bottom:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;gap:8px">
         <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-        <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCount} set${_setCount !== 1 ? 's' : ''}</span>
+        <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
       </div>
       ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
     </div>`

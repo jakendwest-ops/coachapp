@@ -1,9 +1,9 @@
 ---
 id: 2026-12-06-change-exercise-close-loses-sheet-edits
-status: open
+status: closed
 priority: medium
 reported: 2026-12-06
-status_detail: "Found 2026-12-06 during the builder review Jake asked for (localhost, 390px, Pendlay Row in W1 Mon, nothing saved). Not yet fixed. Phase 0 of the builder review https://claude.ai/artifact/RcrKwL3vsPwSDekJeQiYgS; the prototype https://claude.ai/artifact/WzCLvcKPcyoRF8Urn7dub8 opens the picker over the sheet. NOT approved to build."
+status_detail: "Closed 2026-12-07 under rule (b): tests/builder-sheet-2026-12-07.spec.js 'Change, then ✕ on the picker' is red with the old behaviour (the sheet removed on Change) and green with the fix. NOT LIVE until v2026.12.4 is tagged."
 closing_conditions: "Closing the exercise picker opened from Change returns to the sheet with its edits, with a spec red on today's code."
 ---
 
@@ -14,3 +14,9 @@ In the exercise sheet, tap **Change** (to replace the exercise): the picker repl
 Expected: closing the picker returns to the sheet as it was.
 
 Closes when: closing the picker opened from Change returns to the sheet with its edits, with a spec red on today's code.
+
+## Fixed 2026-12-07
+
+`_reopenExercisePickerFromDetail` hides the sheet instead of removing it; closing the picker without a pick (`_closeExercisePicker` →
+`onClose`) shows it again with `_templateSets`, the sheet's UI state and its view put back. A pick still replaces it (`_pickExercise` clears
+`onClose`). Spec: `tests/builder-sheet-2026-12-07.spec.js`, mutation-checked red → green.

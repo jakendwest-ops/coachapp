@@ -3,7 +3,7 @@
 // database while the exercises just added were still an unsaved draft, so the logger opened on a blank "Exercise name"
 // and the exercises were lost. Driven through the real UI in Personal view, the way the audit found it.
 const { test, expect } = require('./fixtures')
-const { soloReady, openMoreSettings } = require('./helpers')
+const { soloReady } = require('./helpers')
 
 const NAME = '[E2E] Start saves draft'
 
@@ -28,9 +28,7 @@ async function buildUnsavedWorkout(page) {
   await page.locator('#tpl-add-btn, button:has-text("+ Add exercise"):visible').first().click()
   await page.locator('#exercise-picker-modal div:has-text("Back Squat")').last().click()
   await page.fill('#ts-rmin-0', '8')
-  await openMoreSettings(page)
-  await page.click('#sf-chip-load')
-  await page.fill('#ts-weight-0', '100')
+  await page.fill('#ts-weight-0', '100')   // the Weight block is always on the sheet (2026-12-07)
   await page.click('#att-confirm-btn')
   await expect(page.locator('#save-template-draft-btn')).toBeVisible()
 }
