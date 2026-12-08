@@ -266,8 +266,20 @@ try {
   // off — this script runs the FULL suite immediately below, of which the smoke run is a strict subset.
   execSync('sh scripts/checks.sh', { stdio: 'pipe', env: { ...process.env, CI: 'true' } })
   pass('checks.sh green (its smoke gate skipped — the full suite below supersedes it)')
-} catch {
+} catch (e) {
   fail('checks.sh failed', 'the static gate does not pass.', 'sh scripts/checks.sh')
+  // STOP HERE too (Jake, 2026-12-08). This used to fall through to the ~1.7 h suite and only report the
+  // checks.sh failure at the very end: v2026.12.4 lost a whole run that way. A red static gate means no tag
+  // whatever the suite says, so running it is pure waste. Show the failing lines so the fix can start now.
+  const out = `${e?.stdout ?? ''}${e?.stderr ?? ''}`
+  const failing = out.split('\n').filter(l => /\[FAIL\]/.test(l))
+  if (failing.length) console.log(failing.map(l => `      ${l.trim()}`).join('\n'))
+  console.log(`${'─'.repeat(60)}`)
+  console.log(`
+  checks.sh failed — the full suite was NOT run, ${version} NOT tagged.`)
+  console.log(`  Fix it (sh scripts/checks.sh lists everything), then run this again.
+`)
+  process.exit(1)
 }
 
 // 7. The FULL suite, on this exact commit -------------------------------------------------------

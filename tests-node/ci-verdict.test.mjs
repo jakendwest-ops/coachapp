@@ -140,3 +140,18 @@ describe('release.mjs only pushes the tag behind the guard', () => {
     assert.equal(src.split("['push', 'origin', version]").length - 1, 1)
   })
 })
+
+// Jake, 2026-12-08: a red checks.sh must stop the release at once, not after the ~1.7 h suite it would make pointless.
+describe('release.mjs stops on a red checks.sh before the full suite', () => {
+  const src = fs.readFileSync(new URL('../scripts/release.mjs', import.meta.url), 'utf8')
+  test("the checks.sh catch exits non-zero, and that exit comes before the suite runs", () => {
+    const m = src.match(/fail\('checks\.sh failed'[\s\S]*?process\.exit\(1\)/)
+    assert.ok(m, "no process.exit(1) after fail('checks.sh failed', ...)")
+    const exitAt = src.indexOf(m[0]) + m[0].length
+    const suiteAt = src.indexOf('await runSuite()')
+    assert.ok(suiteAt > 0, 'runSuite() call not found')
+    assert.ok(exitAt < suiteAt, 'the checks.sh exit must come before the full suite')
+    // and nothing between the fail() and its exit hands control back (no closing of the catch before the exit)
+    assert.doesNotMatch(m[0], /\n\}\n/, 'the exit must be inside the checks.sh catch block')
+  })
+})
