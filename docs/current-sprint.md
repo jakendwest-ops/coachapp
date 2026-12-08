@@ -6,8 +6,8 @@ Tag-gated releases (`docs/releases/*.md`, `scripts/release.mjs`), not sprints; t
 
 ## Last shipped
 
-- **`v2026.12.4`** (2026-12-07): logger fixes, the rebuilt exercise sheet, sets as a range, one back control. [releases/v2026.12.4.md](releases/v2026.12.4.md)
-- **`v2026.12.3`** (2026-12-06): ⋯ → Sound check. Earlier: [releases/](releases/).
+- **`v2026.12.4`** (2026-12-08): Sound check (never tagged as v2026.12.3), logger fixes, the rebuilt exercise sheet, sets as a range, one back control. [releases/v2026.12.4.md](releases/v2026.12.4.md)
+- Earlier: [releases/](releases/).
 
 ## In flight
 

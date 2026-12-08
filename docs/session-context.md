@@ -12,7 +12,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.4`** (2026-12-07): the logger fixes (rep ranges whole, superset strip), the rebuilt exercise sheet (every type,
+Last shipped: **`v2026.12.4`** (2026-12-08): ⋯ → Sound check, the logger fixes (rep ranges whole, superset strip), the rebuilt exercise sheet (every type,
 Straight | Individual sets, no Top set page), sets as a range (optional sets), one back control. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
