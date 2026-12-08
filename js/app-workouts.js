@@ -2210,7 +2210,7 @@ function flushTemplateSets(containerId) {
   // A cardio target drawn as one number keeps a hidden high end (data-sf-one): it follows the low end, so 140 typed is 140-140, not 140-150.
   document.querySelectorAll('[data-sf-one="1"]').forEach(hi => {
     const lo = /** @type {any} */ (document.getElementById(hi.id.replace(/max-0$/, 'min-0')))
-    if (lo) { /** @type {any} */ (hi).value = lo.value; const s = window._templateSets?.[0]; const k = { 'ts-p500max-0': 'pace500Max', 'ts-wattsmax-0': 'wattsMax', 'ts-hrzmax-0': 'hrZoneMax', 'ts-srmax-0': 'strokeRateMax' }[hi.id]; if (s && k) s[k] = lo.value }
+    if (lo) { /** @type {any} */ (hi).value = lo.value; const s = _sfWin._templateSets?.[0]; const k = { 'ts-p500max-0': 'pace500Max', 'ts-wattsmax-0': 'wattsMax', 'ts-hrzmax-0': 'hrZoneMax', 'ts-srmax-0': 'strokeRateMax' }[hi.id]; if (s && k) s[k] = lo.value }
   })
   const host = document.getElementById(containerId)
   // The strength form (2026-11-15): a field on Fixed has one box, so its high end is set to its low end; a Range keeps both, in order.
@@ -3941,7 +3941,7 @@ function _reopenExercisePickerFromDetail() {
   // (docs/bugs/2026-12-06-change-exercise-close-loses-sheet-edits.md). A pick replaces it as before.
   const sheet = document.getElementById(modalId)
   if (sheet) sheet.style.display = 'none'
-  const uiKept = _sfWin._sfUi, viewKept = window._tsView
+  const uiKept = _sfWin._sfUi, viewKept = _sfWin._tsView
   _openExercisePicker(ctx.coachId, picked => {
     document.getElementById(modalId)?.remove()
     _showExerciseSetsModal({
@@ -3954,7 +3954,7 @@ function _reopenExercisePickerFromDetail() {
     const back = document.getElementById(modalId)
     if (!back) return
     back.style.display = ''
-    window._templateSets = currentSets; _sfWin._sfUi = uiKept; window._tsView = viewKept
+    _sfWin._templateSets = currentSets; _sfWin._sfUi = uiKept; _sfWin._tsView = viewKept
   }
 }
 

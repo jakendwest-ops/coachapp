@@ -29,7 +29,7 @@ async function startRunner(page) {
 }
 
 test.afterEach(async ({ page }) => {
-  await page.evaluate(() => { try { clearInterval(_runner?._timerInterval) } catch (e) {} ; localStorage.removeItem('_runnerDraft_logger-fixes-spec') }).catch(() => {})
+  await page.evaluate(() => { try { clearInterval(_runner?._timerInterval) } catch (e) {} ; localStorage.removeItem('_runnerDraft_logger-fixes-spec') })
 })
 
 test('a grey target reads as a target: not bold, and a line says what grey means', async ({ page }) => {

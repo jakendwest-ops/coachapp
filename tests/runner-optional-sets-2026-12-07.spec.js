@@ -24,7 +24,7 @@ async function startRunner(page) {
 }
 
 test.afterEach(async ({ page }) => {
-  await page.evaluate(() => { try { clearInterval(_runner?._timerInterval) } catch (e) {} ; localStorage.removeItem('_runnerDraft_optional-sets-spec') }).catch(() => {})
+  await page.evaluate(() => { try { clearInterval(_runner?._timerInterval) } catch (e) {} ; localStorage.removeItem('_runnerDraft_optional-sets-spec') })
 })
 
 test('one line above set 4 says it is optional; sets 1-3 have no such line', async ({ page }) => {

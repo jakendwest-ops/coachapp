@@ -29,7 +29,9 @@ const { loginAsPT } = require('./helpers')
 // file exists to enforce — so the cross-type equality assertions above stayed green and only the
 // count moved. That is the ratchet working exactly as designed: it caught a real, intended change.
 // 44 -> 46 on 2026-12-05 (calories for time): isCalorieBased and workCalories, the interval block's calorie target. Deliberate.
-const EXPECTED_KEYS = 46
+// 46 -> 47 on 2026-12-07 (sets as a range): `optional`, the sets past "from" in "3–4 sets"; emitted for every type, false for an
+// interval or cardio block. Deliberate.
+const EXPECTED_KEYS = 47
 
 const clean = (page, set, metricType) => page.evaluate(({ set, metricType }) =>
   _cleanTemplateSets([set], _deriveFromMetricType(metricType), metricType)[0], { set, metricType })
