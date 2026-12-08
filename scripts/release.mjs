@@ -271,9 +271,10 @@ try {
   // STOP HERE too (Jake, 2026-12-08). This used to fall through to the ~1.7 h suite and only report the
   // checks.sh failure at the very end: v2026.12.4 lost a whole run that way. A red static gate means no tag
   // whatever the suite says, so running it is pure waste. Show the failing lines so the fix can start now.
-  const out = `${e?.stdout ?? ''}${e?.stderr ?? ''}`
+  const out = `${e?.stdout ?? ''}\n${e?.stderr ?? ''}`
   const failing = out.split('\n').filter(l => /\[FAIL\]/.test(l))
   if (failing.length) console.log(failing.map(l => `      ${l.trim()}`).join('\n'))
+  else console.log(`      (no [FAIL] line printed: ${String(e?.message ?? e).split('\n')[0]})`)   // e.g. sh did not start
   console.log(`${'─'.repeat(60)}`)
   console.log(`
   checks.sh failed — the full suite was NOT run, ${version} NOT tagged.`)
