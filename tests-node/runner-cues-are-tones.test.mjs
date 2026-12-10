@@ -32,6 +32,27 @@ describe('no module reaches for speech', () => {
       assert.equal(run(`typeof ${name}`), 'undefined', name)
     }
   })
+
+  // A media element is the other way a page takes the phone's audio from Spotify. The sound-file trial (an <audio> beep, with
+  // navigator.audioSession set to 'ambient') was pressed on a friend's iPhone and her music stopped on return (2026-12-10;
+  // docs/bugs/2026-12-10-spotify-stops-when-coming-back-to-the-runner-after-the-sound-file-trial.md). Jake: no such button; the
+  // tap bar brings the beeps back. So the cues stay Web Audio tones, and nothing touches the audio session. (Video is not banned:
+  // a muted demo clip does not take the audio.)
+  test('no sound file and no audio-session setting outside a comment, in any module', () => {
+    const MEDIA = /new Audio\s*\(|createElement\(\s*['"]audio['"]|<audio\b|audioSession/i
+    const hits = []
+    for (const rel of scriptOrder()) {
+      const code = blankComments(readFileSync(join(REPO, rel), 'utf8'))
+      code.split('\n').forEach((line, i) => { if (MEDIA.test(line)) hits.push(`${rel}:${i + 1}`) })
+    }
+    assert.deepEqual(hits, [], 'an audio element can stop the lifter\'s music on iOS — use playBeep() instead')
+  })
+
+  test('the sound-file trial is gone', () => {
+    for (const name of ['_audioTrial', '_audioTrialPlay', '_beepWavUrl', 'startSoundTrial', 'stopSoundTrial', 'toggleSoundTrial']) {
+      assert.equal(run(`typeof ${name}`), 'undefined', name)
+    }
+  })
 })
 
 describe('the rest countdown makes tones, and says nothing', () => {
@@ -710,11 +731,11 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
     assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 5, 'rest, set timer, GET READY, cardio and interval phase')
   })
 
-  test('workout finish and discard drop a held beep and stop the trial', () => {
+  test('workout finish and discard drop a held beep', () => {
     const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
     for (const fn of ['function discardRunner(', 'async function showRunnerFinish(']) {
       const i = src.indexOf(fn); const body = src.slice(i, src.indexOf('\n}', i))
-      assert.ok(body.includes('_audioHeldBeep = null') && body.includes('stopSoundTrial()'), fn)
+      assert.ok(body.includes('_audioHeldBeep = null'), fn)
     }
   })
 
@@ -786,54 +807,11 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
     assert.match(line({ event: 'check', why: 'return', result: 'needs-tap', timer: true, awaySecs: 40 }), /Came back: iOS refused, the bar asked for a tap \(away 40 s/)
     assert.match(line({ event: 'check', why: 'interruption', result: 'rebuilt-without-tap' }), /After an interruption: sound restarted with no tap/)
     assert.match(line({ event: 'check', why: 'return', result: 'needs-tap', timer: false }), /no timer running/)
-    assert.match(line({ event: 'trial-played', how: 'no-tap' }), /with NO tap/)
-    assert.match(line({ event: 'trial-refused', how: 'no-tap', err: 'NotAllowedError' }), /refused.*NotAllowedError/)
     assert.match(line({ event: 'finish-played-late', lateSecs: 2 }), /2 s late/)
   })
 
   test('the runner menu offers Sound check', () => {
     assert.match(run('openRunnerMenu.toString()'), /wr-sound-btn', 'sound'/)
     assert.match(run('runnerMenuDo.toString()'), /kind === 'sound'\) openSoundCheck\(\)/)
-  })
-
-  // ── Option 1: the sound-file trial ──
-  test('the trial plays from the tap, tries again with no tap on each return, logs both, and restores the audio session', async () => {
-    const plays = []
-    let allow = true
-    ctx.Audio = function () { this.currentTime = 5; this.play = () => { plays.push(this.currentTime); return allow ? Promise.resolve() : Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) }; this.pause = () => {} }
-    ctx.Blob = function () {}
-    const realURL = ctx.URL; ctx.URL = { createObjectURL: () => 'blob:x', revokeObjectURL () {} }
-    ctx.navigator.audioSession = { type: 'auto' }
-    try {
-      run('startSoundTrial()')
-      assert.equal(ctx.navigator.audioSession.type, 'ambient')
-      allow = false; run("_audioTrialPlay('no-tap')")
-      await new Promise(r => real.setTimeout(r, 0))
-      assert.deepEqual(plays, [0, 0], 'rewound each time')
-      assert.deepEqual(logged().map(e => [e.event, e.how]), [['trial-played', 'tap'], ['trial-refused', 'no-tap']])
-      run('stopSoundTrial()')
-      assert.equal(ctx.navigator.audioSession.type, 'auto'); assert.equal(run('_audioTrial'), null)
-    } finally { ctx.URL = realURL; delete ctx.navigator.audioSession; delete ctx.Audio; delete ctx.Blob; run('_audioTrial = null') }
-  })
-
-  test('the beep file is a valid 16-bit mono WAV', () => {
-    let parts
-    ctx.Blob = function (p) { parts = p }
-    const realURL = ctx.URL; ctx.URL = { createObjectURL: () => 'blob:x' }
-    try {
-      run('_beepWavUrl()')
-      const v = new DataView(parts[0])
-      const tag = (o) => String.fromCharCode(...new Uint8Array(parts[0], o, 4))
-      assert.equal(tag(0), 'RIFF'); assert.equal(tag(8), 'WAVE'); assert.equal(tag(36), 'data')
-      assert.equal(v.getUint16(22, true), 1); assert.equal(v.getUint16(34, true), 16)
-      assert.equal(v.getUint32(40, true) + 44, parts[0].byteLength)
-    } finally { ctx.URL = realURL; delete ctx.Blob }
-  })
-
-  test('the trial plays on return only while it is on (the visibilitychange listener)', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
-    const i = src.indexOf("addEventListener('visibilitychange'")
-    const body = src.slice(i, src.indexOf('\n})', i))
-    assert.match(body, /if \(_audioTrial\) _audioTrialPlay\('no-tap'\)/)
   })
 })

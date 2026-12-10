@@ -143,7 +143,6 @@ document.addEventListener('visibilitychange', () => {
   _intervalTick()   // the cardio/interval clock and GET READY count to end times too (2026-12-01): show the truth now
   _countInTick()
   _audioOnReturn()   // settle the sound engine without waiting for a tap (see _audioOnReturn)
-  if (_audioTrial) _audioTrialPlay('no-tap')   // the sound-file trial, only while Jake has it on (see startSoundTrial)
 })
 
 function _startRunnerTimerTick() {
@@ -2466,62 +2465,6 @@ function _setAudioNeedsTap(on, now = false) {
   document.body.appendChild(bar)
 }
 
-// ─── THE SOUND-FILE TRIAL (2026-12-06) ─────────────────────────────────────────────────────────────────────────────────────────
-// A MEASUREMENT, off unless Jake turns it on in ⋯ → Sound check, and off again when the workout ends. WebKit lets a media element that
-// has played once from a tap play again later WITHOUT a tap, which a Web Audio engine killed by iOS cannot do. So while the trial is on,
-// one beep from a short sound file (built here, nothing downloaded) plays each time the page comes back, and the log records whether iOS
-// allowed it. Whether Spotify kept playing is Jake's to note: a media element may take the audio session that Web Audio shares, which
-// is why this is a trial and not the beeps. The page's audio session is 'ambient' while it runs (measured 2026-10-25: Web Audio beeps
-// in 'ambient' kept the music playing) and goes back to what it was after.
-let _audioTrial = null   // { el, url, prevSession } while the trial is on
-
-// One 880 Hz beep, 0.15 s, 16-bit mono WAV, fading out so it does not click.
-function _beepWavUrl() {
-  const rate = 22050, n = Math.round(rate * 0.15)
-  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf)
-  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)) }
-  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true)
-  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true)
-  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(2 * Math.PI * 880 * i / rate) * (1 - i / n) * 0.8 * 32767), true)
-  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
-}
-
-function _audioTrialPlay(how) {
-  const el = _audioTrial && _audioTrial.el
-  if (!el) return
-  const refused = (e) => _soundLog('trial-refused', { how, err: (e && e.name) || 'error' })
-  try { el.currentTime = 0 } catch (e) {}
-  let p
-  try { p = el.play() } catch (e) { refused(e); return }
-  if (p && p.then) p.then(() => _soundLog('trial-played', { how }), refused)
-  else _soundLog('trial-played', { how })
-}
-
-// From the tap on the sheet's button: that tap is what lets the element play.
-function startSoundTrial() {
-  if (_audioTrial) return
-  try {
-    const session = /** @type {any} */ (navigator).audioSession   // Safari 16.4+ only; not in the DOM types
-    const prevSession = session ? session.type : null
-    if (session) session.type = 'ambient'
-    const url = _beepWavUrl()
-    const el = new Audio(url)
-    el.preload = 'auto'
-    _audioTrial = { el, url, prevSession }
-  } catch (e) { _soundLog('trial-refused', { how: 'tap', err: (e && e.name) || 'error' }); return }
-  _audioTrialPlay('tap')
-}
-
-function stopSoundTrial() {
-  const t = _audioTrial
-  if (!t) return
-  _audioTrial = null
-  try { t.el.pause() } catch (e) {}
-  try { URL.revokeObjectURL(t.url) } catch (e) {}
-  try { const session = /** @type {any} */ (navigator).audioSession; if (session && t.prevSession) session.type = t.prevSession } catch (e) {}
-}
-
 // ─── ⋯ → SOUND CHECK (2026-12-06) ──────────────────────────────────────────────────────────────────────────────────────────────
 function _soundLogLine(e) {
   const t = new Date(e.at)
@@ -2539,8 +2482,6 @@ function _soundLogLine(e) {
     case 'finish-held': what = 'A finish beep was held until the sound was checked'; break
     case 'finish-played-late': what = `The held finish beep played, ${e.lateSecs} s late`; break
     case 'finish-dropped': what = `The held finish beep was dropped, ${e.lateSecs} s late`; break
-    case 'trial-played': what = e.how === 'tap' ? 'Sound-file beep played (from your tap)' : 'Sound-file beep played with NO tap'; break
-    case 'trial-refused': what = `iOS refused the sound-file beep (${e.how === 'tap' ? 'from your tap' : 'no tap'}: ${e.err})`; break
     default: what = String(e.event)
   }
   const bits = []
@@ -2567,16 +2508,8 @@ function openSoundCheck() {
       <div style="display:flex;gap:8px;margin-top:10px">
         <button id="sound-check-copy" type="button" style="${btn};flex:1" onclick="copySoundCheck()">Copy</button>
       </div>
-      <p style="margin:14px 0 6px;font-size:var(--text-base, 13px);color:var(--text-muted)">${_audioTrial ? 'Sound-file trial is ON: each time you come back, one beep from a sound file plays with no tap. Note whether you heard it and whether Spotify kept playing.' : 'Sound-file trial: plays one beep from a sound file each time you come back, with no tap, until the workout ends. Note whether you hear it and whether Spotify keeps playing.'}</p>
-      <button id="sound-check-trial" type="button" style="${btn};width:100%" onclick="toggleSoundTrial()">${_audioTrial ? 'Stop the sound-file trial' : 'Try sound-file beeps'}</button>
     </div>`
   mountModal(overlay)
-}
-
-function toggleSoundTrial() {
-  if (_audioTrial) stopSoundTrial()
-  else startSoundTrial()
-  openSoundCheck()   // repaint the button and the explanation
 }
 
 async function copySoundCheck() {
@@ -4211,7 +4144,7 @@ async function showRunnerFinish() {
   document.getElementById('rest-timer-overlay')?.remove()
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   _setAudioNeedsTap(false, true)   // no timer runs on the finish screen, so the bar would only cover it
-  _audioHeldBeep = null; stopSoundTrial()   // nothing left to announce, and the trial lasts one workout
+  _audioHeldBeep = null   // nothing left to announce
 
   const el = document.getElementById('workout-runner')
   if (!el) return
@@ -4505,7 +4438,7 @@ function discardRunner() {
   document.getElementById('wr-set-timer-overlay')?.remove()
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   _setAudioNeedsTap(false, true)
-  _audioHeldBeep = null; stopSoundTrial()
+  _audioHeldBeep = null
   _runner = null
   _refreshPendingSaveBar()
 }

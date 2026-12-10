@@ -111,7 +111,7 @@ test.describe('runner sound engine on return', () => {
   })
 
   // ⋯ → Sound check shows Jake, on his phone, what the checks found: the one answer only his phone can give.
-  test('Sound check in the menu lists the return check in words, and offers Copy and the sound-file trial', async ({ page }) => {
+  test('Sound check in the menu lists the return check in words, offers Copy, and has no sound-file button', async ({ page }) => {
     await page.evaluate(() => localStorage.removeItem('coachapp.soundlog'))
     await leaveAndReturnMidRest(page)
     await expect(page.locator('#wr-audio-tap')).toBeVisible({ timeout: 6000 })
@@ -124,6 +124,8 @@ test.describe('runner sound engine on return', () => {
     await expect(list).toContainText('Came back: iOS refused, the bar asked for a tap')
     await expect(list).toContainText('Your tap on the bar restarted the sound')
     await expect(page.locator('#sound-check-copy')).toBeVisible()
-    await expect(page.locator('#sound-check-trial')).toHaveText('Try sound-file beeps')
+    // Removed 2026-12-10 (Jake: "i dont want this button"): a sound file may stop the lifter's Spotify.
+    await expect(page.locator('#sound-check-trial')).toHaveCount(0)
+    await expect(page.locator('#sound-check-modal')).not.toContainText('sound-file')
   })
 })

@@ -6,6 +6,10 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-10** — Runner sound: no sound file and no `navigator.audioSession` setting, ever; cues are Web Audio tones and the "Beeps paused.
+Tap…" bar brings them back after leaving the app (Jake: "i dont want this button the app works with the … 'tap to' thing"). Rejected:
+the beeps as a sound file (2026-10-28's option 4) and its ⋯ → Sound check trial, removed after a friend's Spotify stopped on return.
+
 **2026-12-07** — Logger: a rep range shows whole ("5–10") and an empty ✓ is refused, asking for the reps (rejected: logging the bottom
 number, which is what 2026-12-05's copy-on-✓ did). The bottom Next button stays the way out of a superset; the strip says what is next.
 Exercise sheet (replaces 2026-12-06's "More settings"): one sheet for every type, Straight | Individual sets, every setting in place. Top set +
