@@ -43,12 +43,12 @@ jobs:
       # with ERR_MODULE_NOT_FOUND and -- because `deploy` has `needs: check` -- nothing deployed.
       # Two pushes went out that way on 2026-09-04 before anyone looked at the Actions tab. No user
       # impact only because both were tooling-only commits with no js/ or css/ change in them.
-      # Node 24, the same major as the machine the suite and checks.sh are run on. It was 22 until 2026-10-05, and that gap cost a
-      # release: v2026.09.12 was tagged but never deployed because a self-test passed on 24 and failed on 22 (scripts/checks.sh
-      # still prints a [note] if the two ever differ again).
+      # The Node major comes from .nvmrc, the ONE place it is written (2026-12-10). It was 22 here and 24 locally until 2026-10-05,
+      # and that gap cost a release: v2026.09.12 was tagged but never deployed because a self-test passed on 24 and failed on 22.
+      # scripts/checks.sh now FAILS when the machine running it is not on the .nvmrc major.
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -101,9 +101,32 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
+      # PUBLISH ONLY WHAT THE APP SERVES (2026-12-10). Until then this uploaded the whole checkout: tests/, scripts/, docs/, .claude/
+      # and two old HTML pages (modal-preview.html, a docs/archive page) were served beside the app. Anything new the app loads
+      # must be added to the copy below. The next step refuses the deploy if a file index.html or the manifest names is missing;
+      # a file reached only from JS (fetch, new Audio) or a CSS url() is NOT checked (none exist on 2026-12-10).
+      - name: Assemble the site (app files only)
+        run: |
+          mkdir _site
+          cp index.html 404.html privacy-policy.html manifest.webmanifest _site/
+          cp -r css js icons _site/
+      # The same file list verify-live.mjs compares after a release: index.html, every local file it loads, the manifest's icons.
+      - name: Every file the app loads is in the site
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync, existsSync } from 'node:fs'
+          import { appFiles, manifestIcons } from './scripts/verify-live.mjs'
+          const files = appFiles(readFileSync('_site/index.html', 'utf8'))
+          for (const mf of files.filter(p => p.endsWith('.webmanifest'))) files.push(...manifestIcons(readFileSync('_site/' + mf, 'utf8'), mf))
+          files.push('privacy-policy.html', '404.html')
+          const all = [...new Set(files)]
+          const missing = all.filter(p => !existsSync('_site/' + p))
+          if (missing.length) { console.log('::error::Not in the published site: ' + missing.join(', ')); process.exit(1) }
+          console.log(`All ${all.length} files the app loads are in _site.`)
+          EOF
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
