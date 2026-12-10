@@ -35,7 +35,7 @@ Live: https://jakendwest-ops.github.io/coachapp
   first, keeping its `{{AUTO:VERIFICATION}}` line. It refuses unless the tree is clean, on master, the tag is new, a
   `multi-agent-review` saw this code, `checks.sh` passes and the full suite is green; it pushes the tag only after GitHub's
   check is green. Then confirm with `gh run list --limit 4` and `node scripts/verify-live.mjs <tag>`. The suite takes about
-  65-70 min: run it with `run_in_background: true` and `timeout: 7200000`. Solo-view specs use `soloReady()`
+  1.6 h (`.suite-duration.json`): run it with `run_in_background: true` and `timeout: 7200000`. Solo-view specs use `soloReady()`
   (`tests/helpers.js`); a throwaway probe runs with `-c playwright.probe.config.js`.
 
 ## The 9 modules (`js/`)

@@ -11,26 +11,24 @@ made, and [technical-debt.md](technical-debt.md) for known gaps in this layer.
 - No ESLint, Prettier, Babel, Webpack, Vite, or `tsconfig.json` exist anywhere in the repo (verified
   by direct search) — matches the "no build step" constraint exactly.
 
-## The 9 modules (`js/`, verified line counts)
+## The 9 modules (`js/`, largest first)
 
-Each has its own `?v=N` cache-bust query string on its `<script>` tag in `index.html`.
+Each has its own `?v=N` cache-bust query string on its `<script>` tag in `index.html`. Sizes: `wc -l js/*.js` (not copied here; they drift).
 
-| Module | Lines | Responsibility |
-|---|---|---|
-| app-workouts | 4,748 | Workout templates/library, template editor, session-detail drawer |
-| app-runner | 4,220 | In-gym logger: strength table + wizard, rest timer, session autosave/resume; per-set effort (RPE/RIR) capture and a live top-set e1RM that backoff sets target |
-| app-progress | 4,024 | Body weight, personal bests, cardio, charts. A "progress photos" feature was built then code-removed — data/bucket retained (per an in-file comment) |
-| app-programs | 3,468 | Programmes, phases, periodization, assign/clone to clients; heaviest raw-query module, with its own ownership-anchor verification |
-| app-core | 1,763 | Auth, app shell/routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`), the `db` client, role + client-record resolution, consent versioning |
-| app-calendar-goals | 1,356 | Calendar (maps assigned programmes onto real dates) and goals |
-| app-dashboard | 906 | The three role dashboards (coach/client/solo), including fetch-failure-visibility banners |
-| app-clients | 587 | Client list + profile tabs; PB/weight/check-in forms |
-| starter-content | 184 | New-coach first-login seed data (~40 exercises + sample workout + programme) |
+| Module | Responsibility |
+|---|---|
+| app-workouts | Workout templates/library, template editor, session-detail drawer |
+| app-runner | In-gym logger: strength table + wizard, rest timer, session autosave/resume; per-set effort (RPE/RIR) and a live top-set e1RM that backoff sets target |
+| app-progress | Body weight, personal bests, cardio, charts, and Settings. "Progress photos" was code-removed; its bucket and data remain |
+| app-programs | Programmes, phases, periodization, assign/clone to clients; heaviest raw-query module, with its own ownership-anchor verification |
+| app-core | Auth, app shell/routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`), the `db` client, role + client-record resolution, consent versioning |
+| app-calendar-goals | Calendar (maps assigned programmes onto real dates) and goals |
+| app-dashboard | The three role dashboards (coach/client/solo), including fetch-failure-visibility banners |
+| app-clients | Client list + profile tabs; PB/weight/check-in forms |
+| starter-content | New-coach first-login seed data (~40 exercises + sample workout + programme) |
 
-**Total: 21,256 lines** (`wc -l js/*.js`, 2026-10-29). `app-core` is the shared foundation every other module depends on for
-auth, escaping, and role/client-id resolution. The four largest modules (workouts, runner, progress,
-programs) are also where open-bug themes concentrate — see
-[technical-debt.md](technical-debt.md).
+`app-core` is the shared foundation every other module depends on for auth, escaping, and role/client-id resolution. The four
+largest modules are also where open-bug themes concentrate — see [technical-debt.md](technical-debt.md).
 
 **Navigation (2026-12-05):** an opened plan or workout, Train's History and a session opened from it push `#page/plan-<id>` (`_subViewEnter`), so Back steps out one level; a late
 paint checks `_subViewIsCurrent`. `#app-shell` is `inert` while the runner is up.
@@ -39,8 +37,8 @@ paint checks `_subViewIsCurrent`. `#app-shell` is `inert` while the runner is up
 
 Supabase Postgres, no ORM — direct `supabase-js` calls throughout. **Canonical schema reference:
 [schema.md](schema.md)** (migrated from the Vault 2026-09-15 — this closes a gap this file used to
-flag as unfilled). The schema also exists as **20 dated, append-only SQL migration files** in
-`scripts/` (verified count), applied in filename-date order, with no `supabase/migrations/`
+flag as unfilled). The schema also exists as dated, append-only, hand-run SQL files in
+`scripts/`, applied in filename-date order, with no `supabase/migrations/`
 directory and no Supabase CLI config — `schema.md` is reconciled against these, not a replacement
 for reading them when precision matters.
 
@@ -50,13 +48,12 @@ row has `coach_id = NULL` (it shares the coach's own `auth.uid()`), so any query
 shape that has recurred 4 times. `is_personal` is a display flag, not a security boundary, and must
 never appear in an RLS policy.
 
-One Supabase Edge Function exists: `invite-solo-user`.
+Two Edge Functions, `invite-client` and `invite-solo-user`: copies in `supabase/functions/`, deployed by pasting into the dashboard.
 
-## Testing (verified counts)
+## Testing
 
-Playwright E2E only. **105 spec files** in `tests/`, **757 individual `test(` calls** (direct grep
-count — a reasonable but not exact proxy for test count, since it can include helper references). A
-separate small Node-native unit-test layer (`tests-node/`, `node --test`) covers pure logic.
+Playwright E2E (`tests/`) plus a Node-native unit layer (`tests-node/`, `node --test`) for pure logic. Current counts: the
+latest release receipt (`.release-receipt.json`), not this file.
 
 The suite runs single-worker/sequential (shared Supabase test-account auth state), with a
 global-setup that asserts the preview server is real, is CoachApp, and is serving **this**
@@ -86,7 +83,7 @@ One workflow, "Check & Deploy":
 
 ## Homegrown quality tooling
 
-`scripts/checks.sh` (~34KB) plus roughly a dozen modular `check-*.mjs` scripts (each with its own
+`scripts/checks.sh` plus modular `check-*.mjs` scripts (each with its own
 `.selftest.mjs`), enforcing project-specific rules: column names, query scoping, cache-bust
 versions, PII-in-logs, duplicate functions, escaping, policy-version matching, spec hygiene, count
 ratchets. This substitutes for the linting layer a framework/TypeScript setup would normally
@@ -112,9 +109,8 @@ each finding as a signal to check against [backlog.md](backlog.md) and `docs/bug
 
 ## Requires Validation
 
-- The live Supabase schema has not been independently verified against the 20 migration files in
-  this analysis — the files describe intent, not a confirmed current database state.
-- The 757 `test(` count is a grep-based proxy, not a verified test-by-test count.
+- The live Supabase schema has not been independently verified against the SQL files in `scripts/`;
+  the files describe intent, not a confirmed current database state.
 - No automated process currently keeps this file in sync with the codebase — see
   [decisions.md](decisions.md)/the original design discussion for the intended update trigger
   (same commit as any module-level restructuring).
