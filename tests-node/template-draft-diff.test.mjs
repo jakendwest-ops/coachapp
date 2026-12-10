@@ -90,6 +90,26 @@ test('an unchanged row that only moved position is queued as a reorder, not an u
   sameShape(diff.reorder, { names: ['Row', 'Bench'] })
 })
 
+// 2026-12-10 (docs/bugs/2026-12-10-reordered-superset-shows-wrong-in-the-runner-until-the-plan-is-reassigned.md): "Add + superset"
+// puts the new member right below its partner, but a copy takes an `add` at its END. Without a reorder the superset is split in the
+// assigned copy the runner reads. So a new exercise above an existing one is a reorder too.
+test('a new exercise placed above an existing one is a reorder, in the final order', () => {
+  const baseline = [baseRow('a', 'Bench', 0, { superset_group: null }), baseRow('b', 'Row', 1), baseRow('c', 'Curl', 2)]
+  const draft = { meta: { name: 'T', description: null }, metaBaseline: { name: 'T', description: null },
+    exercises: [baseRow('a', 'Bench', 0, { superset_group: 'A' }), baseRow(null, 'Fly', 1, { superset_group: 'A' }), baseRow('b', 'Row', 2), baseRow('c', 'Curl', 3)],
+    exercisesBaseline: baseline.map(r => ({ ...r })) }
+  const diff = _diffTemplateDraft(draft)
+  assert.equal(diff.toInsert.length, 1)
+  sameShape(diff.reorder, { names: ['Bench', 'Fly', 'Row', 'Curl'] })
+})
+
+test('a new exercise at the end is not a reorder: the copy\'s own add already puts it there', () => {
+  const baseline = [baseRow('a', 'Bench', 0), baseRow('b', 'Row', 1)]
+  const draft = { meta: { name: 'T', description: null }, metaBaseline: { name: 'T', description: null },
+    exercises: [...baseline.map(r => ({ ...r })), baseRow(null, 'Squat', 2), baseRow(null, 'Fly', 3)], exercisesBaseline: baseline.map(r => ({ ...r })) }
+  assert.equal(_diffTemplateDraft(draft).reorder, null)
+})
+
 test('a renamed workout is queued for rename only when meta actually differs', () => {
   const rows = [baseRow('a', 'Bench', 0)]
   const draft = { meta: { name: 'New Name', description: 'new desc' }, metaBaseline: { name: 'Old Name', description: null }, exercises: rows, exercisesBaseline: rows.map(r => ({ ...r })) }

@@ -4486,8 +4486,8 @@ const TEMPLATE_EXERCISE_FIELDS = ['exercise_id', 'exercise_name', 'exercise_type
 // Computes what changed between a staged draft and its baseline, as the set of operations Task 8's
 // save-and-replay needs: rows to delete (gone from the draft), rows to insert (id === null, carrying
 // their fields but no id), rows to update (pre-existing id, a changed field, keyed by that real id),
-// a reorder (the surviving pre-existing rows' relative sequence moved — inserts/deletes don't count,
-// since they have no baseline position to compare against), and a rename (meta differs from its
+// a reorder (the surviving pre-existing rows' relative sequence moved, or a new row sits above an
+// existing one; deletes and new rows at the end don't count), and a rename (meta differs from its
 // baseline). Pure: takes the draft as a plain argument rather than reading window._templateDraft, so
 // it is callable identically from tests-node/template-draft-diff.test.mjs and from a real browser
 // session.
@@ -4509,7 +4509,12 @@ function _diffTemplateDraft(draft) {
   const survivingDraftOrder = draft.exercises.filter(e => e.id !== null).map(e => e.id)
   const survivingBaselineOrder = draft.exercisesBaseline.filter(e => draftIds.has(e.id)).map(e => e.id)
   const orderChanged = JSON.stringify(survivingDraftOrder) !== JSON.stringify(survivingBaselineOrder)
-  const reorder = orderChanged ? { names: draft.exercises.map(e => e.exercise_name) } : null
+  // A NEW exercise above an existing one is a reorder too (2026-12-10): "Add + superset" puts the next member right below its partner,
+  // but a copy takes an `add` at its END, so without the order the superset was split in the assigned copy the runner reads (bug
+  // 2026-12-10-reordered-superset-shows-wrong-in-the-runner-until-the-plan-is-reassigned). New exercises only at the end need no reorder.
+  const firstNew = draft.exercises.findIndex(e => e.id === null)
+  const newAboveExisting = firstNew !== -1 && draft.exercises.slice(firstNew).some(e => e.id !== null)
+  const reorder = (orderChanged || newAboveExisting) ? { names: draft.exercises.map(e => e.exercise_name) } : null
 
   const rename = (draft.meta.name !== draft.metaBaseline.name || draft.meta.description !== draft.metaBaseline.description)
     ? { name: draft.meta.name, description: draft.meta.description }
@@ -4761,10 +4766,10 @@ async function saveTemplateDraft() {
   // Name-keying it too would silently collapse two same-named rows (a warm-up set and a working set
   // of the same movement) onto one rank and write the wrong order while reporting success (found by
   // the 2026-09-15 review). Covers both an explicit reorder and the position a newly-inserted
-  // exercise was dropped into (_diffTemplateDraft's reorder detection can't see that -- see the
-  // comment on toInsert there). A synthetic 'reorder' entry goes into `changes` only when
-  // diff.reorder itself fired -- sibling/client-copy propagation of a plain insert is already
-  // handled by its own 'add' entry, unchanged.
+  // exercise was dropped into. A 'reorder' entry goes into `changes` only when diff.reorder fired,
+  // which since 2026-12-10 includes a new exercise placed ABOVE an existing one ("Add + superset"):
+  // a copy takes an 'add' at its END, so the order has to travel too or the copy splits the superset.
+  // A new exercise at the end needs nothing more than its own 'add'.
   if (!failedAt && (diff.reorder || diff.toInsert.length)) {
     // remapId, not the draft's raw ids: a surviving pre-existing row's `id` in d.exercises is still
     // the PRE-fork id (nothing updates it once staged) -- unremapped, every write below targets a
