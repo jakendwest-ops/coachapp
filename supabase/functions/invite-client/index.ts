@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
 
     // Refuse an email that already has an account, confirmed or not: for a pending invite or an unfinished signup the invite below would
     // return that EXISTING user, and the writes after it would overwrite their role and link them to this coach's client. Every page is
-    // read (invite-solo-user reads only the first), following GoTrue's own nextPage, and a list too long to finish refuses rather than passes.
+    // read (invite-solo-user does the same since 2026-12-10), following GoTrue's own nextPage, and a list too long to finish refuses rather than passes.
     let listed = false
     for (let page = 1; page <= 50; page++) {
       const { data: list, error: listError } = await admin.auth.admin.listUsers({ page, perPage: 1000 })

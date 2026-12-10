@@ -26,7 +26,7 @@
  * a key handed through a helper function such as makeAdmin(), a client built at module level and then used in the handler before
  * the caller is known, and a comma declaration are not followed -- the last is judged at the key itself, which errs towards a
  * finding); a host built by string concatenation or a URL read from a variable is invisible; a floating-major import in an Edge
- * Function (esm.sh/@supabase/supabase-js@2) is not checked here; and the gate reads the copy in the REPO, not the one deployed
+ * Function is not checked here (both now pin npm:@supabase/supabase-js@2.117.2, 2026-12-10); and the gate reads the copy in the REPO, not the one deployed
  * from the Supabase dashboard, so nothing notices if the two drift.
  *
  * Usage: node scripts/check-external-surface.mjs        (reads the tracked files; SURFACE_ROOT points it at a temp tree for the self-test)
