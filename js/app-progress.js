@@ -1244,6 +1244,11 @@ document.getElementById('invite-form').addEventListener('submit', async e => {
     consent?.focus()
     return
   }
+  // Same reasoning as the consent gate: minlength="10" is removable in devtools (the minimum since 2026-12-10).
+  if (password.length < 10) {
+    errorEl.textContent = 'Password must be at least 10 characters.'
+    return
+  }
 
   btn.disabled = true
   btn.textContent = 'Activating…'
@@ -1375,7 +1380,7 @@ document.getElementById('new-password-form')?.addEventListener('submit', async e
   errorEl.textContent = ''
 
   if (password !== confirm) { errorEl.textContent = 'Those two passwords do not match.'; return }
-  if (password.length < 6)  { errorEl.textContent = 'Password must be at least 6 characters.'; return }
+  if (password.length < 10) { errorEl.textContent = 'Password must be at least 10 characters.'; return }
 
   btn.disabled = true
   btn.textContent = 'Saving…'
@@ -4612,7 +4617,7 @@ async function renderSettings(el) {
         <div class="card-body" style="padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px">
           <div class="field">
             <label class="field-label">New password</label>
-            <input class="field-input" type="password" id="settings-pw" placeholder="Min. 6 characters" minlength="6">
+            <input class="field-input" type="password" id="settings-pw" placeholder="Min. 10 characters" minlength="10">
           </div>
           <div class="field">
             <label class="field-label">Confirm password</label>
@@ -4892,7 +4897,7 @@ async function saveSettingsPassword() {
   const pw  = document.getElementById('settings-pw')?.value
   const pw2 = document.getElementById('settings-pw2')?.value
   const msg = document.getElementById('settings-pw-msg')
-  if (!pw || pw.length < 6) { if (msg) msg.textContent = 'Min. 6 characters.'; return }
+  if (!pw || pw.length < 10) { if (msg) msg.textContent = 'Min. 10 characters.'; return }
   if (pw !== pw2) { if (msg) msg.textContent = 'Passwords do not match.'; return }
 
   const { error } = await db.auth.updateUser({ password: pw })

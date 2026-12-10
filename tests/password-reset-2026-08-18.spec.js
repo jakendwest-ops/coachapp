@@ -89,12 +89,79 @@ test.describe('Password reset', () => {
       window.__updateCalled = false
       db.auth.updateUser = async () => { window.__updateCalled = true; return { error: null } }
     })
-    await page.fill('#np-password', 'abcdef1')
-    await page.fill('#np-confirm', 'abcdef2')
+    // Both 10+ characters (the minimum since 2026-12-10), so the browser's own length check cannot stop the form first.
+    await page.fill('#np-password', 'abcdefghij1')
+    await page.fill('#np-confirm', 'abcdefghij2')
     await page.click('#np-submit')
     await expect(page.locator('#np-error')).toContainText('do not match')
     // A typo that reaches the server BURNS the single-use recovery token.
     expect(await page.evaluate(() => window.__updateCalled)).toBe(false)
+  })
+
+  test('a password under 10 characters is refused before any network call', async ({ page }) => {
+    await gotoApp(page, '#access_token=fake&refresh_token=fake&type=recovery')
+    await page.evaluate(() => {
+      window.__updateCalled = false
+      db.auth.updateUser = async () => { window.__updateCalled = true; return { error: null } }
+    })
+    await page.fill('#np-password', 'ninechars')
+    await page.fill('#np-confirm', 'ninechars')
+    await page.click('#np-submit')
+    expect(await page.locator('#np-password').evaluate(el => el.validity.tooShort)).toBe(true)
+    expect(await page.evaluate(() => window.__updateCalled)).toBe(false)
+  })
+
+  // The two tests below strip minlength first (a devtools bypass), so only the JS guard in each submit handler stands between a
+  // 9-character password and updateUser. Without the strip the browser refuses first and the guard is never exercised.
+  test('the recovery form JS refuses a short password even with minlength stripped', async ({ page }) => {
+    await gotoApp(page, '#access_token=fake&refresh_token=fake&type=recovery')
+    await page.evaluate(() => {
+      window.__updateCalled = false
+      db.auth.updateUser = async () => { window.__updateCalled = true; return { error: null } }
+      for (const id of ['np-password', 'np-confirm']) document.getElementById(id).removeAttribute('minlength')
+    })
+    await page.fill('#np-password', 'ninechars')
+    await page.fill('#np-confirm', 'ninechars')
+    await page.click('#np-submit')
+    await expect(page.locator('#np-error')).toContainText('at least 10 characters')
+    expect(await page.evaluate(() => window.__updateCalled)).toBe(false)
+  })
+
+  test('the invite form JS refuses a short password even with minlength stripped', async ({ page }) => {
+    await gotoApp(page)
+    await page.evaluate(() => {
+      showInviteForm()
+      window.__updateCalled = false
+      db.auth.updateUser = async () => { window.__updateCalled = true; return { error: null } }
+      document.getElementById('invite-password').removeAttribute('minlength')
+    })
+    await page.fill('#invite-name', 'Length Probe')
+    await page.fill('#invite-password', 'ninechars')
+    await page.check('#invite-consent')
+    await page.click('#invite-submit')
+    await expect(page.locator('#invite-error')).toContainText('at least 10 characters')
+    expect(await page.evaluate(() => window.__updateCalled)).toBe(false)
+  })
+
+  // Settings → Update password (every role sees it). Its input is in no <form>, so minlength never applies there and this JS check
+  // is the only gate. Driven signed-out with the card's three elements injected: the guard reads nothing else.
+  test('Settings refuses a 9-character password and accepts a 10-character one', async ({ page }) => {
+    await gotoApp(page)
+    const run = (pw) => page.evaluate(async (pw) => {
+      document.querySelectorAll('#settings-pw, #settings-pw2, #settings-pw-msg').forEach(el => el.remove())
+      document.body.insertAdjacentHTML('beforeend', '<input id="settings-pw"><input id="settings-pw2"><span id="settings-pw-msg"></span>')
+      document.getElementById('settings-pw').value = pw
+      document.getElementById('settings-pw2').value = pw
+      window.__updateCalled = false
+      db.auth.updateUser = async () => { window.__updateCalled = true; return { error: null } }
+      await saveSettingsPassword()
+      return { called: window.__updateCalled, msg: document.getElementById('settings-pw-msg').textContent }
+    }, pw)
+    const short = await run('ninechars')
+    expect(short.called).toBe(false)
+    expect(short.msg).toContain('10 characters')
+    const ok = await run('tencharsok')
+    expect(ok.called).toBe(true)                 // the guard must not refuse the legitimate length
   })
 
   test('an expired link explains itself instead of showing "Auth session missing!"', async ({ page }) => {
