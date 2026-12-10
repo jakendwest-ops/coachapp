@@ -12,15 +12,13 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.4`** (2026-12-08): ⋯ → Sound check, the logger fixes (rep ranges whole, superset strip), the rebuilt exercise sheet (every type,
-Straight | Individual sets, no Top set page), sets as a range (optional sets), one back control. See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.5`** (2026-12-10): no sound-file button in Sound check; superset copies stay together. Before it, `v2026.12.4`:
+Sound check, the logger fixes, the new exercise sheet, sets as a range, one back control. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
 ## Current Priorities
 
-- **Build from the release plans:** [superpowers/plans/2026-09-19-product-review-ranked-backlog-and-releases.md](superpowers/plans/2026-09-19-product-review-ranked-backlog-and-releases.md).
-  R1, R2a/b/d and R4b are shipped; the rest is not started. Ownership work needs `multi-agent-review` before the commit.
 - **What only Jake can unblock:** the open questions listed under "Current priorities" in [roadmap.md](roadmap.md); the read-only `pg_policies` query that unblocks the solo-milestones fix.
 
 ## Active Risks
@@ -29,11 +27,10 @@ Straight | Individual sets, no Top set page), sets as a range (optional sets), o
 - 1 deferred **critical** bug: GDPR consent capture (deferred 2026-08-19; 5 of 6 steps shipped since, see [roadmap.md](roadmap.md)).
 - A push runs a type check (since 2026-10-29, released in `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
   After any schema change, regenerate `types/database.d.ts` in the same commit ([schema.md](schema.md)).
-- The API's silent 200-row cap: known readers fixed, `checks.sh` rule 9n pins the rest ([technical-debt.md](technical-debt.md)).
 
 ## Immediate Next Actions
 
-1. Jake's phone check of `v2026.12.2` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
+1. Jake's phone check of `v2026.12.4`-`5` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
 2. The next build in Jake's order ([current-sprint.md](current-sprint.md)).
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
