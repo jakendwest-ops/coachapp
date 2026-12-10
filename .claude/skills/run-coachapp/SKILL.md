@@ -53,16 +53,14 @@ test('adhoc', async ({ page }) => {
 ```
 
 ```bash
-npx playwright test tests/_debug-adhoc.spec.js --reporter=list
+npx playwright test -c playwright.probe.config.js tests/_debug-adhoc.spec.js --reporter=list
 ```
 
-Then `Read` the PNG to actually look at it. **Delete the spec afterwards** — it is gitignored so it can
-never be committed, but a leftover one is still picked up by `npm test`, and OneDrive can bring a deleted
-probe back (`ls tests | grep -E '^(_debug-|_adhoc|zz-)'` before any commit).
+Then `Read` the PNG to actually look at it. **Delete the spec afterwards** — OneDrive can bring a deleted
+probe back (`ls tests | grep -E '^(_|zz-)'` before any commit).
 
-**Why `_debug-adhoc`, not `_adhoc`:** `playwright.config.js` lists `_adhoc*` in `testIgnore`, so
-`npx playwright test tests/_adhoc.spec.js` finds **0 tests** (verified 2026-09-20). `_debug-*` is gitignored
-but is not ignored by the runner.
+**The probe rule (2026-12-10):** any `tests/_*.spec.js` is a probe. It is gitignored, `npm test` never runs it,
+and the normal config finds **0 tests** in it even when named by path, so `-c playwright.probe.config.js` is required.
 
 - **Different viewport?** Pass it in the test: `test.use({ viewport: { width: 1280, height: 800 } })`.
 - **Console errors?** `page.on('pageerror', e => console.log('PAGEERROR', e.message))` — this is how the

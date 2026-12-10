@@ -26,13 +26,21 @@ warn() {
 
 echo ""
 echo "=== CoachApp pre-push bug check ==="
-# CI's Node major is the `node-version:` in .github/workflows/deploy.yml (24 since 2026-10-05, matching the dev machine). When the two
-# differ the note below says so: a gap hid a Node-22-only failure for two days (v2026.09.12 was tagged and never deployed).
+# The Node major is written ONCE, in .nvmrc; CI reads it too (deploy.yml `node-version-file`). A mismatch FAILS (2026-12-10; it was
+# only a [note] before): a gap between CI and this machine hid a Node-22-only failure for two days (v2026.09.12 never deployed).
 echo "  (node $(node --version))"
-ci_node=$(sed -n 's/^ *node-version: *\([0-9][0-9]*\).*/\1/p' .github/workflows/deploy.yml 2>/dev/null | head -1)
+# The major only: "24", "v24", "24.18.0", CRLF and a BOM all read as 24. package.json's `engines` (npm only warns on it) must agree.
+want_node=$(sed '1s/^\xEF\xBB\xBF//' .nvmrc 2>/dev/null | tr -d ' v\r\n' | cut -d. -f1)
 local_node=$(node --version | sed 's/^v\([0-9]*\).*/\1/')
-if [ -n "$ci_node" ] && [ "$ci_node" != "$local_node" ]; then
-  echo "  [note] GitHub's check runs Node $ci_node and this machine Node $local_node: a failure that only happens on Node $ci_node shows up on GitHub first, not here."
+engines_node=$(node -p "(require('./package.json').engines || {}).node || ''" 2>/dev/null)
+if [ -z "$want_node" ]; then
+  fail ".nvmrc is missing or empty: it is the one place the Node major is written (CI reads it too)."
+elif ! printf '%s' "$want_node" | grep -qE '^[0-9]+$'; then
+  fail ".nvmrc holds '$want_node': write a Node version number (CI and checks.sh read it)."
+elif [ "$want_node" != "$local_node" ]; then
+  fail "this machine runs Node $local_node but .nvmrc (and so GitHub's check) says Node $want_node: switch Node, or change .nvmrc on purpose."
+elif [ "$engines_node" != "$want_node.x" ]; then
+  fail "package.json engines.node is '$engines_node' but .nvmrc says $want_node: make it \"$want_node.x\"."
 fi
 echo ""
 
@@ -282,11 +290,11 @@ if [ -n "$HARDCODED_EMAIL" ]; then
 fi
 
 # -- 5b. No stray probe specs on disk --
-# tests/zz-*.spec.js and tests/_adhoc.spec.js are .gitignored (.gitignore:13-14) so `git status` is
+# tests/zz-*.spec.js and tests/_adhoc.spec.js are .gitignored (with every tests/_*.spec.js probe) so `git status` is
 # STRUCTURALLY BLIND to them -- which is exactly how six of them, one a DESTRUCTIVE one-off that reaps
 # every [E2E] row on the test account, sat in tests/ on 2026-09-02 after "rm -f" and a clean
-# `git status --short`. Playwright has no testIgnore, so anything present WILL run in the next full
-# suite. This rule looks at the FILESYSTEM, not git, because git is the thing that cannot see them.
+# `git status --short`. (Playwright had no testIgnore then; since 2026-12-10 it skips every zz-/_ spec, but a leftover still runs
+# under the probe config.) This rule looks at the FILESYSTEM, not git, because git is the thing that cannot see them.
 #
 # WIDENED 2026-09-04. The rule only ever looked in tests/, and on that day a clean `git status` was
 # hiding SEVEN probe files elsewhere: js/tmp-own.js, js/tmp-ownership-probe.js, js/tmp2.js, zz-b.js,

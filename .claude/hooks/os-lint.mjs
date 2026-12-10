@@ -568,8 +568,8 @@ const REL_PATH  = new RegExp(`\\b(?:js|tests|scripts|css|docs)/[\\w.-]+\\.${EXT}
 
 // Paths that are SUPPOSED not to exist. The throwaway ad-hoc spec is created, used and deleted
 // within a single check (and is gitignored) — a skill documenting it is correct, not stale.
-// `_adhoc.spec.js` is the OLD name: playwright.config.js's testIgnore excludes `_adhoc*`, so it cannot be
-// run (0 tests found, verified 2026-09-20). The skills now say `_debug-adhoc.spec.js` — gitignored, runnable.
+// `_adhoc.spec.js` is the OLD name; the skills now say `_debug-adhoc.spec.js`. Since 2026-12-10 any tests/_*.spec.js is a probe:
+// gitignored, never collected by npm test, run only with `-c playwright.probe.config.js`.
 const EPHEMERAL = [/tests\/_adhoc\.spec\.js$/, /tests\/_debug-adhoc\.spec\.js$/]
 
 function checkDeadFiles () {
@@ -2187,6 +2187,18 @@ function checkHookSelfTests () {
 // RATCHET, not a purge: the 47 files existing on 2026-08-22 are grandfathered via
 // state/rule0-baseline.txt. Flagging all of them at once would be alarm fatigue, the failure mode
 // this OS guards hardest, and it would bury the one new file that actually matters.
+// A memory names its enforcement either as a top-level `enforced_by:` line or NESTED under `metadata:` in the frontmatter.
+// 2026-12-10: Claude Code's memory writer rewrites the frontmatter on every edit and moves unknown top-level keys under
+// `metadata:`, so a file that was correct went RED the moment anyone edited it (three files that day). Both forms count.
+// Nested means inside the `metadata:` block only (its indented lines), so a folded `description: >` line that happens to read
+// "enforced_by: ..." does not count.
+function namesEnforcedBy (text) {
+  if (/^enforced_by:/m.test(text)) return true
+  const fm = (text.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || ''
+  const meta = (fm.match(/^metadata:[ \t]*\r?\n((?:[ \t]+.*(?:\r?\n|$))*)/m) || [])[1] || ''
+  return /^[ \t]+enforced_by:/m.test(meta)
+}
+
 function checkRule0 () {
   if (!existsSync(MEM_DIR)) return
   const baselineFile = `${STATE}/rule0-baseline.txt`
@@ -2200,7 +2212,7 @@ function checkRule0 () {
   for (const f of files) {
     if (baseline.has(f)) continue                       // grandfathered
     const text = readFileSync(join(MEM_DIR, f), 'utf8')
-    if (!/^enforced_by:/m.test(text)) offenders.push(f)
+    if (!namesEnforcedBy(text)) offenders.push(f)
   }
 
   if (offenders.length) {
@@ -2246,7 +2258,7 @@ function checkUnfinishedRituals () {
 function checkRetirementCandidates () {
   if (!existsSync(MEM_DIR)) return
   const files = readdirSync(MEM_DIR).filter(f => f.endsWith('.md') && f !== 'MEMORY.md')
-  const unenforced = files.filter(f => !/^enforced_by:/m.test(read(join(MEM_DIR, f)) || ''))
+  const unenforced = files.filter(f => !namesEnforcedBy(read(join(MEM_DIR, f)) || ''))
     .map(f => ({ f, age: Math.floor((now - statSync(join(MEM_DIR, f)).mtimeMs) / DAY) }))
     .sort((a, b) => b.age - a.age)
   if (!unenforced.length) { ok('retirement', `every memory file names an enforced_by (${files.length} checked)`); return }

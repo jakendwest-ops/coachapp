@@ -54,7 +54,7 @@ pushed but unconfirmed gets a bug file. Otherwise write nothing.
 
 Memory lives in `~/.claude/projects/C--Users-jaken-OneDrive-coachapp/memory/`. Add or update a note for a new bug
 pattern, a correction or confirmation from Jake, or a project fact; update `MEMORY.md`; after any memory edit check
-that `enforced_by:` still starts at column 0. Update a skill found wrong. Repo skills (`hello-claude`, `save`,
+that `enforced_by:` is still there (top level or under `metadata:`; the memory writer moves it, and os-lint reads both). Update a skill found wrong. Repo skills (`hello-claude`, `save`,
 `run-coachapp` and the rest under `.claude/skills/`) back up with the repo push; global skills live only in
 `~/.claude/skills/`. If memory or global skills changed: run `os-lint` (`skills-pii` must be GREEN), then commit and
 push `~/.claude` to the private `jakendwest-ops/claude-config` repo (redirect `git push` output to a file).

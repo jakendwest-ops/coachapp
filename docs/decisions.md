@@ -6,6 +6,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-10** — From the audit (Jake approved): Pages publishes only the app's files, assembled into `_site` and checked against
+`verify-live.mjs`'s list (rejected: the whole checkout; a list of exclusions); passwords need 10+ characters; Node's major lives in `.nvmrc` only.
+
 **2026-12-10** — Runner sound: no sound file and no `navigator.audioSession` setting, ever; cues are Web Audio tones and the "Beeps paused.
 Tap…" bar brings them back after leaving the app (Jake: "i dont want this button the app works with the … 'tap to' thing"). Rejected:
 the beeps as a sound file (2026-10-28's option 4) and its ⋯ → Sound check trial, removed after a friend's Spotify stopped on return.

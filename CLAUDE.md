@@ -76,7 +76,7 @@ state read `docs/current-sprint.md`, `docs/session-context.md` and `docs/bugs/`.
 
 Rules 2 and 3 are also enforced by hooks (`guardrails.mjs`, `claim-check.mjs`); the rest by this list alone.
 
-1. Technical + plain-English pair after every significant change — inline, unasked.
+1. After every significant change, the technical + plain-English pair, once, inline, unasked. Otherwise one line per update, no trailing recap.
 2. Fix the CLASS: grep every sibling doing the same job, COUNT them, fix all or name what you left.
 3. No claim without a check you actually ran. If unrun, say "unverified".
 4. SQL: read the schema first; one query per message; never anchor on something that can be NULL.

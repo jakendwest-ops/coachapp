@@ -53,8 +53,7 @@ triplicated leave-guard block (`app-core.js` x2, `app-workouts.js` `_templateGoB
 **From planning the product-review releases (2026-09-20; read from code, impact unmeasured):** capped reads (still open: the unpaged `clients`
 roster reads and the sites `checks.sh` rule 9n pins); writes with no retry safety or transaction (program assignment, `deletePhaseWeek`;
 the workout save became retry-safe in R4a, 2026-10-29: phone-chosen ids and skip-existing writes, still not one transaction); two propagation regimes (a content edit *offers* "Update assigned clients?", week-structure edits change plans with no prompt:
-Jake's call); stale backlog premises (3 of 20 ranked items rested on lines the code had left behind: check code first); and an unrunnable ad-hoc
-probe recipe (`_adhoc*` is in `testIgnore`; the skills say `_debug-adhoc`, which is gitignored but not runner-ignored, so a leftover runs in `npm test`).
+Jake's call); and stale backlog premises (3 of 20 ranked items rested on lines the code had left behind: check code first).
 
 **From the 2026-09-27 app-code audit** ([archive/app-code-audit-2026-09-27.md](archive/app-code-audit-2026-09-27.md); point-in-time), still open in its
 priority order:
@@ -77,7 +76,7 @@ priority order:
 - **`invite-client`** is deployed from the dashboard only, holds the service-role key and has never been read here (`KNOWN_MISSING`, `scripts/check-external-surface.mjs`).
 - **Google Fonts** loads on every page view (allowlisted as temporary): self-host it, then add a CSP.
 - **The coach calendar's `events` read has no client filter** (`SCOPE-OK`, `js/app-calendar-goals.js`): it also returns the master account's events on its own personal record, with no client name.
-- **Gate limits:** `check-secrets` reads the tree's tip, not each pushed commit; `invite-solo-user` imports a floating `esm.sh` supabase-js@2.
+- **Gate limits:** `check-secrets` reads the tree's tip, not each pushed commit.
 - **Live objects with no origin here:** `audit_log` and its trigger (retention only: [30 days](../scripts/trim-audit-log-2026-11-09.sql)), `sessions`, `session_exercises`, `logged_sessions`, a 2026-08-09 backup table, the `progress-photos` bucket.
 
 ## Test-gate coverage debt
@@ -100,8 +99,6 @@ The tracking system regularly self-reports its own decay (`os-lint --report` at 
 mechanism are logged in [decisions.md](decisions.md) as they land (and in the archives it points to); don't duplicate that detail here.
 
 **Unfixed:**
-- **Node: CI is pinned to 24 (2026-10-11); the dev machine is not.** CI ran 22 against local 24, which cost `v2026.09.12` its deploy. There is no
-  `.nvmrc` or `engines`, so a future machine upgrade is caught only by `checks.sh`'s `[note]`, which is not a gate.
 - **Git-in-a-temp-folder self-tests that inherit git's environment.** From a LINKED worktree, `git push` runs its hook with `GIT_DIR` pointing at
   the real repo, so a self-test that runs `git init / add / commit` in a temp folder instead commits to the worktree's own branch and leaves tracked
   files deleted (reproduced 2026-10-11). Fixed in `scripts/bump-versions.selftest.mjs` (it runs on every push), `scripts/verify-live.selftest.mjs` and,

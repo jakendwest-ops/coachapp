@@ -12,10 +12,10 @@ desktop.ini
 # Reference PDFs
 *.pdf
 
-# Throwaway ad-hoc Playwright specs (run-coachapp / mobile-check) — never commit
-tests/_adhoc.spec.js
+# Throwaway Playwright probes — never commit. ONE RULE: a spec whose name starts with `_` is a probe
+# (same rule as playwright.config.js testIgnore and playwright.probe.config.js).
+tests/_*.spec.js
 tests/zz-*.spec.js
-tests/_debug-*.spec.js
 adhoc.png
 mobile.png
 

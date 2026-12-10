@@ -39,9 +39,10 @@ module.exports = defineConfig({
   // [E2E] row, and it returned the same way once before. checks.sh already fails on a stray probe, but
   // that only helps if the gate runs before the suite does; this closes the window where a resurrected
   // file is simply picked up and executed.
-  // `_debug-*.spec.js` is git-ignored like the others but was NOT listed, so the full suite ran two of them from one machine's folder (a release gate whose membership depends on untracked files;
-  // one flaked in both v2026.10.5 gate runs). It is ignored even when named by path. To run a throwaway probe on purpose: `npx playwright test -c playwright.probe.config.js`.
-  testIgnore: ['**/zz-*.spec.js', '**/_adhoc*.spec.js', '**/_debug-*.spec.js'],
+  // ONE RULE (2026-12-10): a spec whose name starts with `_` is a probe. Listing probe prefixes one by one kept missing the next
+  // name an agent invented (`_debug-` ran in two v2026.10.5 gate runs; `_probe-undo` was on disk, matched by no list, on 2026-12-10).
+  // .gitignore and playwright.probe.config.js use the same `_*` rule. To run a probe on purpose: `npx playwright test -c playwright.probe.config.js`.
+  testIgnore: ['**/zz-*.spec.js', '**/_*.spec.js'],
 
   // Before 2026-08-29 there was no webServer block, so `npm test` and the pre-push gate both
   // depended on a server someone had started out of band. When it was absent the suite produced

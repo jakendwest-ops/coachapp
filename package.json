@@ -15,6 +15,9 @@
     "url": "git+https://github.com/jakendwest-ops/coachapp.git"
   },
   "license": "ISC",
+  "engines": {
+    "node": "24.x"
+  },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
     "@playwright/test": "^1.61.1",
