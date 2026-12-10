@@ -55,8 +55,8 @@ const save = (page) => page.evaluate(async () => saveTemplateDraft())
 // Removes the programme (its assignment and copy slots cascade) and every tagged template, and proves it.
 async function cleanUp (page) {
   const left = await page.evaluate(async (tag) => {
-    await db.from('programs').delete().eq('coach_id', currentUser.id).like('name', tag + '%')
-    await db.from('workout_templates').delete().eq('coach_id', currentUser.id).like('name', tag + '%')
+    await db.from('programs').delete().eq('coach_id', currentUser.id).like('name', tag + '%').select('id')
+    await db.from('workout_templates').delete().eq('coach_id', currentUser.id).like('name', tag + '%').select('id')
     const p = await db.from('programs').select('id').eq('coach_id', currentUser.id).like('name', tag + '%')
     const t = await db.from('workout_templates').select('id').eq('coach_id', currentUser.id).like('name', tag + '%')
     return (p.data || []).length + (t.data || []).length
