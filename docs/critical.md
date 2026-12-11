@@ -19,7 +19,7 @@ overwrite" — carries forward: add to the Security Timeline below, don't rewrit
 | Bucket | Visibility | Expiry | Notes |
 |---|---|---|---|
 | `logos` | Private | 604800s (7 days) | PT logo upload; MIME-restricted to image types; policies scoped to `auth.uid()` |
-| `progress-photos` | Private | 3600s (1hr) | Client body photos. Feature UI removed 2026-07-12 ("for now"); bucket + data retained. Exactly 2 correctly path-scoped policies (client↔own folder, coach↔own clients' folders) |
+| `progress-photos` | Private | 3600s (1hr) | Client body photos. Feature UI removed 2026-07-12 ("for now"); bucket retained, EMPTY (0 objects, Jake's query 2026-12-11). Exactly 2 correctly path-scoped policies (client↔own folder, coach↔own clients' folders) |
 
 **Rule: private is NOT sufficient — object policies must be path-scoped too.** See the 2026-07-12
 incident in the Security Timeline below — a bucket with `public = false` still leaked cross-tenant

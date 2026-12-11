@@ -19,7 +19,7 @@ Each has its own `?v=N` cache-bust query string on its `<script>` tag in `index.
 |---|---|
 | app-workouts | Workout templates/library, template editor, session-detail drawer |
 | app-runner | In-gym logger: strength table + wizard, rest timer, session autosave/resume; per-set effort (RPE/RIR) and a live top-set e1RM that backoff sets target |
-| app-progress | Body weight, personal bests, cardio, charts, and Settings. "Progress photos" was code-removed; its bucket and data remain |
+| app-progress | Body weight, personal bests, cardio, charts, and Settings. "Progress photos" was code-removed; its bucket remains, empty (0 objects, 2026-12-11) |
 | app-programs | Programmes, phases, periodization, assign/clone to clients; heaviest raw-query module, with its own ownership-anchor verification |
 | app-core | Auth, app shell/routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`), the `db` client, role + client-record resolution, consent versioning |
 | app-calendar-goals | Calendar (maps assigned programmes onto real dates) and goals |
