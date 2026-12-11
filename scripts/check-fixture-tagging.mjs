@@ -2,7 +2,8 @@
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // Every spec that CREATES rows must tag them, so leftovers can be found and reaped.
 //
-//   node scripts/check-fixture-tagging.mjs tests/*.spec.js
+//   node scripts/check-fixture-tagging.mjs <spec files...>
+//   (checks.sh passes the specs git does not ignore: node scripts/lib/test-files.mjs --specs)
 //
 // WHY. Measured 2026-09-05: 52 of 99 specs insert rows, but only 13 have an afterEach/afterAll hook.
 // The other 39 clean up inline, so cleanup runs only when the test PASSES — a failing test leaves

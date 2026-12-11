@@ -30,10 +30,11 @@
  * Usage:  node scripts/check-spec-hygiene.mjs
  */
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { collectChain, isCommentLine } from './lib/chains.mjs'
+import { testFiles } from './lib/test-files.mjs'
 import { readBaseline } from './lib/baseline.mjs'
 
 const REPO = process.env.SPEC_REPO || join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -61,14 +62,18 @@ const TESTS = join(REPO, 'tests')
 // same call as always when a ratchet surfaces someone else's already-shipped, already-reviewed
 // feature's debt in passing -- name it, don't silently absorb it into an unrelated commit, and don't
 // silently hide it either.
-const BASELINE = readBaseline('SPEC_HYGIENE_BASELINE', 356)
+//
+// Lowered by 1 on 2026-12-11 (356 -> 355): from this date git-ignored probes are not counted (scripts/lib/test-files.mjs), and
+// the shipped specs measure 355. Pinned at the measurement.
+const BASELINE = readBaseline('SPEC_HYGIENE_BASELINE', 355)
 
 if (!existsSync(TESTS)) {
   console.log('  no tests/ directory — refusing to report a count against nothing.')
   process.exit(1)
 }
 
-const files = readdirSync(TESTS).filter(f => f.endsWith('.js')).map(f => join('tests', f))
+// Git-ignored files in tests/ (the _* probes) are not counted: they never ship or run (scripts/lib/test-files.mjs, 2026-12-11).
+const files = testFiles(REPO)
 
 let total = 0
 let uninspected = 0

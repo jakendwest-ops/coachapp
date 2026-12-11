@@ -488,7 +488,14 @@ if ! node scripts/check-fixture-tagging.selftest.mjs > /dev/null 2>&1; then
   node scripts/check-fixture-tagging.selftest.mjs 2>&1 | sed "s/^/    /"
   fail "check-fixture-tagging self-test FAILED -- the fixture-tag gate can no longer be trusted."
 fi
-if ! node scripts/check-fixture-tagging.mjs tests/*.spec.js; then
+# Git-ignored files in tests/ (the _* probes) never run or ship, so they are not checked (scripts/lib/test-files.mjs, 2026-12-11).
+# Names are split on newlines only, with globbing off, so a name with a space reaches the checker whole (POSIX sh: no arrays).
+SPEC_LIST=$(node scripts/lib/test-files.mjs --specs)
+SAVED_IFS=$IFS; IFS='
+'; set -f
+node scripts/check-fixture-tagging.mjs $SPEC_LIST; TAG_STATUS=$?
+set +f; IFS=$SAVED_IFS
+if [ "$TAG_STATUS" -ne 0 ]; then
   fail "a spec creates rows it never tags -- they cannot be reaped and will accumulate in the live database."
 fi
 

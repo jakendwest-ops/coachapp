@@ -24,8 +24,12 @@ import { fileURLToPath } from 'node:url'
 
 const CHECK = join(dirname(fileURLToPath(import.meta.url)), 'check-spec-hygiene.mjs')
 
-function makeRepo (specs, { noTestsDir = false } = {}) {
+function makeRepo (specs, { noTestsDir = false, gitignore = null } = {}) {
   const repo = mkdtempSync(join(tmpdir(), 'spechyg-selftest-'))
+  if (gitignore !== null) {   // a real git work tree, so scripts/lib/test-files.mjs can ask git what it ignores
+    execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
+    writeFileSync(join(repo, '.gitignore'), gitignore, 'utf8')
+  }
   if (!noTestsDir) {
     mkdirSync(join(repo, 'tests'))
     for (const [n, src] of Object.entries(specs)) writeFileSync(join(repo, 'tests', n), src, 'utf8')
@@ -52,7 +56,17 @@ const CASES = [
     env: { SPEC_HYGIENE_BASELINE: 'abc' },
     specs: { 'a.spec.js': "await db.from('clients').delete().eq('id', id)\n" } },
 
+  { want: 'BLOCK', why: 'a new spec not yet git-added still counts -- a rise cannot hide by staying unstaged',
+    env: { SPEC_HYGIENE_BASELINE: '0' },
+    specs: { 'new.spec.js': "await db.from('clients').delete().eq('id', id)\n" },
+    opts: { gitignore: 'tests/_*.spec.js\n' } },
+
   // -- must PASS -------------------------------------------------------------
+  { want: 'PASS', why: 'a git-IGNORED probe is not counted: it never runs or ships (2026-12-11)',
+    env: { SPEC_HYGIENE_BASELINE: '1' },
+    specs: { 'a.spec.js': "await db.from('clients').delete().eq('id', id)\n", '_probe.spec.js': "await db.from('clients').delete().eq('id', id)\n" },
+    opts: { gitignore: 'tests/_*.spec.js\n' } },
+
   { want: 'PASS', why: '.select() on the SAME line as the delete',
     env: { SPEC_HYGIENE_BASELINE: '0' },
     specs: { 'a.spec.js': "const { data } = await db.from('clients').delete().eq('id', id).select('id')\nexpect(data.length).toBe(1)\n" } },
