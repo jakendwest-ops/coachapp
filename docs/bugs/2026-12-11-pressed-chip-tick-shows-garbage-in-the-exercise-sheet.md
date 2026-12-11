@@ -25,13 +25,14 @@ is read as U+FFFD. No test saw it: the specs that touch these buttons read their
 
 ## Fix
 
-One byte: NUL replaced by a backslash, `content:'✓\00a0'`. It was the only NUL among 1,066 tracked text files (`scripts/near-dup.mjs` holds
-one other control character, not a NUL; not looked into here).
+One byte: NUL replaced by a backslash, `content:'✓\00a0'`. It was the only NUL in the tracked files (`scripts/near-dup.mjs` holds one other
+control character, an intentional raw 0x01 at line 89; not a NUL, left alone).
 
 ## Tests
 
 - `tests/chip-tick-2026-12-11.spec.js` reads the computed pseudo-element on the signed-out page (no login, no database).
-- `tests-node/no-nul-bytes.test.mjs` fails if any tracked text file contains a NUL byte; it runs on every push through the unit-test step.
+- `tests-node/no-nul-bytes.test.mjs` fails if any tracked file other than a known binary type (png, woff2 and the like) contains a NUL byte; it
+  runs on every push through the unit-test step.
 
 ## What the fix exposed (blast radius)
 
