@@ -55,6 +55,28 @@ export function manifestIcons (manifestText, manifestPath) {
   return out
 }
 
+// The local files a stylesheet loads through url() (2026-12-11, for the self-hosted font): resolved against the stylesheet's own folder,
+// query strings and fragments stripped. Comments are ignored; third-party, data: and fragment-only URLs are skipped, as in appFiles,
+// and so is any path that climbs above the site root.
+export function cssUrls (cssText, cssPath) {
+  const noComments = cssText.replace(/\/\*[\s\S]*?\*\//g, '')
+  const dir = cssPath.includes('/') ? cssPath.slice(0, cssPath.lastIndexOf('/')).split('/') : []
+  const out = []
+  for (const m of noComments.matchAll(/url\(\s*(['"]?)([^'")]+?)\1\s*\)/gi)) {
+    const ref = m[2].trim()
+    if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) continue
+    const parts = ref.startsWith('/') ? [] : [...dir]   // a root-relative url() starts at the site root, not the stylesheet's folder
+    let outside = false
+    for (const seg of ref.split('#')[0].split('?')[0].replace(/^\//, '').split('/')) {
+      if (seg === '' || seg === '.') continue
+      if (seg === '..') { if (!parts.length) { outside = true; break } parts.pop() } else parts.push(seg)
+    }
+    const path = parts.join('/')
+    if (!outside && path && !out.includes(path)) out.push(path)
+  }
+  return out
+}
+
 /**
  * The loop, with every outside effect injected so the self-test can drive it without a network or a clock.
  *   readTag(path) -> Buffer          fetchLive(path) -> { status, body: Buffer }          sleep(ms)          now() -> ms
@@ -127,6 +149,9 @@ async function main () {
     for (const p of EXTRA_FILES) if (inTag(p) && !files.includes(p)) files.push(p)
     for (const mf of files.filter(p => p.endsWith('.webmanifest') && inTag(p))) {
       for (const p of manifestIcons(git('show', `${rev}:${mf}`).toString('utf8'), mf)) if (!files.includes(p)) files.push(p)
+    }
+    for (const css of files.filter(p => p.endsWith('.css') && inTag(p))) {
+      for (const p of cssUrls(git('show', `${rev}:${css}`).toString('utf8'), css)) if (!files.includes(p)) files.push(p)
     }
   } catch (e) { console.error(`verify-live: cannot read index.html from ${args.tag}: ${e.message}`); process.exit(2) }
   const missingInTag = files.filter(p => !inTag(p))

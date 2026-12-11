@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
-import { appFiles, manifestIcons, verify } from './verify-live.mjs'
+import { appFiles, manifestIcons, cssUrls, verify } from './verify-live.mjs'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'verify-live.mjs')
 let failures = 0
@@ -49,6 +49,20 @@ const check = (label, ok, extra = '') => { if (!ok) { failures++; console.log(` 
   const up = manifestIcons(JSON.stringify({ icons: [{ src: '../x.png' }, { src: 'icons/../../.env' }, { src: 'icons/ok.png' }] }), 'app/m.webmanifest')
   check('manifestIcons: a path with .. is skipped, never resolved outside the manifest\'s folder',
     JSON.stringify(up) === JSON.stringify(['app/icons/ok.png']), JSON.stringify(up))
+}
+
+// ---- cssUrls: the files a stylesheet loads through url(), resolved against its own folder (2026-12-11, the self-hosted font)
+{
+  const css = `@font-face { src: url('../fonts/inter-latin.woff2') format('woff2'); }
+/* url('../fonts/commented-out.woff2') */
+.a { background: url(../img/x.png?v=2#frag) } .b { background: url("data:image/svg+xml;utf8,<svg/>") }
+.c { background: url(https://cdn.example/y.png) } .d { mask: url(#m) } .e { background: url( "../img/x.png" ) }
+.f { background: url(/icons/root.png) } .g { background: url(../../escape.png) } .h { background: url(./local.png) }`
+  const got = cssUrls(css, 'css/main.css')
+  check('cssUrls: local url()s only, resolved from the stylesheet folder, query/fragment stripped, deduped; comments, data:, third-party, fragments and escapes above the root skipped',
+    JSON.stringify(got) === JSON.stringify(['fonts/inter-latin.woff2', 'img/x.png', 'icons/root.png', 'css/local.png']), JSON.stringify(got))
+  check('cssUrls: a stylesheet at the root resolves from the root', JSON.stringify(cssUrls(`x{src:url(fonts/a.woff2)}`, 'main.css')) === JSON.stringify(['fonts/a.woff2']))
+  check('cssUrls: a stylesheet with no url() yields nothing', cssUrls('body{color:red}', 'css/main.css').length === 0)
 }
 
 // ---- verify(): the loop, with a fake clock and fake network

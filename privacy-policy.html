@@ -14,9 +14,12 @@
       document.documentElement.setAttribute('data-theme', t)
     })()
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
+    /* Inter, self-hosted (2026-12-11): the same two rules as css/main.css, with paths from the site root. */
+    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 300 700; font-display: swap; src: url('fonts/inter-latin-ext.woff2') format('woff2');
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+    @font-face { font-family: 'Inter'; font-style: normal; font-weight: 300 700; font-display: swap; src: url('fonts/inter-latin.woff2') format('woff2');
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
     :root { color-scheme: dark; --p-bg: #11131a; --p-card: #1a1d27; --p-ink: #eef0f6; --p-body: #c9cedb; --p-muted: #9aa3b5; --p-accent: #8387f7; --p-on-accent: #0b0c12; --p-hl-bg: #262b4d; --p-shadow: rgba(0,0,0,.45); }
     :root[data-theme="light"] { color-scheme: light; --p-bg: #f8f9fc; --p-card: #fff; --p-ink: #1a1a2e; --p-body: #374151; --p-muted: #6b7280; --p-accent: #6366f1; --p-on-accent: #fff; --p-hl-bg: #f0f0ff; --p-shadow: rgba(0,0,0,.07); }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }

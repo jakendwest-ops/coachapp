@@ -103,21 +103,23 @@ jobs:
       - uses: actions/configure-pages@v5
       # PUBLISH ONLY WHAT THE APP SERVES (2026-12-10). Until then this uploaded the whole checkout: tests/, scripts/, docs/, .claude/
       # and two old HTML pages (modal-preview.html, a docs/archive page) were served beside the app. Anything new the app loads
-      # must be added to the copy below. The next step refuses the deploy if a file index.html or the manifest names is missing;
-      # a file reached only from JS (fetch, new Audio) or a CSS url() is NOT checked (none exist on 2026-12-10).
+      # must be added to the copy below. The next step refuses the deploy if a file index.html, the manifest or a stylesheet's url()
+      # names is missing; a file reached only from JS (fetch, new Audio) is NOT checked (none exist on 2026-12-11).
       - name: Assemble the site (app files only)
         run: |
           mkdir _site
           cp index.html 404.html privacy-policy.html manifest.webmanifest _site/
-          cp -r css js icons _site/
-      # The same file list verify-live.mjs compares after a release: index.html, every local file it loads, the manifest's icons.
+          cp -r css js icons fonts _site/
+      # The same file list verify-live.mjs compares after a release: index.html, every local file it loads, the manifest's icons,
+      # and every url() in a stylesheet it loads (the self-hosted font, 2026-12-11).
       - name: Every file the app loads is in the site
         run: |
           node --input-type=module <<'EOF'
           import { readFileSync, existsSync } from 'node:fs'
-          import { appFiles, manifestIcons } from './scripts/verify-live.mjs'
+          import { appFiles, manifestIcons, cssUrls } from './scripts/verify-live.mjs'
           const files = appFiles(readFileSync('_site/index.html', 'utf8'))
           for (const mf of files.filter(p => p.endsWith('.webmanifest'))) files.push(...manifestIcons(readFileSync('_site/' + mf, 'utf8'), mf))
+          for (const css of files.filter(p => p.endsWith('.css'))) files.push(...cssUrls(readFileSync('_site/' + css, 'utf8'), css))
           files.push('privacy-policy.html', '404.html')
           const all = [...new Set(files)]
           const missing = all.filter(p => !existsSync('_site/' + p))

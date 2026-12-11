@@ -10,9 +10,8 @@
  *    signed-in user's session. The tree had four such hosts (two pinned, hash-checked CDNs for scripts, Google Fonts for
  *    a stylesheet, and the app's own address). A fifth -- an analytics snippet, a widget, a font from somewhere else --
  *    cannot arrive without an edit to this file, which is a visible, reviewable decision.
- *      TEMPORARY: fonts.googleapis.com. It is the one host that is a leak rather than a dependency (no integrity hash is
- *      possible on a stylesheet, and every page view tells Google who loaded it). The plan is to self-host the font and
- *      DELETE that line here; when it is gone the line fails the build if it comes back.
+ *      fonts.googleapis.com was allowed here as TEMPORARY until 2026-12-11, when the font was self-hosted (fonts/) and the
+ *      entry deleted: a Google Fonts link anywhere in the shipped files now fails the build.
  *
  * 2. Every server function the browser calls has its SOURCE in the repo, and any function that holds the service-role key
  *    resolves WHO IS CALLING (auth.getUser) inside its request handler before it uses that client. supabase/functions/
@@ -46,7 +45,6 @@ const ALLOWED_HOSTS = {
   'jakendwest-ops.github.io': 'the app\'s own address (invite redirect)',
   'www.w3.org': 'an XML/SVG namespace string, never requested',
   'ico.org.uk': 'a hyperlink in the privacy policy, not a load',
-  'fonts.googleapis.com': 'TEMPORARY - the Inter stylesheet; leaks every visitor\'s IP to Google; to be self-hosted and this line deleted',
 }
 
 // A function the browser calls whose source is not in the repo. Dated; delete the line when the source is committed. Empty since 2026-10-25, when invite-client's
