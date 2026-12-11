@@ -84,7 +84,12 @@ Rules 2 and 3 are also enforced by hooks (`guardrails.mjs`, `claim-check.mjs`); 
 6. An absolute instruction ("I don't want X", "no exceptions") is executed fully, first pass. State any cost AFTER doing it.
 7. Minimise shell calls: each fires two hooks, and on this Windows machine each hook opens a console window. Use file tools
    and batch shell work into one script.
-8. Before building anything: present ONE summary of every file, change and SQL statement, and wait for "approved". Silence or "looks good" is not approval.
+8. Before building anything, ONE plain-English plan, then wait for "approved" (silence or "looks good" is not approval). Four parts:
+   what I think Jake is asking for, in my words; **Included**: every file, change and SQL statement; **Not included**: anything
+   his words could reasonably cover that I am leaving out, and why (required when he says "everything", "all" or "fully");
+   **Done looks like**: what will be true at the end. When finished, report against his original words: done, not done, and
+   anything that changed from the plan. (Why: 2026-09-15 "move everything to the repo" moved the Vault's docs; the live
+   database never moved, and that limit sat in file headers, never said to him.)
 9. Before every commit, the blast-radius sweep: every other caller of what changed; coach, client AND solo; every exercise type (cardio, timed, unilateral, %1RM, bodyweight); empty, zero and null; what the old code hid that the new code exposes; which spec covers the changed line.
 
 ## Docs
