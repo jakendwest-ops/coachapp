@@ -4,12 +4,14 @@ status: open
 priority: medium
 reported: 2026-12-11
 status_detail: "UNREPRODUCED 2026-12-11. The v2026.12.6 release gate refused because tests/pb-consolidation-2026-08-17.spec.js:197 failed on both attempts in one full run (1807 passed, 1 failed, 1 flaky, 4 skipped, 1.6 h). It then passed 15 of 15 alone with retries off, 11 of 11 as a whole file, and in a replay of the first 775 tests in suite order (772 passed, that test in the same position). The failing run's screenshots and video were lost, so the cause is unproven. No release code touches this path."
-closing_conditions: "Either the cause is found and pinned by a test that goes red before a fix and green after, or Jake accepts it as an unreproduced timing flake (status unverified-accepted). A green re-run alone does not close it."
 ---
 
 # The "savePerformanceLog fails closed" test failed twice in one full suite run, and will not fail again
 
 Found by Claude when the v2026.12.6 release gate refused, 2026-12-11. Not reported by Jake.
+
+**Closes when:** the cause is found and pinned by a test that goes red before a fix and green after, or Jake accepts it as an unreproduced
+timing flake. A green re-run alone does not close it.
 
 ## What happened
 
