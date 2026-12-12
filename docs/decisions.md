@@ -6,6 +6,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-12** — A superset's two rests are stored in its members' own set rests (all but the last: between; the last: round), where the
+logger already reads a rest (rejected: a superset-rest column or table, which needs SQL, a migration and every copy path to carry it).
+
 **2026-12-10** — From the audit (Jake approved): Pages publishes only the app's files, assembled into `_site` and checked against
 `verify-live.mjs`'s list (rejected: the whole checkout; a list of exclusions); passwords need 10+ characters; Node's major lives in `.nvmrc` only.
 
