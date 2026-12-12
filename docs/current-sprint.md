@@ -13,7 +13,7 @@ Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 ## In flight
 
 Jake's order (2026-12-01): calories on Progress (C2), then supersets ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md));
-each needs his "approved". Waiting on Jake: a phone check of v2026.12.4-6 (the sheet and its chips, the logger, a 9-character password refused), his Sound check log from a real workout, and the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
+each needs his "approved". Waiting on Jake: a phone check of v2026.12.4-5 (the logger; chips and the 9-character password confirmed 2026-12-12), his Sound check log from a real workout, and the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
 
 ## Requires Validation
 
