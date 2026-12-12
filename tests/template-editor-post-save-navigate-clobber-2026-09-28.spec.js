@@ -14,9 +14,12 @@ const { loginAsPT } = require('./helpers')
 // a raw document.getElementById('main-content') reference captured once at call time, never through
 // navigate()'s _pageScopedContainer — so it has none of the staleness protection every navigate()-dispatched
 // render has had since 2026-09-04.
+//
+// 2026-12-12: a successful Save with nothing to ask no longer repaints a second time (save-and-workouts-speed-2026-12-12.spec.js), so this
+// test starts the un-awaited repaint itself, with the call the "Apply to other sessions?" dialogue's own buttons still make.
 const TAG = '[E2E-POSTSAVECLOBBER]'
 
-test('after a successful save, the propagation chain\'s abandoned repaint must not clobber a page the user has already navigated to', async ({ page }) => {
+test('after a successful save, an un-awaited repaint must not clobber a page the user has already navigated to', async ({ page }) => {
   await loginAsPT(page)
   const stamp = Date.now()
   const before = `${TAG} ${stamp}`
@@ -34,12 +37,11 @@ test('after a successful save, the propagation chain\'s abandoned repaint must n
   }, { before })
 
   try {
-    // Open with NO ctx — a plain Library open. Neither ctx.isClientPlan nor ctx.programId is set, so
-    // _checkSiblingPropagation takes its final fallback branch, the un-awaited one.
+    // Open with NO ctx — a plain Library open.
     await page.evaluate((id) => openTemplate(id), fx.templateId)
     await expect.poll(() => page.evaluate(() => window._templateDraft?.templateId)).toBe(fx.templateId)
 
-    // Gate the SECOND fetch of this template's full row (the redundant, un-awaited repaint) so the race
+    // Gate the SECOND fetch of this template's full row (the un-awaited repaint) so the race
     // window is deterministic. The FIRST fetch — saveTemplateDraft's own `await openTemplate(targetId, d.ctx)`
     // — passes straight through.
     let calls = 0
@@ -63,10 +65,9 @@ test('after a successful save, the propagation chain\'s abandoned repaint must n
     }, after)
     const saved = await page.evaluate(() => saveTemplateDraft())
     expect(saved, 'Save must report success').toBe('ok')
-    // Not asserted synchronously: the fallback's own openTemplate() call is fired (not awaited) deep
-    // inside _checkSiblingPropagation, so by the time saveTemplateDraft() resolves its underlying fetch
-    // may not have reached the network layer yet — asserting `calls === 2` here was flaky. Its actual
-    // arrival is instead proven below by `calls` reaching 2 before the final checks.
+    // Fired, not awaited, as the dialogue's buttons do it. Its fetch is held at the gate above, so asserting `calls === 2` here would race the
+    // request leaving the page; its arrival is proven below by `calls` reaching 2 before the final checks.
+    await page.evaluate((id) => { _afterSiblingStep(id, null) }, fx.templateId)
 
     // The draft is clean right after a successful save, so nothing blocks an immediate navigation away —
     // exactly what a user clicking straight to another tab after Save does. The EDITOR's own markup

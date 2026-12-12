@@ -1,0 +1,233 @@
+const { test, expect } = require('./fixtures')
+const { loginAsPT, loginAsClient, soloReady, clickVisible } = require('./helpers')
+
+// docs/bugs/2026-12-12-saving-a-workout-and-opening-workouts-feel-slow.md
+//   Save: a workout opened from a plan was read back from the database twice when there was nothing to ask, and the "who has copies" lookup only
+//   started after the first read-back.
+//   Workouts page (client and Personal view): nothing was drawn until every read was back, so the dashboard stayed on screen after the tap.
+// Each test builds its own rows, named with a tag no other spec uses, and removes them by that tag.
+const TAG = '[E2E] speed-'
+
+// kind 'plan': one plan session in one slot. 'shared': the same workout in two slots, so Save gives this slot its own copy first.
+// 'sibling': a second week's copy of the session, so Save has a question to ask. 'client-plan': a client's own copy of a plan session.
+// 'library': a workout in no plan.
+const makeFixture = (page, tag, kind, { personal = false } = {}) => page.evaluate(async ({ tag, kind, personal }) => {
+  const must = (step, { data, error }) => { if (error || !data) throw new Error(`fixture "${step}" failed: ${error?.code || 'no row'}`); return data }
+  const newTemplate = async extra => {
+    const t = must('template', await db.from('workout_templates').insert({ coach_id: currentUser.id, is_personal: personal, name: tag, ...extra }).select('id, family_id').single())
+    must('exercise', await db.from('workout_template_exercises').insert({ template_id: t.id, exercise_name: 'Bench', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 0, sets_json: [{ repsMin: '5' }] }).select('id'))
+    return t
+  }
+  if (kind === 'library') { const t = await newTemplate({}); return { templateId: t.id } }
+  const prog = must('program', await db.from('programs').insert({ coach_id: currentUser.id, is_personal: personal, name: tag }).select('id').single())
+  const phase = must('phase', await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single())
+  const master = await newTemplate({ program_id: prog.id })
+  const slot = async (templateId, day, week) => must('slot', await db.from('program_phase_workouts').insert({ phase_id: phase.id, template_id: templateId, day_of_week: day, day_label: 'Day', session_order: 1, week_number: week }).select('id').single())
+  const first = await slot(master.id, 1, 1)
+  const fx = { templateId: master.id, progId: prog.id, phaseId: phase.id, slotId: first.id }
+  if (kind === 'shared') await slot(master.id, 3, 1)
+  if (kind === 'sibling') await slot((await newTemplate({ program_id: prog.id, family_id: master.family_id })).id, 1, 2)
+  if (kind === 'client-plan') {
+    const client = must('client', await db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).not('user_id', 'is', null).order('created_at').limit(1).single())
+    const copy = await newTemplate({ client_id: client.id })
+    const cp = must('assignment', await db.from('client_programs').insert({ client_id: client.id, program_id: prog.id }).select('id').single())
+    must('copy slot', await db.from('client_program_workouts').insert({ client_program_id: cp.id, program_phase_workout_id: first.id, workout_template_id: copy.id, week_number: 1 }).select('id'))
+    Object.assign(fx, { templateId: copy.id, clientId: client.id, clientName: client.full_name, clientProgramId: cp.id })
+  }
+  return fx
+}, { tag, kind, personal })
+
+// Removes everything made under the tag, found by name, so a fixture that failed half way is removed too, as is the copy a shared-slot Save
+// makes (it keeps the name). Returns how many workouts and plans went.
+const cleanUp = (page, tag) => page.evaluate(async tag => {
+  const ids = r => (r.data || []).map(x => x.id)
+  const plans = ids(await db.from('programs').select('id').eq('coach_id', currentUser.id).eq('name', tag))
+  const phases = ids(await db.from('program_phases').select('id').in('program_id', plans))
+  const assigned = ids(await db.from('client_programs').select('id').in('program_id', plans))
+  await db.from('client_program_workouts').delete().in('client_program_id', assigned)
+  await db.from('client_programs').delete().in('id', assigned)
+  await db.from('program_phase_workouts').delete().in('phase_id', phases)
+  const workouts = ids(await db.from('workout_templates').select('id').eq('coach_id', currentUser.id).eq('name', tag))
+  await db.from('workout_template_exercises').delete().in('template_id', workouts)
+  const goneWorkouts = ids(await db.from('workout_templates').delete().in('id', workouts).eq('coach_id', currentUser.id).select('id')).length
+  await db.from('program_phases').delete().in('id', phases)
+  const gonePlans = ids(await db.from('programs').delete().in('id', plans).eq('coach_id', currentUser.id).select('id')).length
+  return { workouts: goneWorkouts, plans: gonePlans }
+}, tag)
+
+const openFixture = (page, fx) => page.evaluate(fx => openTemplate(fx.templateId,
+  fx.clientId ? { backTo: 'client', clientId: fx.clientId, clientName: fx.clientName, clientProgramId: fx.clientProgramId }
+    : fx.progId ? { programId: fx.progId, phaseWorkoutId: fx.slotId } : {}), fx)
+
+// The reads that matter here: 'reload' is the editor reading a workout back, 'copies' is the "who has copies of this" lookup. Each with the workout's id.
+function recordReads (page) {
+  const seen = []
+  page.on('request', req => {
+    if (req.method() !== 'GET') return
+    const u = new URL(req.url()), table = u.pathname.split('/rest/v1/')[1]
+    const q = name => u.searchParams.get(name) || ''
+    if (table === 'workout_templates' && q('select') === '*,workout_template_exercises(*)') seen.push({ kind: 'reload', id: q('id').replace('eq.', '') })
+    if (table === 'program_phase_workouts' && q('template_id').startsWith('in.(')) seen.push({ kind: 'copies', id: q('template_id').slice(4, -1) })
+  })
+  return seen
+}
+
+const stageNote = page => page.evaluate(() => { window._templateDraft.exercises[0].notes = 'speed check'; _renderSaveWorkoutButton() })
+
+// Opens the fixture's workout, changes one note, and taps "Save workout". Resolves once the app says it saved, with the reads that Save made.
+async function saveAndRecord (page, fx) {
+  await openFixture(page, fx)
+  await stageNote(page)
+  const seen = recordReads(page)
+  await page.click('#save-template-draft-btn')
+  await expect(page.locator('#app-toast')).toContainText('Workout saved')
+  const id = await page.evaluate(() => window._templateDraft.templateId)      // a shared workout is saved as this slot's own copy, under a new id
+  return { seen: seen.slice(), id }
+}
+
+const reloadsOf = (r, id = r.id) => r.seen.filter(s => s.kind === 'reload' && s.id === id).length
+
+async function expectSaved (page, id) {
+  await expect(page.locator('#main-content #template-exercise-list')).toContainText('Bench')
+  await expect(page.locator('#save-template-draft-btn')).toHaveCount(0)
+  const notes = await page.evaluate(async id => (await db.from('workout_template_exercises').select('notes').eq('template_id', id)).data.map(r => r.notes), id)
+  expect(notes).toEqual(['speed check'])
+}
+
+test.describe('Save of a workout', () => {
+  let tag = null
+  // The tag is set before anything is written, so a failure part way through still cleans up.
+  const build = (page, kind, opts) => { tag = TAG + Date.now(); return makeFixture(page, tag, kind, opts) }
+  test.afterEach(async ({ page }) => {
+    if (!tag) return
+    const made = tag
+    tag = null
+    const gone = await cleanUp(page, made)
+    expect(gone.workouts, 'the fixture workouts must be removed').toBeGreaterThan(0)
+  })
+
+  test('a plan session is read back once after Save, not twice', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    const r = await saveAndRecord(page, fx)
+    expect(reloadsOf(r)).toBe(1)
+    await expectSaved(page, r.id)
+  })
+
+  test('the "who has copies" lookup is sent before the workout is read back', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    const { seen, id } = await saveAndRecord(page, fx)
+    const order = seen.filter(s => s.id === id).map(s => s.kind)
+    expect(order.slice(0, 2)).toEqual(['copies', 'reload'])
+  })
+
+  test('Personal view: the same Save reads back once, lookup first', async ({ page }) => {
+    await soloReady(page)
+    const fx = await build(page, 'plan', { personal: true })
+    const r = await saveAndRecord(page, fx)
+    expect(r.seen.filter(s => s.id === r.id).map(s => s.kind)).toEqual(['copies', 'reload'])
+    await expectSaved(page, r.id)
+  })
+
+  test('a workout shared by two days: the lookup and the one read-back are for this day\'s new copy', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'shared')
+    const r = await saveAndRecord(page, fx)
+    expect(r.id, 'Save gave this day its own copy').not.toBe(fx.templateId)
+    expect(r.seen.filter(s => s.id === r.id).map(s => s.kind)).toEqual(['copies', 'reload'])
+    await expectSaved(page, r.id)
+  })
+
+  test('a client\'s own plan copy is read back once after Save', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'client-plan')
+    const r = await saveAndRecord(page, fx)
+    expect(reloadsOf(r)).toBe(1)
+    expect(r.seen.filter(s => s.kind === 'copies'), 'a client plan has no copies of its own to look up').toEqual([])
+    await expectSaved(page, r.id)
+  })
+
+  test('a workout in no plan is read back once after Save', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'library')
+    const r = await saveAndRecord(page, fx)
+    expect(reloadsOf(r)).toBe(1)
+    await expectSaved(page, r.id)
+  })
+
+  test('after a question is answered the workout is still read back', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'sibling')
+    await openFixture(page, fx)
+    await stageNote(page)
+    const seen = recordReads(page)
+    await page.click('#save-template-draft-btn')
+    await expect(page.locator('#propagate-modal')).toBeVisible()
+    const before = seen.filter(s => s.kind === 'reload').length
+    await page.click('#propagate-modal button:has-text("Just this session")')
+    await expect.poll(() => seen.filter(s => s.kind === 'reload').length).toBe(before + 1)
+    await expect(page.locator('#main-content #template-exercise-list')).toContainText('Bench')
+  })
+
+  test('if the read-back fails, it is tried again', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await openFixture(page, fx)
+    await stageNote(page)
+    const seen = recordReads(page)
+    let refused = false
+    await page.route('**/rest/v1/workout_templates?*', async route => {
+      const u = new URL(route.request().url())
+      if (!refused && u.searchParams.get('select') === '*,workout_template_exercises(*)') {
+        refused = true
+        return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"simulated failure"}' })
+      }
+      return route.continue()
+    })
+    await page.click('#save-template-draft-btn')
+    await expect(page.locator('#app-toast')).toContainText('Workout saved')
+    expect(refused).toBe(true)
+    expect(seen.filter(s => s.kind === 'reload').length).toBe(2)
+    await expectSaved(page, fx.templateId)
+  })
+})
+
+// Holds the plan read back until the page has been looked at, so "something is on screen" cannot pass just because the reads were quick.
+async function holdPlanRead (page) {
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/rest/v1/client_programs*', async route => { await held; await route.continue() })
+  return () => release()
+}
+
+test.describe('Workouts page', () => {
+  const title = page => page.locator('#main-content h1.page-title')
+  const loading = page => page.locator('#main-content .loading-state')
+
+  for (const [who, signIn] of [['coached client', loginAsClient], ['Personal view', soloReady]]) {
+    test(`${who}: tapping Workouts changes the screen before the reads are back`, async ({ page }) => {
+      await signIn(page)
+      const release = await holdPlanRead(page)
+      try {
+        await clickVisible(page, '[data-page="workouts"]')
+        await expect(title(page)).toHaveText('Workouts')
+        await expect(loading(page)).toBeVisible()
+      } finally { release() }
+      await expect(loading(page)).toHaveCount(0)
+      await expect(title(page)).toHaveText('Workouts')
+    })
+  }
+
+  test('Personal view: History says History while it loads', async ({ page }) => {
+    await soloReady(page)
+    const release = await holdPlanRead(page)
+    try {
+      await page.evaluate(() => openTrainHistory())
+      await expect(title(page)).toHaveText('History')
+      await expect(loading(page)).toBeVisible()
+    } finally { release() }
+    await expect(loading(page)).toHaveCount(0)
+    await expect(page.locator('#train-history-list, [data-history-empty]').first()).toBeVisible()
+  })
+})

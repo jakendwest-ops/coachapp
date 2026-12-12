@@ -827,6 +827,8 @@ async function renderClientWorkoutsPage(el) {
   // The solo account's OWN page gets the new layout (Jake, 2026-10-12, from the prototype): start buttons, Up next, its plan folded away, Your workouts, Recent
   // sessions. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
   const isOwn = !!window._soloClientId && clientId === window._soloClientId
+  // Say something on the tap: the page below is drawn only when every read is back, and until then the previous page stayed on screen.
+  el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div><div class="loading-state">Loading…</div>`
   const yourWorkoutsRead = isOwn && !wantHistory ? _yourWorkoutsData(clientId) : null      // started with the reads below, awaited where it is drawn
 
   const [{ data: logs }, { data: cpAssignments }] = await Promise.all([
@@ -1667,8 +1669,8 @@ function _toDraftRow(row) {
 async function openTemplate(id, ctx = {}) {
   // A propagation-triggered repaint for the SAME template must never clobber a draft that's still
   // genuinely dirty. saveTemplateDraft's own partial-failure recovery re-stages whatever didn't yet
-  // reach the database, and several _checkSiblingPropagation "nothing to propagate" branches call
-  // openTemplate(templateId, ctx) fire-and-forget -- without this guard, that repaint (a real network
+  // reach the database, and _afterSiblingStep (after a partial failure or a dialogue answer) calls
+  // openTemplate -- without this guard, that repaint (a real network
   // round-trip) lands moments later and silently discards the re-staged pending changes, with no
   // signal to the user that anything was lost (found by the 2026-09-16 scoped re-review). Every
   // legitimate caller either targets a DIFFERENT id (a fresh navigation) or calls openTemplate only
@@ -1718,8 +1720,8 @@ async function openTemplate(id, ctx = {}) {
   // none of that guard's protection against landing after the app has moved on. Two ways this specific
   // await can go stale: a NEWER openTemplate call (a different id) has since started -- window._openTemplateId
   // no longer matches -- or the user navigated to a different top-level page entirely, most commonly an
-  // un-awaited repaint fired by _checkSiblingPropagation's final fallback (app-workouts.js, the
-  // no-propagation-target branch) landing after saveTemplateDraft's own caller already moved on. Found
+  // un-awaited repaint fired by _afterSiblingStep (a dialogue answer, or _applyToAllSessions) landing
+  // after the user already moved on. Found
   // via docs/bugs/2026-08-07-programs-builder-major-slowdown-editing-a-cardio-workout-and-*.md: a
   // successful Save immediately followed by navigating away let this exact abandoned repaint overwrite
   // whatever page the user had already reached. Refused loudly, matching _pageScopedContainer's own
@@ -1781,6 +1783,7 @@ async function openTemplate(id, ctx = {}) {
   `
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()
+  return true      // drawn. Every other way out returns undefined, so Save's follow-up draws it
 }
 
 function _renderTemplateExerciseList() {
@@ -4717,6 +4720,10 @@ async function saveTemplateDraft() {
     showToast('Save failed — workout not found or permission denied.', 'warn')
     return 'refused'
   }
+  // Who has copies of this session is read from plan slots and assignments, which none of the writes below touch, so it starts now
+  // and is awaited where it is needed. Same condition as _checkClientPlanPropagation's own.
+  const copiesRead = d.ctx?.programId && !d.ctx.isClientPlan ? _assignedCopiesForSession([targetId], savedAsRole) : undefined
+  copiesRead?.catch(() => {})      // awaited later; an early failure is not an unhandled one
 
   const diff = _diffTemplateDraft(d)
   const changes = []
@@ -4862,7 +4869,7 @@ async function saveTemplateDraft() {
     // no-override re-entry, and an unset/stale value there would propagate a DIFFERENT save's changes
     // into sibling sessions (found by the 2026-09-16 scoped re-review).
     window._lastExerciseChanges = changes
-    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole)
+    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead })
     return 'failed'
   }
 
@@ -4877,9 +4884,11 @@ async function saveTemplateDraft() {
 
   window._lastExerciseChanges = changes
   _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
-  await openTemplate(targetId, d.ctx)
+  // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's (Back then
+  // "Keep editing", or a retry after a part-failed Save gave the day its own copy). The follow-up below must then draw, or a dead Save button stays.
+  const redrawn = (await openTemplate(targetId, d.ctx)) === true
   _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
-  if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole)
+  if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn })
   // The button just vanished before. Not over a propagation question (a toast hid the last line of one on a phone) and not over a propagation error's own message.
   if (!document.querySelector('.modal-overlay') && !document.getElementById('app-toast')) showToast('Workout saved', 'success')
   return 'ok'
@@ -5052,7 +5061,9 @@ async function _assignedCopiesForSession(masterTemplateIds, roleOverride) {
 // change which role's rules apply to an edit that was already staged and committed under a DIFFERENT
 // one (found by the 2026-09-16 scoped re-review, following the earlier 2026-09-15 fix that reordered
 // switchView but didn't close this async window).
-async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverride, roleOverride) {
+// copiesRead is the _assignedCopiesForSession lookup saveTemplateDraft already started for this template and role. redrawn: Save has
+// just drawn this workout, so if nothing is asked there is nothing to draw again.
+async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverride, roleOverride, /** @type {{copiesRead?: Promise<any>, redrawn?: boolean}} */ { copiesRead, redrawn = false } = {}) {
   const ctx = ctxOverride || window._templateCtx
   const changes = changesOverride !== undefined ? changesOverride : window._lastExerciseChanges
   const role = roleOverride !== undefined ? roleOverride : currentProfile?.role
@@ -5071,7 +5082,7 @@ async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverr
   // the explicit prompt below). Skipping the block removed the prompt AND stopped syncing solo's own
   // self-assigned plan — the only copy a solo user actually trains from. Caught by pre-push review.
   if (changes?.length && ctx?.programId && !ctx.isClientPlan) {
-    const copies = await _assignedCopiesForSession([templateId], role)
+    const copies = await (copiesRead || _assignedCopiesForSession([templateId], role))
     let soloPropFailures = 0
     if (copies.soloSelfIds.length) {
       for (const change of changes) soloPropFailures += (await _applyChangeToTemplates(change, copies.soloSelfIds)) || 0
@@ -5089,7 +5100,7 @@ async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverr
     }
   }
 
-  return _checkSiblingPropagation(templateId, ctx, changes)
+  return _checkSiblingPropagation(templateId, ctx, changes, redrawn)
 }
 
 // The last step of every Save that reaches the copies question (or would have, with no copies to offer):
@@ -5098,12 +5109,15 @@ async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverr
 // otherwise reopen the workout. laterIds/laterNames come from _applyToAllSessions.
 // priorFailures: copies the "Update all copies" step failed to write. Carried into the clients answer so its
 // success toast cannot replace that error (showToast keeps one node).
-function _afterSiblingStep(templateId, ctx, laterIds = [], laterNames = [], priorFailures = 0) {
+// redrawn: Save drew this workout just now and nothing was asked, so reading it back again would only flash "Loading…". The dialogue
+// buttons and _applyToAllSessions leave it false: the user has answered something first.
+function _afterSiblingStep(templateId, ctx, laterIds = [], laterNames = [], priorFailures = 0, redrawn = false) {
   const p = /** @type {any} */ (window)._pendingClientCopyProp
   const thisWeek = new Set(p?.ids || [])
   const ids = [...new Set([...thisWeek, ...laterIds])]
   if (!ids.length) {
     ;/** @type {any} */ (window)._pendingClientCopyProp = null
+    if (redrawn) return
     return openTemplate(templateId, ctx || window._templateCtx)
   }
   const names = [...new Set([...(p?.names || []), ...laterNames])]
@@ -5231,8 +5245,10 @@ function _propagateModalHtml ({ templateId, name, count, label, unlinked = 0, ch
     `
 }
 
-async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride) {
+async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride, redrawn = false) {
   const ctx = ctxOverride || window._templateCtx
+  // Every way out that has no question of its own about sibling copies.
+  const _noSiblingQuestion = () => _afterSiblingStep(templateId, ctx, [], [], 0, redrawn)
 
   // op-aware wording. The body used to hardcode "Only the exercise you changed will be applied", which
   // became a lie the moment renames started flowing through here — in the one dialogue that has to be
@@ -5313,11 +5329,14 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
 
   // Client plan propagation
   if (ctx?.isClientPlan && ctx.clientProgramId) {
-    const { data: tmpl } = await db.from('workout_templates').select('name').eq('id', templateId).single()
-    if (!tmpl) return _afterSiblingStep(templateId, ctx)
-    const { data: siblings } = await db.from('client_program_workouts')
-      .select('workout_template_id, week_number, workout_templates(id, name, family_id), program_phase_workouts(phase_id, program_phases(order_index))')
-      .eq('client_program_id', ctx.clientProgramId)
+    // Two reads that need nothing from each other, sent together.
+    const [{ data: tmpl }, { data: siblings }] = await Promise.all([
+      db.from('workout_templates').select('name').eq('id', templateId).single(),
+      db.from('client_program_workouts')
+        .select('workout_template_id, week_number, workout_templates(id, name, family_id), program_phase_workouts(phase_id, program_phases(order_index))')
+        .eq('client_program_id', ctx.clientProgramId),
+    ])
+    if (!tmpl) return _noSiblingQuestion()
     const linked = _targets(siblings || [], r => r.workout_template_id)
     const unlinked = _unlinkedSameNameCount(siblings || [], r => r.workout_template_id, templateId, tmpl.name, linked)
     // A client copy's slot carries its own week_number; its phase comes through the master slot it was cloned
@@ -5333,7 +5352,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
     // shipped one XSS from putting a session name somewhere that did not escape it.
     if (!targets.length) {
       _noTargetsNote(unlinked, earlier, unknown)
-      return _afterSiblingStep(templateId, ctx)
+      return _noSiblingQuestion()
     }
     ;/** @type {any} */ (window)._propagateTargets = targets
     ;/** @type {any} */ (window)._propagateChanges = changes
@@ -5345,11 +5364,13 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
   // — Jake's explicit choice, 2026-08-14: a client's live assigned plan is never swept in here, it keeps
   // its own separate prompt (#2) which names the clients affected before touching anything.
   if (ctx?.programId) {
-    const { data: tmpl } = await db.from('workout_templates').select('name').eq('id', templateId).single()
-    if (!tmpl) return _afterSiblingStep(templateId, ctx)
-    const { data: phases } = await db.from('program_phases').select('id, order_index').eq('program_id', ctx.programId)
+    const [{ data: tmpl }, { data: phases }] = await Promise.all([
+      db.from('workout_templates').select('name').eq('id', templateId).single(),
+      db.from('program_phases').select('id, order_index').eq('program_id', ctx.programId),
+    ])
+    if (!tmpl) return _noSiblingQuestion()
     const phaseIds = (phases || []).map(p => p.id)
-    if (!phaseIds.length) return _afterSiblingStep(templateId, ctx)
+    if (!phaseIds.length) return _noSiblingQuestion()
     const phaseOrder = new Map((phases || []).map(p => [p.id, p.order_index ?? 0]))
     const { data: pws } = await db.from('program_phase_workouts')
       .select('template_id, phase_id, week_number, workout_templates(id, name, family_id)')
@@ -5363,7 +5384,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
       r => phaseOrder.has(r.phase_id) ? [phaseOrder.get(r.phase_id), r.week_number || 1] : null, linked)
     if (!targets.length) {
       _noTargetsNote(unlinked, earlier, unknown)
-      return _afterSiblingStep(templateId, ctx)
+      return _noSiblingQuestion()
     }
     ;/** @type {any} */ (window)._propagateTargets = targets
     ;/** @type {any} */ (window)._propagateChanges = changes
@@ -5371,7 +5392,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
     return
   }
 
-  _afterSiblingStep(templateId, ctx)
+  _noSiblingQuestion()
 }
 
 // A periodization clone is named `${base} — W2`. When the base session is renamed, the clone must keep
