@@ -53,21 +53,35 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
 ## C2, built 2026-12-12 (Jake: "Approved"; not released)
 
 - **The reads.** `calories` is now named in the three column lists Progress uses: the exercise history, the Per session diary and the GDPR
-  export (a nested select is an allowlist; the export had been leaving calories out of a person's own data). Pinned by a source scan in
-  `tests-node/calories-on-progress.test.mjs`, and by the browser spec reading the real select.
-- **Where it shows.** The set line reads "4:10 · 100 cal" (`_setDetailOf`); a calorie round's session summary puts the calories beside the
-  time (`_diaryExMetrics`); the Change column gains a calories change, and a faster round at the SAME amount reads as an improvement
-  (`_setChange`). The trend card for an interval exercise opens on two new chips, Best time and Calories, and its records read "Best 100 cal:
-  4:00 · 8 Dec" for the three most-logged amounts, plus "Most calories" where some came from outside a race.
-- **The rule.** Best time is the fastest round at each EXACT amount, so a 90 cal round that stopped short is its own amount and never touches
-  the 100 cal best (Jake, 2026-12-01). Distance for time follows the same rule. `_forTimeRounds`, `_forTimeBests`, `_metricPointsFor`.
+  export (a nested select is an allowlist; the export had been leaving calories out of a person's own data). Pinned by a scan of every
+  `workout_log_sets` read in `js/` (each names calories or is on an exact by-design list) and by the browser spec reading the real select.
+- **Where it shows.** The set line reads "100 cal in 4:10" (`_setDetailOf`); a calorie round's session summary puts the calories beside the
+  time (`_diaryExMetrics`); the Change column gains a calories change, and a faster round at the SAME amount (calories or distance) reads as
+  an improvement (`_setChange`). The trend card for an interval exercise gets two chips, Best time and Calories (`_cardioChipOrder` says
+  which one a card opens on), and its records read "Best 100 cal: 4:00 · 8 Dec" plus "Most calories".
+- **Which amounts count as a race.** The fastest round at each EXACT amount, but only an amount that was logged at least twice, or that is
+  the only amount of its kind the exercise has (`_forTimeBests`). A new "Cardio" exercise is stored as an interval with one round, so
+  every ordinary run has a distance and a time; without this rule four runs at four distances became four "Best 5.1 km" records and a card
+  that opened on a one-point Best time. A 90 cal round that stopped short is its own amount: it never touches the 100 cal best, and it gets
+  its own row once it repeats (it is in the set lines from the start). Several rounds of one length with different amounts (8 x 1:00 max
+  cal) are recognised as a fixed-time format and left out (`_forTimeRounds`).
+- **What a card opens on.** Best time leads only with two or more points; with one it waits at the end. Calories waits behind Distance when
+  the exercise has a distance. Best time keeps the fastest of a bucket on a long range (a new `min` mode of `_aggregateSeries`).
+- **Changed from the plan Jake approved.** (1) The set line reads "100 cal in 4:10", not "4:10 · 100 cal": the second collided with the " · "
+  that joins the rounds of a collapsed line. (2) A best time needs a repeated amount or a lone one, not every amount. (3) Best time does not
+  always open the card. (4) Distance for time is held to the same rules. All four came from the pinned review, below.
 - **Known limits.** The saved row has no "format" column, so "100 cal in 4:10" and "190 cal in 10:00 max calories" look alike: a single open
-  round counts as for time. Only several rounds of one length with different amounts (8 x 1:00 max cal) are recognised as fixed-time and left
-  out. Steady cardio gets the Calories chip but never Best time. A fix needs a column, which is Jake's call.
-- **Tests.** `tests-node/calories-on-progress.test.mjs` (54; the first 47 were run against the old code and 36 were red, the 7 Change-column tests came after), `tests/calories-on-progress-2026-12-12.spec.js` (10, 8 red
-  on the old code; the other 2 pin what must not change). `tests/progress-trend.spec.js`'s list of configured cardio chips gained the two
-  new ones. The `toLocaleDateString(` ratchet fell from 22 to 20 (one shared `_shortDay` replaced three copies).
+  round counts as for time. A max-calorie ladder with a different length per round (12/1:00, 25/2:00, 40/3:00) and two equal rounds
+  (15 cal and 15 cal in 1:00) are not recognised as fixed-time. An exercise's type is taken from its first logged row, so one first logged
+  as old-style "cardio" never gets Best time. A first-ever 100 cal round shows its best straight away; a second amount tried once is hidden
+  until it repeats. A calorie round saved with no time reads "Total 0:00". A fix for the first limit needs a column: Jake's call.
+- **Review (pinned, diff mode, three angles).** Security: nothing exploitable; the record label is now escaped. Roles and exercise types
+  found the steady-run regression above. Duplicates and regressions found the ambiguous separator, the distance inconsistency, the missing
+  "Most calories" for steady cardio and the source-scan blind spots. All fixed in the second C2 commit.
+- **Tests.** `tests-node/calories-on-progress.test.mjs` (77), `tests/calories-on-progress-2026-12-12.spec.js` (11); the first 47 of the
+  unit tests were run against the old code and 36 were red, and 8 of the first 10 browser checks were red; everything added after the
+  review was written before its fix and shown red. `tests/progress-trend.spec.js`'s list of configured cardio chips gained the two new
+  ones. The `toLocaleDateString(` ratchet fell from 22 to 20 (one shared `_shortDay` replaced three copies; two more variants and the
+  year-bearing forms were left alone). Related browser specs: 294 passed.
 - **Not done.** The runner's finish-screen PR badge (weights only), writing a best time into Records, coach screens (same code, not tested
   separately).
-
-**Closes when:** Jake builds and logs "100 cal for time" on the assault bike and sees the time and calories saved and his best time in Progress; and specs pin each of the four formats from builder to saved row.

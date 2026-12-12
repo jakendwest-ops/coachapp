@@ -26,8 +26,17 @@ const cal = (calories, secs, extra = {}) => ({ calories, duration_seconds: secs,
 const dist = (m, secs, extra = {}) => ({ distance_m: m, duration_seconds: secs, ...extra })
 
 describe('_setDetailOf: a round with calories says so', () => {
-  test('time then calories: "4:10 · 100 cal"', () => {
-    assert.equal(setLine(cal(100, 250)), '4:10 · 100 cal')
+  test('calories in a time: "100 cal in 4:10"', () => {
+    assert.equal(setLine(cal(100, 250)), '100 cal in 4:10')
+  })
+  // Found by the 2026-12-12 review: "4:10 · 100 cal" collided with the " · " that joins the groups of a collapsed line, so
+  // three 5 x 20 cal rounds read "1:10 · 20 cal · 1:12 · 20 cal · 1:15 · 20 cal" and nobody could tell which parts belong together.
+  test('a collapsed list of rounds stays readable (the " · " between rounds is no longer inside a round)', () => {
+    assert.equal(get('_collapsedSetLine')([cal(20, 70), cal(20, 72), cal(20, 75)]), '20 cal in 1:10 · 20 cal in 1:12 · 20 cal in 1:15')
+    assert.equal(get('_collapsedSetLine')([cal(100, 250), cal(100, 250)]), '2 × 100 cal in 4:10')
+  })
+  test('beside anything but its own time the calories keep a dot ("2 km · 150 cal")', () => {
+    assert.equal(setLine({ distance_m: 2000, calories: 150 }), '2 km · 150 cal')
   })
   test('calories with no time are still shown', () => {
     assert.equal(setLine({ calories: 90 }), '90 cal')
@@ -40,7 +49,7 @@ describe('_setDetailOf: a round with calories says so', () => {
     for (const c of [0, '0', null, undefined, '']) assert.equal(setLine({ duration_seconds: 250, calories: c }), '4:10')
   })
   test('calories arriving as a string (the form value) still read', () => {
-    assert.equal(setLine({ duration_seconds: 250, calories: '100' }), '4:10 · 100 cal')
+    assert.equal(setLine({ duration_seconds: 250, calories: '100' }), '100 cal in 4:10')
   })
 })
 
@@ -90,10 +99,10 @@ describe('_forTimeBests: the best time at each amount', () => {
     assert.equal(b.length, 1)
     assert.deepEqual(b[0], { kind: 'cal', amount: 100, secs: 240, date: '2026-12-08', count: 3, lastDate: '2026-12-10' })
   })
-  test('stopped short (90 cal) is its own amount and never touches the 100 cal best', () => {
-    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-08', cal(90, 200))])
-    assert.equal(b.find(x => x.amount === 100).secs, 250)
-    assert.equal(b.find(x => x.amount === 90).secs, 200)
+  test('stopped short (90 cal, even if quicker) is its own amount and never touches the 100 cal best', () => {
+    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-08', cal(100, 240)), s('2026-12-10', cal(90, 200))])
+    assert.equal(b.find(x => x.amount === 100).secs, 240)
+    assert.equal(b.find(x => x.amount === 90), undefined, 'a 90 cal round logged once is not yet a thing that repeats, so it is not offered as a best')
   })
   test('an exact tie keeps the MORE RECENT date', () => {
     const b = bests([s('2026-12-01', cal(100, 240)), s('2026-12-08', cal(100, 240))])
@@ -115,6 +124,34 @@ describe('_forTimeBests: the best time at each amount', () => {
   test('nothing logged', () => {
     assert.deepEqual(bests([]), [])
     assert.deepEqual(bests(undefined), [])
+  })
+
+  // Found by the 2026-12-12 review: a new "Cardio" exercise is stored as an interval, one round, so every plain run has a distance AND a
+  // time. Taking each distance as a race put "Best 5.1 km", "Best 4.8 km" ... in the records and opened the card on a one-point Best time.
+  // A target repeats; a measured outcome does not. So an amount counts only when it was logged at least twice, or is the only amount of
+  // its kind the exercise has (a first "100 cal for time" must show, and one run must not be mistaken for a second).
+  test('four ordinary runs at four distances are not races', () => {
+    const runs = [['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]]
+    assert.deepEqual(bests(runs.map(([d, m, t]) => s(d, dist(m, t)))), [])
+  })
+  test('a first "100 cal for time", on its own, already has a best', () => {
+    const b = bests([s('2026-12-01', cal(100, 250))])
+    assert.equal(b.length, 1)
+    assert.equal(b[0].secs, 250)
+  })
+  test('a second, different amount takes that away from a lone round, until one of them repeats', () => {
+    assert.deepEqual(bests([s('2026-12-01', cal(100, 250)), s('2026-12-08', cal(90, 270))]), [])
+    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-08', cal(90, 270)), s('2026-12-10', cal(100, 245))])
+    assert.deepEqual(b.map(x => x.amount), [100])
+  })
+  test('5 x 20 cal in ONE session repeats within the session, so it counts straight away', () => {
+    const b = bests([s('2026-12-01', ...[70, 72, 75, 71, 80].map(t => cal(20, t))), s('2026-12-08', cal(35, 100))])
+    assert.deepEqual(b.map(x => x.amount), [20])
+    assert.equal(b[0].secs, 70)
+  })
+  test('calories and distance are judged separately (one distinct amount of each is still "the only one")', () => {
+    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-02', dist(2000, 480))])
+    assert.deepEqual(b.map(x => x.kind).sort(), ['cal', 'dist'])
   })
 })
 
@@ -149,6 +186,11 @@ describe('_metricPointsFor: calories and best time per session', () => {
     assert.equal(p[0].totalCalories, 0)
     assert.equal(p[0].bestTime, null)
   })
+  test('four ordinary runs stored as intervals get no best time at all (their distances never repeat)', () => {
+    const runs = [['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]]
+    const p = points(ex('interval', ...runs.map(([d, m, t]) => [d, dist(m, t)])))
+    assert.deepEqual(p.map(x => x.bestTime), [null, null, null, null])
+  })
   test('the old cardio numbers are unchanged', () => {
     const p = points(ex('cardio', ['2026-12-01', { distance_m: 5000, duration_seconds: 1500 }]))
     assert.equal(p[0].totalDistance, 5000)
@@ -182,6 +224,51 @@ describe('_TREND_METRICS: the cardio chips', () => {
   })
 })
 
+// The chip a card OPENS on is the first one with data. Two of the new chips must not take that place where they would only get in the way.
+describe('_cardioChipOrder: what a cardio card opens on', () => {
+  const order = (metricType, ...sessions) => {
+    const p = points({ name: 'X', metricType, sessions: sessions.map(([date, ...sets]) => ({ date, sets })) })
+    const shown = get('_metricsWithData')(get('_TREND_METRICS').interval, p)
+    return plain(get('_cardioChipOrder')(shown, p).map(c => c[0]))
+  }
+  test('100 cal for time, done twice: opens on Best time', () => {
+    assert.deepEqual(order('interval', ['2026-12-01', cal(100, 250)], ['2026-12-08', cal(100, 240)]), ['bestTime', 'totalCalories', 'totalDuration'])
+  })
+  test('done once: Best time has one point, so it waits at the end and the card opens on Calories', () => {
+    assert.deepEqual(order('interval', ['2026-12-01', cal(100, 250)]), ['totalCalories', 'totalDuration', 'bestTime'])
+  })
+  test('four ordinary runs stored as intervals open on Distance, as they did before', () => {
+    const runs = [['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]]
+    assert.deepEqual(order('interval', ...runs.map(([d, m, t]) => [d, dist(m, t)])), ['totalDistance', 'totalDuration', 'pace'])
+  })
+  test('a run with its calories typed still opens on Distance (Calories waits behind it)', () => {
+    assert.deepEqual(order('cardio', ['2026-12-01', cal(250, 1200, { distance_m: 5000 })], ['2026-12-08', cal(260, 1250, { distance_m: 5200 })]), ['totalDistance', 'totalDuration', 'pace', 'totalCalories'])
+  })
+  test('a bike session with calories and no distance opens on Calories', () => {
+    assert.deepEqual(order('interval', ['2026-12-01', ...[23, 25, 21, 24].map(c => cal(c, 60))]), ['totalCalories', 'totalDuration'])
+  })
+  test('a strength list is returned as it came', () => {
+    const lifts = get('_TREND_METRICS').weight_reps
+    assert.equal(get('_cardioChipOrder')(lifts, []), lifts)
+  })
+})
+
+describe('_aggregateSeries: a "min" bucket is the best of lower-is-better values, not their average', () => {
+  test('45 sessions in weekly buckets: the first week keeps its fastest time', () => {
+    const pts = Array.from({ length: 45 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10), bestTime: 300 - i }))
+    const agg = plain(get('_aggregateSeries')(pts, 'bestTime', 'min'))
+    assert.equal(agg[0].value, 295, 'the first weekly bucket holds 5 to 10 Jan: 300 down to 295')
+    assert.equal(plain(get('_aggregateSeries')(pts, 'bestTime', 'mean'))[0].value, 297.5, 'the average of the same bucket, for contrast')
+  })
+  test('under 41 sessions nothing is bucketed, whatever the mode', () => {
+    const pts = [{ date: '2026-12-01', bestTime: 250 }, { date: '2026-12-08', bestTime: 240 }]
+    assert.deepEqual(plain(get('_aggregateSeries')(pts, 'bestTime', 'min')).map(a => a.value), [250, 240])
+  })
+  test('Best time asks for "min"', () => {
+    assert.equal(get('_TREND_METRICS').interval.find(c => c[0] === 'bestTime')[2], 'min')
+  })
+})
+
 describe('_diaryExMetrics: the session summary', () => {
   const m = (sets, mt = 'interval') => get('_diaryExMetrics')({ metric_type: mt, exercise_type: 'cardio', workout_log_sets: sets })
   test('100 cal for time reads "4:10", with calories beside it', () => {
@@ -202,7 +289,7 @@ describe('_diaryExMetrics: the session summary', () => {
     assert.equal(r.sec, null)
   })
   test('the set line carries the calories', () => {
-    assert.equal(m([cal(100, 250)]).setLine, '4:10 · 100 cal')
+    assert.equal(m([cal(100, 250)]).setLine, '100 cal in 4:10')
   })
   test('strength is untouched', () => {
     const r = m([{ weight_kg: 100, reps_achieved: 5 }], 'weight_reps')
@@ -217,13 +304,13 @@ describe('_exerciseRecords: personal records for a for-time exercise', () => {
     const rows = rec('interval', ['2026-12-01', cal(100, 250)], ['2026-12-08', cal(100, 240)])
     assert.ok(rows.some(r => r[0] === 'Best 100 cal' && r[1] === '4:00 · 8 Dec'), JSON.stringify(rows))
   })
-  test('the stopped-short amount is its own row and is not the 100 cal best', () => {
-    const rows = rec('interval', ['2026-12-01', cal(100, 250)], ['2026-12-08', cal(90, 200)])
+  test('a round that stopped short is not the 100 cal best, and does not get a row until it repeats', () => {
+    const rows = rec('interval', ['2026-12-01', cal(100, 250)], ['2026-12-05', cal(100, 255)], ['2026-12-08', cal(90, 200)])
     assert.equal(rows.find(r => r[0] === 'Best 100 cal')[1].startsWith('4:10'), true)
-    assert.equal(rows.find(r => r[0] === 'Best 90 cal')[1].startsWith('3:20'), true)
+    assert.equal(rows.some(r => r[0] === 'Best 90 cal'), false)
   })
   test('at most three amounts (the most logged)', () => {
-    const rows = rec('interval', ...[10, 20, 30, 40, 50].map((c, i) => [`2026-12-0${i + 1}`, cal(c, 100)]))
+    const rows = rec('interval', ...[10, 20, 30, 40, 50].flatMap((c, i) => [[`2026-12-0${i + 1}`, cal(c, 100)], [`2026-12-1${i + 1}`, cal(c, 99)]]))
     assert.equal(rows.filter(r => /^Best \d+ cal$/.test(r[0])).length, 3)
   })
   test('"Most calories" appears only when some calories came from outside a race', () => {
@@ -232,9 +319,24 @@ describe('_exerciseRecords: personal records for a for-time exercise', () => {
     const mixed = rec('interval', ['2026-12-01', ...[23, 25, 21, 24].map(c => cal(c, 60))])
     assert.deepEqual(mixed.find(r => r[0] === 'Most calories'), ['Most calories', '93 cal'])
   })
-  test('steady cardio with calories gets no "Best ... cal" row', () => {
+  test('"Most calories" is the peak of the sessions that are not races (a 100 cal race next to a 93 cal ladder says 93)', () => {
+    const rows = rec('interval', ['2026-12-01', cal(100, 250)], ['2026-12-05', cal(100, 245)], ['2026-12-08', ...[23, 25, 21, 24].map(c => cal(c, 60))])
+    assert.deepEqual(rows.find(r => r[0] === 'Most calories'), ['Most calories', '93 cal'])
+  })
+  test('steady cardio with calories gets "Most calories" and no "Best ... cal" row', () => {
     const rows = rec('cardio', ['2026-12-01', cal(250, 1200, { distance_m: 5000 })])
     assert.equal(rows.some(r => /^Best \d+ cal$/.test(r[0])), false)
+    assert.deepEqual(rows.find(r => r[0] === 'Most calories'), ['Most calories', '250 cal'])
+  })
+  test('four ordinary runs stored as intervals get the same records as before: no "Best 5.1 km" rows', () => {
+    const runs = [['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]]
+    const rows = rec('interval', ...runs.map(([d, m, t]) => [d, dist(m, t)]))
+    assert.deepEqual(rows.map(r => r[0]), ['Best distance', 'Longest time', 'Best pace'])
+  })
+  test('a record label is escaped like its value', () => {
+    const html = get('_recordsBlockHtml')([['<img src=x onerror=alert(1)>', '1']])
+    assert.equal(html.includes('<img'), false)
+    assert.ok(html.includes('&lt;img'))
   })
   test('the old cardio rows are still there', () => {
     const rows = rec('cardio', ['2026-12-01', { distance_m: 5000, duration_seconds: 1500 }])
@@ -256,6 +358,14 @@ describe('_setChange: the Change column for a calorie round', () => {
   test('max calories in one length: only the calories moved', () => {
     assert.deepEqual(change(cal(25, 60), cal(23, 60)), [['+2 cal', 'up']])
   })
+  // Found by the 2026-12-12 review: the same rule must hold for distance-for-time, or the two sibling cases disagree.
+  test('a faster round over the same distance is an improvement too (2 km in 7:50 against 8:00)', () => {
+    assert.deepEqual(change({ distance_m: 2000, duration_seconds: 470 }, { distance_m: 2000, duration_seconds: 480 }), [['−0:10', 'up']])
+    assert.deepEqual(change({ distance_m: 2000, duration_seconds: 490 }, { distance_m: 2000, duration_seconds: 480 }), [['+0:10', 'down']])
+  })
+  test('a different distance keeps the old reading (further is "up", and a longer time is "up")', () => {
+    assert.deepEqual(change({ distance_m: 2100, duration_seconds: 500 }, { distance_m: 2000, duration_seconds: 480 }), [['+100 m', 'up'], ['+0:20', 'up']])
+  })
   test('nothing moved is still "same"', () => {
     assert.deepEqual(change(cal(100, 250), cal(100, 250)), [['same', 'even']])
   })
@@ -267,21 +377,40 @@ describe('_setChange: the Change column for a calorie round', () => {
   })
 })
 
-describe('every Progress read of workout_log_sets names `calories` (a nested select is an allowlist)', () => {
-  // The three that feed what the person sees or is owed: the diary, the exercise history, and the GDPR export. The other two reads are
-  // deliberate: the runner's Last time panel shows weights and reps only, and the session-detail count selects `id` alone.
-  const NO_CALORIES_BY_DESIGN = new Set(['js/app-runner.js', 'js/app-workouts.js'])
-  test('app-progress.js: every select list includes it', () => {
-    const src = readFileSync(join(REPO, 'js/app-progress.js'), 'utf8')
-    const lists = [...src.matchAll(/workout_log_sets\(([^)]*)\)/g)].map(m => m[1])
-    assert.ok(lists.length >= 3, `expected at least 3 select lists, found ${lists.length}`)
-    for (const l of lists) assert.ok(/\bcalories\b/.test(l), `a workout_log_sets select without calories: (${l})`)
-  })
-  test('the other modules are on the by-design list, so a new one has to be argued for', () => {
-    for (const f of readdirSync(join(REPO, 'js')).filter(n => n.endsWith('.js') && n !== 'app-progress.js')) {
+describe('every read of workout_log_sets names `calories`, or is on the by-design list (a nested select is an allowlist)', () => {
+  // The reads that deliberately do not: the runner's Last time panel (weights, reps, height, distance, effort), its PR baseline and a row
+  // count, and the session-detail's id-only embed. Listed EXACTLY (file and column list), so a NEW select without calories fails here until
+  // someone argues for it, instead of passing because its file happens to be on a list. Found by the 2026-12-12 review: the first version
+  // exempted whole files and missed `workout_log_sets!inner(` and `.from('workout_log_sets').select(...)`.
+  const BY_DESIGN = new Set([
+    'js/app-runner.js|set_number, weight_kg, reps_achieved, height_cm, distance_m, effort_value, effort_type, phase',
+    'js/app-runner.js|weight_kg, workout_log_exercises!inner(workout_logs!inner(client_id, date))',
+    'js/app-runner.js|id',
+    'js/app-workouts.js|id',
+  ])
+  const norm = s => s.replace(/\s+/g, ' ').trim()
+  const reads = () => {
+    const out = []
+    for (const f of readdirSync(join(REPO, 'js')).filter(n => n.endsWith('.js'))) {
       const src = readFileSync(join(REPO, 'js', f), 'utf8')
-      const lists = [...src.matchAll(/workout_log_sets\(([^)]*)\)/g)].map(m => m[1])
-      for (const l of lists) assert.ok(/\bcalories\b/.test(l) || NO_CALORIES_BY_DESIGN.has('js/' + f), `js/${f}: a workout_log_sets select without calories: (${l})`)
+      for (const m of src.matchAll(/workout_log_sets(?:!\w+)?\s*\(([^)]*)\)/g)) out.push({ file: 'js/' + f, cols: norm(m[1]) })
+      for (const m of src.matchAll(/from\(\s*['"]workout_log_sets['"]\s*\)\s*\.select\(\s*(['"`])([\s\S]*?)\1/g)) out.push({ file: 'js/' + f, cols: norm(m[2]) })
     }
+    return out
+  }
+  test('every read names calories (or "*"), or is on the by-design list', () => {
+    for (const r of reads()) {
+      const ok = /\bcalories\b/.test(r.cols) || r.cols === '*' || BY_DESIGN.has(`${r.file}|${r.cols}`)
+      assert.ok(ok, `${r.file}: a workout_log_sets read without calories that is not on the by-design list: (${r.cols})`)
+    }
+  })
+  test('the three that feed Progress and the export all name it', () => {
+    const progress = reads().filter(r => r.file === 'js/app-progress.js')
+    assert.ok(progress.length >= 3, `expected at least 3 reads in app-progress.js, found ${progress.length}`)
+    for (const r of progress) assert.ok(/\bcalories\b/.test(r.cols), `app-progress.js: (${r.cols})`)
+  })
+  test('the by-design list has no stale entry (every line on it is still a real read)', () => {
+    const seen = new Set(reads().map(r => `${r.file}|${r.cols}`))
+    for (const k of BY_DESIGN) assert.ok(seen.has(k), `on the by-design list but no longer in the code: ${k}`)
   })
 })

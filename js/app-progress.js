@@ -1742,11 +1742,16 @@ function _calText(x) {
   const c = _hasNumVal(x && x.calories) ? Number(x.calories) : 0
   return c > 0 ? `${c} cal` : ''
 }
-// The set line, with calories after it when the round has them: "4:10 · 100 cal". The calories were saved by C1 (2026-12-05) but no line
-// here named them, so a calorie round read as its time alone.
+// The set line, with the calories when the round has them. The calories were saved by C1 (2026-12-05) but no line here named them, so a
+// calorie round read as its time alone. A round that IS its time reads "100 cal in 4:10", not "4:10 · 100 cal": a collapsed line joins its
+// rounds with " · " (_collapsedSetLine), and "1:10 · 20 cal · 1:12 · 20 cal" cannot be read (found by the 2026-12-12 review). Beside a
+// distance or anything else the calories keep the dot ("2 km · 150 cal").
 function _setDetailOf(x) {
   const base = _setDetailBase(x), cal = _calText(x)
-  return cal ? (base ? `${base} · ${cal}` : cal) : base
+  if (!cal) return base
+  if (!base) return cal
+  const secs = parseInt(x.duration_seconds) || 0
+  return secs > 0 && base === fmtRestCountdown(secs) ? `${cal} in ${base}` : `${base} · ${cal}`
 }
 function _setDetailBase(x) {
   // `!= null`, not `||`. weightToPref returns the NUMBER 0 in kg (falsy → "BW") but the STRING "0"
@@ -1871,7 +1876,9 @@ function _setChange(now, then) {
   }
   if (both('distance_m')) add(Math.round(n(now.distance_m) - n(then.distance_m)), v => fmtDistanceM(v))
   // Calories (C2, 2026-12-12): more is better. The same amount in both rounds means the TIME is the result (100 cal for time), so there a shorter time is the 'up'.
-  const sameAmount = both('calories') && n(now.calories) > 0 && n(now.calories) === n(then.calories)
+  // The same goes for the same DISTANCE (2 km in 7:50 against 8:00): the sibling case must not disagree (found by the 2026-12-12 review).
+  const same = k => both(k) && n(now[k]) > 0 && n(now[k]) === n(then[k])
+  const sameAmount = same('calories') || same('distance_m')
   if (both('calories')) add(Math.round(n(now.calories) - n(then.calories)), v => `${v} cal`)
   // A hold's time counts with or without a load (the runner saves a loaded hold as weight + duration, no reps); a strength set's rest-like duration does not.
   if (both('duration_seconds') && now.reps_achieved == null && then.reps_achieved == null) {
@@ -2676,6 +2683,13 @@ function _forTimeRounds(sets) {
 // The fastest time at each amount across `sessions` ([{ date, sets }], any order): { kind, amount, secs, date, count, lastDate }. A round
 // that stopped short (90 of 100 cal) is its own amount, so it can never set the 100 cal best. Most-logged amount first, then the most
 // recent; an exact tie in time keeps the MORE RECENT date (as _xsRecords does).
+//
+// WHICH AMOUNTS COUNT (the 2026-12-12 review): a new "Cardio" exercise is stored as an interval, one round, so every ordinary run has a
+// distance AND a time, and a bike session may carry typed calories. Taking each of those as a race put "Best 5.1 km", "Best 4.8 km" in
+// the records and opened a run's card on a one-point Best time. A target REPEATS (100 cal every Friday, 5 x 20 cal); a measured outcome
+// does not (5.3 km, then 4.8). So an amount counts when it was logged at least twice, in one session or across them, or when it is the
+// ONLY amount of its kind the exercise has: a first "100 cal for time" must show, and a first run must not be taken for a second. A new
+// amount tried once beside others (the 90 cal that stopped short) appears here once it repeats; it is in the set lines from the start.
 function _forTimeBests(sessions) {
   const groups = new Map()
   for (const sess of (sessions || [])) {
@@ -2688,7 +2702,24 @@ function _forTimeBests(sessions) {
       if (r.secs < g.secs || (r.secs === g.secs && sess.date >= g.date)) { g.secs = r.secs; g.date = sess.date }
     }
   }
-  return [...groups.values()].sort((a, b) => (b.count - a.count) || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0) || (a.amount - b.amount))
+  const all = [...groups.values()]
+  const distinct = { cal: 0, dist: 0 }
+  all.forEach(g => { distinct[g.kind]++ })
+  return all.filter(g => g.count >= 2 || distinct[g.kind] === 1)
+    .sort((a, b) => (b.count - a.count) || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0) || (a.amount - b.amount))
+}
+// The chips of a cardio card, in the order it should OPEN on (the first with data). Two of the new ones must not take that place where they
+// would only get in the way: Best time with fewer than two points (nothing to compare, and the chart cannot draw), and Calories on an
+// exercise that has a distance (a run with its calories typed still belongs to Distance). They go to the end, still reachable. Any other
+// list comes back untouched.
+function _cardioChipOrder(metrics, pts) {
+  if (!(metrics || []).some(m => m[0] === 'bestTime' || m[0] === 'totalCalories')) return metrics
+  const has = k => (pts || []).filter(p => (p[k] || 0) > 0).length
+  const late = new Set()
+  if (has('bestTime') < 2) late.add('bestTime')
+  if (has('totalDistance') > 0) late.add('totalCalories')
+  if (!late.size) return metrics
+  return [...metrics.filter(m => !late.has(m[0])), ...metrics.filter(m => late.has(m[0]))]
 }
 const _forTimeLabel = b => b.kind === 'cal' ? `${b.amount} cal` : fmtDistanceM(b.amount)
 // "8 Dec": the one short-day format of the trend cards (the chart labels, the per-session list, the records). Was written out three times.
@@ -2779,7 +2810,7 @@ function _bucketKey(dateStr, mode) {
 }
 
 // Raw points → [{label, value}] for one metricKey, bucketed for readability on long windows.
-// mode: 'max' for "best" metrics (top weight, e1RM, jump, hold), 'mean' for rate metrics (pace, HR).
+// mode: 'max' for "best" metrics (top weight, e1RM, jump, hold), 'mean' for rate metrics (pace, HR), 'min' for a lower-is-better best (Best time).
 function _aggregateSeries(points, metricKey, mode) {
   const vals = points.map(p => ({ date: p.date, v: p[metricKey] })).filter(p => p.v != null && !isNaN(p.v))
   if (!vals.length) return []
@@ -2789,9 +2820,10 @@ function _aggregateSeries(points, metricKey, mode) {
   const groups = {}
   vals.forEach(p => { (groups[_bucketKey(p.date, bucket)] ||= []).push(p) })
   return Object.entries(groups).sort(([a], [b]) => a < b ? -1 : 1).map(([, arr]) => {
+    // 'min' (2026-12-12) is the best of a lower-is-better measure: a bucket of Best times shows the fastest, not their average.
     const value = mode === 'mean'
       ? arr.reduce((s, p) => s + p.v, 0) / arr.length
-      : Math.max(...arr.map(p => p.v))
+      : mode === 'min' ? Math.min(...arr.map(p => p.v)) : Math.max(...arr.map(p => p.v))
     return { label: fmt(arr[arr.length - 1].date), value: Math.round(value * 10) / 10 }
   })
 }
@@ -3228,7 +3260,7 @@ function _renderBlockComparison() {
   // session, reported as a green ▲ 0%. Falls back to the full list so an exercise with genuinely no
   // data still renders its empty state rather than crashing.
   const inWindows = [...(wA?.pts || []), ...(wB?.pts || [])]
-  const metrics = _metricsWithData(allMetrics, inWindows)
+  const metrics = _cardioChipOrder(_metricsWithData(allMetrics, inWindows), inWindows)
   const usableMetrics = metrics.length ? metrics : allMetrics
   const stored = st.metric && usableMetrics.some(m => m[0] === st.metric) ? st.metric : usableMetrics[0][0]
   const active = usableMetrics.find(m => m[0] === stored)
@@ -3500,9 +3532,10 @@ const _TREND_METRICS = {
   // only when every weight-derived metric is zero — i.e. a bodyweight-only exercise.
   weight_reps: [['topWeight','Top set','max',v=>fmtWeight(v)], ['e1rm','Est 1RM','max',v=>fmtWeight(Math.round(v))], ['volume','Volume','max',v=>fmtWeight(Math.round(v))], ['intensity','Intensity','mean',v=>`${Math.round(weightToPref(v)*10)/10} ${window._unitPrefs.weight}/rep`], ['reps','Total reps','max',v=>`${Math.round(v)} reps`]],
   cardio: [
-    // C2 (2026-12-12): FIRST, so an exercise that has them opens on them (the chips with no data are dropped, so every other cardio card is
-    // unchanged). Best time is the one lower-is-better chip besides pace; its best is the min, and 'mean' only matters when a long range buckets.
-    ['bestTime','Best time','mean', v => fmtRestCountdown(Math.round(v)), true],
+    // C2 (2026-12-12): listed first, but a card does not open on them unless that helps: _cardioChipOrder sends Best time to the end while it
+    // has under two points, and Calories to the end beside a distance. A chip with no data is dropped, so an exercise with neither has the
+    // card it always had. Best time is a lower-is-better chip like pace; 'min' keeps the fastest of a bucket, not the average.
+    ['bestTime','Best time','min', v => fmtRestCountdown(Math.round(v)), true],
     ['totalCalories','Calories','max', v => `${Math.round(v)} cal`],
     ['totalDistance','Distance','max', v => fmtDistanceM(v)],
     ['totalDuration','Duration','max', v => fmtRestCountdown(v)],
@@ -3795,11 +3828,13 @@ function _exerciseRecords(ex) {
     if (dur > 0)       rows.push(['Longest time', fmtRestCountdown(dur)])
     if (paces.length)  rows.push(['Best pace', fmtRestCountdown(Math.min(...paces)) + '/km'])
     if (hrs.length)    rows.push(['Avg HR', Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) + ' bpm'])
-    // "Most calories in a session" only where some calories came from outside a race: after "Best 100 cal: 4:10" it would just say "100 cal".
-    const raced = s => _forTimeRounds(s.sets).filter(r => r.kind === 'cal').reduce((t, r) => t + r.amount, 0)
-    const outsideRace = (ex.sessions || []).some(s => _countableSets(s.sets).reduce((t, x) => t + (parseFloat(x.calories) || 0), 0) > raced(s))
-    const calPeak = Math.max(0, ...pts.map(p => p.totalCalories || 0))
-    if (calPeak > 0 && outsideRace) rows.push(['Most calories', `${Math.round(calPeak)} cal`])
+    // "Most calories in a session": the peak over the sessions that are not just a race (after "Best 100 cal: 4:10" it would only say "100
+    // cal"). A race is a calorie round at an amount _forTimeBests offers, so steady cardio (no races) always has its peak.
+    const racing = new Set(mt === 'interval' ? _forTimeBests(ex.sessions).filter(b => b.kind === 'cal').map(b => b.amount) : [])
+    const calOf = s => _countableSets(s.sets).reduce((t, x) => t + (parseFloat(x.calories) || 0), 0)
+    const raced = s => (mt === 'interval' ? _forTimeRounds(s.sets) : []).filter(r => r.kind === 'cal' && racing.has(r.amount)).reduce((t, r) => t + r.amount, 0)
+    const calPeak = Math.max(0, ...(ex.sessions || []).filter(s => calOf(s) > raced(s)).map(calOf))
+    if (calPeak > 0) rows.push(['Most calories', `${Math.round(calPeak)} cal`])
     return rows
   }
   if (mt === 'unilateral') {
@@ -3858,7 +3893,7 @@ function _recordsBlockHtml(rows) {
   return `<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
     <div style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:6px">Personal records</div>
     ${rows.map(([label, val]) => `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:var(--text-md, 12px)">
-      <span style="color:var(--text-muted)">${label}</span><span style="font-weight:700">${escapeHtml(String(val))}</span></div>`).join('')}
+      <span style="color:var(--text-muted)">${escapeHtml(String(label))}</span><span style="font-weight:700">${escapeHtml(String(val))}</span></div>`).join('')}
   </div>`
 }
 
@@ -4354,7 +4389,7 @@ function _renderPerfExerciseList(query) {
       return { ex, i, xs: true, open, opts: { ...opts, model }, summary: _perfXsSummary(model, opts.getMetric()) }
     }
     const pts = _metricPointsFor(ex).points.filter(p => new Date(p.date).getTime() >= cutoff)
-    const metrics = _metricsWithData(_TREND_METRICS[ex.metricType] || _TREND_METRICS.weight_reps, pts)
+    const metrics = _cardioChipOrder(_metricsWithData(_TREND_METRICS[ex.metricType] || _TREND_METRICS.weight_reps, pts), pts)
     if (!metrics.length) return { ex, i, empty: true }
     const stored = window._trendState.metricByEx[ex.name]
     const activeKey = stored && metrics.some(m => m[0] === stored) ? stored : metrics[0][0]

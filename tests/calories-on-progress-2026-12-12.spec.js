@@ -26,6 +26,8 @@ const WORLD = [
   row('Max Cal Bike', 'interval', '2026-12-05', [23, 25, 21, 24].map(c => ({ calories: c, duration_seconds: 60 }))),
   // Steady cardio: its chips must be exactly what they were.
   row('Steady Row', 'cardio', '2026-12-04', [{ distance_m: 5000, duration_seconds: 1500 }]),
+  // A new "Cardio" exercise is stored as an INTERVAL, one round, so a plain run has a distance and a time. It is not a race (found by the 2026-12-12 review).
+  ...[['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]].map(([d, m, t]) => row('Morning Run', 'interval', d, [{ distance_m: m, duration_seconds: t }])),
 ]
 
 async function showLifts(page) {
@@ -67,24 +69,23 @@ test.describe('Lifts: a cardio card with calories (C2)', () => {
   test('100 cal for time: the card opens on Best time, with the amount, the time and the date', async ({ page }) => {
     await showLifts(page)
     await openCard(page, 0)
-    // The fastest 100 cal round is 4:00 (8 Dec). The 90 cal round that stopped short (4:30) is its own amount: it never sets the 100 best.
+    // The fastest 100 cal round is 4:00 (8 Dec). The 90 cal round that stopped short (4:30) is its own amount: it never sets the 100 best, quicker or not.
     await expect(card(page, 0).locator('.pf-sum')).toHaveText('Best time: 4:00 · 3 sessions')
     expect(await chipNames(page, 0)).toEqual(['Best time', 'Calories', 'Duration'])
     const body = card(page, 0).locator('.pf-body')
     await expect(body).toContainText('Best 100 cal')
     await expect(body).toContainText('4:00 · 8 Dec')
-    await expect(body).toContainText('Best 90 cal')
-    await expect(body).toContainText('4:30 · 10 Dec')
+    await expect(body, 'a 90 cal round logged once is not a thing that repeats yet: no row for it').not.toContainText('Best 90 cal')
     expect(await lastChartData(page), 'the chart plots the 100 cal rounds only: 4:10 then 4:00, and no point for the 90 cal session').toEqual([250, 240])
   })
 
-  test('each session reads "time · calories"', async ({ page }) => {
+  test('each session reads "calories in time"', async ({ page }) => {
     await showLifts(page)
     await openCard(page, 0)
     const body = card(page, 0).locator('.pf-body')
-    await expect(body).toContainText('4:10 · 100 cal')
-    await expect(body).toContainText('4:00 · 100 cal')
-    await expect(body).toContainText('4:30 · 90 cal')
+    await expect(body).toContainText('100 cal in 4:10')
+    await expect(body).toContainText('100 cal in 4:00')
+    await expect(body).toContainText('90 cal in 4:30')
   })
 
   test('the Calories chip is a higher-is-better measure of its own', async ({ page }) => {
@@ -102,16 +103,30 @@ test.describe('Lifts: a cardio card with calories (C2)', () => {
     const body = card(page, 1).locator('.pf-body')
     await expect(body).toContainText('Most calories')
     await expect(body).toContainText('93 cal')
-    await expect(body).toContainText('1:00 · 23 cal')
+    await expect(body).toContainText('23 cal in 1:00')
     await expect(body).not.toContainText('Best 23 cal')
   })
 
   test('steady cardio is exactly as it was: no new chips, no new rows', async ({ page }) => {
     await showLifts(page)
+    await openCard(page, 3)
+    expect(await chipNames(page, 3)).toEqual(['Distance', 'Duration', 'Pace'])
+    await expect(card(page, 3).locator('.pf-sum')).toHaveText('Best distance: 5 km · 1 session')
+    await expect(card(page, 3).locator('.pf-body')).not.toContainText(' cal')
+  })
+
+  // The shape of every new "Cardio" exercise: an interval with one round. Before the review fix its card opened on a one-point Best time and listed
+  // "Best 5.1 km", "Best 4.8 km" as records.
+  test('four ordinary runs stored as intervals open on Distance, with no Best time and no race records', async ({ page }) => {
+    await showLifts(page)
     await openCard(page, 2)
     expect(await chipNames(page, 2)).toEqual(['Distance', 'Duration', 'Pace'])
-    await expect(card(page, 2).locator('.pf-sum')).toHaveText('Best distance: 5 km · 1 session')
-    await expect(card(page, 2).locator('.pf-body')).not.toContainText(' cal')
+    await expect(card(page, 2).locator('.pf-sum')).toHaveText('Best distance: 5.3 km · 4 sessions')
+    const body = card(page, 2).locator('.pf-body')
+    await expect(body).toContainText('Best distance')
+    await expect(body).not.toContainText('Best 5.1 km')
+    await expect(body).not.toContainText('One session so far')
+    expect((await lastChartData(page)).length, 'the Distance chart draws all four runs').toBe(4)
   })
 
   test('at phone width the open card does not run off the screen', async ({ page }) => {
@@ -160,8 +175,8 @@ test.describe('Per session: a calorie round in the diary (C2)', () => {
     await openSession(page, 0)
     const set = page.locator('#perf-sess-0 [data-sc-set]').first()
     const spans = set.locator('> span')
-    await expect(spans.nth(0), 'last time').toHaveText('4:10 · 100 cal')
-    await expect(spans.nth(1), 'this time').toHaveText('4:00 · 100 cal')
+    await expect(spans.nth(0), 'last time').toHaveText('100 cal in 4:10')
+    await expect(spans.nth(1), 'this time').toHaveText('100 cal in 4:00')
     await expect(spans.nth(2).locator('span')).toHaveText('−0:10')
     await expect(spans.nth(2).locator('span'), 'a faster round at the same amount is the improvement').toHaveClass(/xs-up/)
   })
@@ -170,6 +185,6 @@ test.describe('Per session: a calorie round in the diary (C2)', () => {
     await showDiary(page)
     await openSession(page, 1)
     await expect(page.locator('#perf-sess-1 [data-sc-total]')).toHaveText('Total 4:10 · 100 cal')
-    await expect(page.locator('#perf-sess-1 [data-sc-set]').first()).toContainText('4:10 · 100 cal')
+    await expect(page.locator('#perf-sess-1 [data-sc-set]').first()).toContainText('100 cal in 4:10')
   })
 })
