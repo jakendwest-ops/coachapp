@@ -13,7 +13,8 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { get, REPO } from './load-app.mjs'
+import vm from 'node:vm'
+import { get, loadApp, REPO } from './load-app.mjs'
 
 // The app runs in a vm context: its arrays and objects fail deepStrictEqual on prototype alone, so round-trip through JSON.
 const plain = v => JSON.parse(JSON.stringify(v))
@@ -80,8 +81,11 @@ describe('_forTimeRounds: which saved rounds are "for time"', () => {
   test('a distance round: 2 km in 8:00', () => {
     assert.deepEqual(rounds([dist(2000, 480)]), [{ kind: 'dist', amount: 2000, secs: 480 }])
   })
-  test('a row with both calories and distance counts as calories, once', () => {
-    assert.deepEqual(rounds([cal(100, 250, { distance_m: 3000 })]), [{ kind: 'cal', amount: 100, secs: 250 }])
+  // Changed 2026-12-12 (second review): this used to say such a row "counts as calories, once". The runner saves a calorie-for-time round as
+  // { duration, calories } only, so a row that ALSO has a distance is a ride with its calories typed from the machine, and counting it as a
+  // race made "Best 470 cal" appear and hid the real peak. It is neither kind now (distance rounds still need NO calories).
+  test('a row with both calories and distance is a ride: neither a calorie round nor a distance round', () => {
+    assert.deepEqual(rounds([cal(100, 250, { distance_m: 3000 })]), [])
   })
   test('8 x 1:00 with a distance each (different distances, one length) is NOT for time either', () => {
     assert.deepEqual(rounds([250, 262, 255, 248].map(m => dist(m, 60))), [])
@@ -390,6 +394,63 @@ describe('_setChange: the Change column for a calorie round', () => {
   })
 })
 
+// Second review of the fixes (2026-12-12), three findings that the first round of fixes introduced or left.
+describe('a ride (distance AND calories AND a time) is not a calorie race', () => {
+  // The runner saves a calorie-for-time round as { duration, calories } and nothing else, so a round that also has a distance is a plain ride
+  // with its calories typed from the machine. Found by the second review: three rides at 450, 470 and 470 cal made "Best 470 cal" a race and
+  // hid the true peak (470) behind "Most calories 450 cal".
+  const ride = (d, m, c, t) => ({ date: d, sets: [{ distance_m: m, calories: c, duration_seconds: t }] })
+  const records = sessions => plain(get('_exerciseRecords')({ name: 'Bike', metricType: 'interval', sessions }))
+  test('the round is neither a calorie round nor a distance round', () => {
+    assert.deepEqual(rounds([{ distance_m: 20000, calories: 450, duration_seconds: 2700 }]), [])
+  })
+  test('one ride: no "Best 450 cal" row', () => {
+    assert.equal(records([ride('2026-01-01', 20000, 450, 2700)]).some(r => /^Best \d+ cal$/.test(r[0])), false)
+  })
+  test('three rides: no race rows, and "Most calories" is the real peak (470)', () => {
+    const rows = records([ride('2026-01-01', 20000, 450, 2700), ride('2026-01-08', 21000, 470, 2750), ride('2026-01-15', 21000, 470, 2650)])
+    assert.equal(rows.some(r => /^Best \d+ cal$/.test(r[0])), false)
+    assert.deepEqual(rows.find(r => r[0] === 'Most calories'), ['Most calories', '470 cal'])
+  })
+  test('a ride gets no Best time', () => {
+    const p = points({ name: 'Bike', metricType: 'interval', sessions: [ride('2026-01-01', 20000, 450, 2700), ride('2026-01-08', 21000, 470, 2750)] })
+    assert.deepEqual(p.map(x => x.bestTime), [null, null])
+  })
+  test('its set line keeps the old reading with a dot ("45:00 · 450 cal"), not "450 cal in 45:00"', () => {
+    assert.equal(setLine({ distance_m: 20000, duration_seconds: 2700, calories: 450 }), '45:00 · 450 cal')
+    assert.equal(setLine({ distance_m: 2000, duration_seconds: 470, calories: 150 }), '7:50 · 150 cal')
+  })
+})
+
+// The Blocks comparison has its own week roll-up and its own empty-window fallback, so it needs its own proof (found by the second review:
+// no spec drove a cardio exercise through it, which is how both slipped past the first round).
+describe('_renderBlockComparison: a cardio exercise', () => {
+  const sess = (date, c, s) => ({ date, sets: [{ calories: c, duration_seconds: s }] })
+  function blocks (ex, blockCache, state) {
+    const ctx = loadApp()
+    let captured = null, html = ''
+    ctx._renderMetricChart = (id, cfg) => { captured = cfg }
+    ctx._destroyManagedCharts = () => {}
+    ctx.document.getElementById = () => ({ set innerHTML (v) { html = v }, get innerHTML () { return html }, style: {} })
+    ctx.window._blockState = state
+    ctx.window._blockCache = blockCache
+    ctx.window._blockExCache = [ex]
+    vm.runInContext('_renderBlockComparison()', ctx)
+    return { captured, html }
+  }
+  const header = html => /margin-bottom:10px">([^<]*)</.exec(html)?.[1]
+  test('a week of Best times plots the FASTEST, not the slowest', () => {
+    const ex = { name: 'Assault Bike', metricType: 'interval', sessions: [sess('2026-01-05', 100, 250), sess('2026-01-07', 100, 270), sess('2026-01-12', 100, 240)] }
+    const { captured } = blocks(ex, [{ key: 'A', name: 'Block A', start: '2026-01-05', end: '2026-01-25', open: false }], { ex: 'Assault Bike', a: 'A', b: null, metric: 'bestTime' })
+    assert.deepEqual(plain(captured.series[0].data), [250, 240])
+  })
+  test('a steady run with nothing in either window still opens on Distance, as before, not Best time', () => {
+    const ex = { name: 'Run', metricType: 'cardio', sessions: [{ date: '2026-01-05', sets: [{ distance_m: 5000, duration_seconds: 1500 }] }] }
+    const { html } = blocks(ex, [{ key: 'A', name: 'Block A', start: '2025-01-05', end: '2025-01-25', open: false }], { ex: 'Run', a: 'A', b: null, metric: undefined })
+    assert.ok(header(html).startsWith('Distance'), `opened on: ${header(html)}`)
+  })
+})
+
 describe('every read of workout_log_sets names `calories`, or is on the by-design list (a nested select is an allowlist)', () => {
   // The reads that deliberately do not: the runner's Last time panel (weights, reps, height, distance, effort), its PR baseline and a row
   // count, and the session-detail's id-only embed. Listed EXACTLY (file and column list), so a NEW select without calories fails here until
@@ -406,12 +467,15 @@ describe('every read of workout_log_sets names `calories`, or is on the by-desig
     const out = []
     for (const f of readdirSync(join(REPO, 'js')).filter(n => n.endsWith('.js'))) {
       const src = readFileSync(join(REPO, 'js', f), 'utf8')
-      for (const m of src.matchAll(/workout_log_sets(?:!\w+)?\s*\(([^)]*)\)/g)) out.push({ file: 'js/' + f, cols: norm(m[1]) })
+      for (const m of src.matchAll(/workout_log_sets(?:!\w+)*\s*\(([^)]*)\)/g)) out.push({ file: 'js/' + f, cols: norm(m[1]) })
       for (const m of src.matchAll(/from\(\s*['"]workout_log_sets['"]\s*\)\s*\.select\(\s*(['"`])([\s\S]*?)\1/g)) out.push({ file: 'js/' + f, cols: norm(m[2]) })
     }
     return out
   }
   test('every read names calories (or "*"), or is on the by-design list', () => {
+    // Not vacuous: the scan sees the 9 reads there are today (3 in app-progress.js, 5 in app-runner.js, 1 in app-workouts.js). A count that
+    // drops means a regex stopped matching; a count that rises means a new read, which the loop below then judges.
+    assert.ok(reads().length >= 9, `the scan found ${reads().length} reads, expected at least 9`)
     for (const r of reads()) {
       const ok = /\bcalories\b/.test(r.cols) || r.cols === '*' || BY_DESIGN.has(`${r.file}|${r.cols}`)
       assert.ok(ok, `${r.file}: a workout_log_sets read without calories that is not on the by-design list: (${r.cols})`)

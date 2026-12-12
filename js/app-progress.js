@@ -1744,14 +1744,16 @@ function _calText(x) {
 }
 // The set line, with the calories when the round has them. The calories were saved by C1 (2026-12-05) but no line here named them, so a
 // calorie round read as its time alone. A round that IS its time reads "100 cal in 4:10", not "4:10 · 100 cal": a collapsed line joins its
-// rounds with " · " (_collapsedSetLine), and "1:10 · 20 cal · 1:12 · 20 cal" cannot be read (found by the 2026-12-12 review). Beside a
-// distance or anything else the calories keep the dot ("2 km · 150 cal").
+// rounds with " · " (_collapsedSetLine), and "1:10 · 20 cal · 1:12 · 20 cal" cannot be read (found by the 2026-12-12 review). Beside anything
+// else the calories keep the dot: "2 km · 150 cal" (no time saved) or "45:00 · 450 cal" (a ride; _setDetailBase puts the time before the
+// distance, as it always did, so the distance itself is not on the line).
 function _setDetailOf(x) {
   const base = _setDetailBase(x), cal = _calText(x)
   if (!cal) return base
   if (!base) return cal
+  // "in" only for a round that is JUST calories and a time; beside a distance it is a ride ("45:00 · 450 cal"), not a calorie race.
   const secs = parseInt(x.duration_seconds) || 0
-  return secs > 0 && base === fmtRestCountdown(secs) ? `${cal} in ${base}` : `${base} · ${cal}`
+  return secs > 0 && !(parseFloat(x.distance_m) > 0) && base === fmtRestCountdown(secs) ? `${cal} in ${base}` : `${base} · ${cal}`
 }
 function _setDetailBase(x) {
   // `!= null`, not `||`. weightToPref returns the NUMBER 0 in kg (falsy → "BW") but the STRING "0"
@@ -2672,7 +2674,9 @@ function _forTimeRounds(sets) {
     const rs = rows.map(x => {
       const secs = parseInt(x.duration_seconds) || 0, c = num(x.calories), d = num(x.distance_m)
       if (secs <= 0) return null
-      if (kind === 'cal') return c > 0 ? { kind, amount: c, secs } : null
+      // A round with a distance AND calories is a ride with its calories typed from the machine: the runner saves a calorie-for-time round as
+      // { duration, calories } and nothing else. It is neither a calorie race nor a distance one (found by the second review, 2026-12-12).
+      if (kind === 'cal') return c > 0 && d <= 0 ? { kind, amount: c, secs } : null
       return c <= 0 && d > 0 ? { kind, amount: d, secs } : null
     }).filter(Boolean)
     const fixedTime = rs.length >= 2 && rs.every(r => r.secs === rs[0].secs) && rs.some(r => r.amount !== rs[0].amount)
@@ -3262,7 +3266,9 @@ function _renderBlockComparison() {
   // data still renders its empty state rather than crashing.
   const inWindows = [...(wA?.pts || []), ...(wB?.pts || [])]
   const metrics = _cardioChipOrder(_metricsWithData(allMetrics, inWindows), inWindows)
-  const usableMetrics = metrics.length ? metrics : allMetrics
+  // With no data in either window the card still has to open on something: the chip it always opened on (Distance), never Best time. The
+  // stand-in point says "has a distance", which is all _cardioChipOrder reads here.
+  const usableMetrics = metrics.length ? metrics : _cardioChipOrder(allMetrics, [{ totalDistance: 1 }])
   const stored = st.metric && usableMetrics.some(m => m[0] === st.metric) ? st.metric : usableMetrics[0][0]
   const active = usableMetrics.find(m => m[0] === stored)
 
@@ -3325,7 +3331,7 @@ function _renderBlockComparison() {
     // in the label directly above the chart.
     const byWk = {}
     s.pts.forEach(p => { const v = p[active[0]]; if (usable(v)) (byWk[weekIdx(s, p)] ||= []).push(v) })
-    const roll = arr => active[2] === 'mean' ? arr.reduce((a, b) => a + b, 0) / arr.length : Math.max(...arr)
+    const roll = arr => active[2] === 'mean' ? arr.reduce((a, b) => a + b, 0) / arr.length : active[2] === 'min' ? Math.min(...arr) : Math.max(...arr)
     return { label: s.b.name, data: labels.map((_, i) => byWk[i + 1] ? Math.round(roll(byWk[i + 1]) * 10) / 10 : null), colour, spanGaps: true }
   }
   // Block colours are deliberately NOT from _METRIC_COLORS: that palette is keyed by METRIC, and both
