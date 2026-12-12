@@ -2,18 +2,18 @@
 
 Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
-**Snapshot:** 2026-12-12 (at v2026.12.6); re-run `git log` for anything time-sensitive.
+**Snapshot:** 2026-12-12 (at v2026.12.7); re-run `git log` for anything time-sensitive.
 
 ## Last shipped
 
+- **`v2026.12.7`** (2026-12-12): calories and best time on My Progress. [releases/v2026.12.7.md](releases/v2026.12.7.md)
 - **`v2026.12.6`** (2026-12-12): clean tick on pressed chips; 10-character passwords; self-hosted font; the live site serves only the app's files. [releases/v2026.12.6.md](releases/v2026.12.6.md)
-- **`v2026.12.5`** (2026-12-10): no sound-file button in Sound check; superset copies stay together. [releases/v2026.12.5.md](releases/v2026.12.5.md)
 - Earlier: [releases/](releases/).
 
 ## In flight
 
-Jake's order (2026-12-01): calories on Progress (C2), then supersets ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md));
-each needs his "approved". Waiting on Jake: a phone check of v2026.12.4-5 (the logger; chips and the 9-character password confirmed 2026-12-12), his Sound check log from a real workout, and the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
+Next, by Jake's order: supersets ([row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)); needs his "approved".
+Waiting on Jake: the calories-on-Progress phone check ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md)), v2026.12.4-5 on his phone (the logger), his Sound check log, and the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
 
 ## Requires Validation
 

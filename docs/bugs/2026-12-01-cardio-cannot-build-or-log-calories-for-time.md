@@ -1,9 +1,9 @@
 ---
 id: 2026-12-01-cardio-cannot-build-or-log-calories-for-time
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-01
-status_detail: "C1 released in v2026.12.2 (builder, stopwatch, finish card, save). C2 BUILT 2026-12-12 (Progress: best time, history of times, calories in the set line, the session summary and the Change column), not released."
+status_detail: "C1 released in v2026.12.2 (builder, stopwatch, finish card, save). C2 released in v2026.12.7 on 2026-12-12 (Progress: best time, history of times, calories in the set line, the session summary and the Change column); live site verified byte-identical. Waiting on Jake's phone check."
 closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike, sees the time and calories saved and his best time in Progress; and specs pin each of the four formats below from builder to saved row."
 ---
 
