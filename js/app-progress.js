@@ -2688,8 +2688,9 @@ function _forTimeRounds(sets) {
 // distance AND a time, and a bike session may carry typed calories. Taking each of those as a race put "Best 5.1 km", "Best 4.8 km" in
 // the records and opened a run's card on a one-point Best time. A target REPEATS (100 cal every Friday, 5 x 20 cal); a measured outcome
 // does not (5.3 km, then 4.8). So an amount counts when it was logged at least twice, in one session or across them, or when it is the
-// ONLY amount of its kind the exercise has: a first "100 cal for time" must show, and a first run must not be taken for a second. A new
-// amount tried once beside others (the 90 cal that stopped short) appears here once it repeats; it is in the set lines from the start.
+// ONLY calorie amount the exercise has: a first "100 cal for time" must show. A DISTANCE always has to repeat: a lone 5 km is a run, and
+// would show as "Best 5 km" until the next run at another distance took it away. A new amount tried once beside others (the 90 cal that
+// stopped short) appears here once it repeats; it is in the set lines from the start.
 function _forTimeBests(sessions) {
   const groups = new Map()
   for (const sess of (sessions || [])) {
@@ -2705,7 +2706,7 @@ function _forTimeBests(sessions) {
   const all = [...groups.values()]
   const distinct = { cal: 0, dist: 0 }
   all.forEach(g => { distinct[g.kind]++ })
-  return all.filter(g => g.count >= 2 || distinct[g.kind] === 1)
+  return all.filter(g => g.count >= 2 || (g.kind === 'cal' && distinct.cal === 1))
     .sort((a, b) => (b.count - a.count) || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0) || (a.amount - b.amount))
 }
 // The chips of a cardio card, in the order it should OPEN on (the first with data). Two of the new ones must not take that place where they

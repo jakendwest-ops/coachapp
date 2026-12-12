@@ -113,8 +113,10 @@ describe('_forTimeBests: the best time at each amount', () => {
     assert.deepEqual(b.map(x => x.amount), [50, 100])    // 2 rounds each: 50's latest is 12-04, 100's is 12-03, so 50 wins the tie
   })
   test('calories and distance never share a group (100 cal is not 100 m)', () => {
-    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-02', dist(100, 20))])
+    // (the 100 m repeats, because a lone distance is not offered; the 100 cal is the only calorie amount, so it is)
+    const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-02', dist(100, 20)), s('2026-12-09', dist(100, 19))])
     assert.equal(b.length, 2)
+    assert.deepEqual(b.map(x => [x.kind, x.secs]).sort(), [['cal', 250], ['dist', 19]])
   })
   test('sessions in any order give the same answer', () => {
     const a = bests([s('2026-12-08', cal(100, 240)), s('2026-12-01', cal(100, 250))])
@@ -149,9 +151,17 @@ describe('_forTimeBests: the best time at each amount', () => {
     assert.deepEqual(b.map(x => x.amount), [20])
     assert.equal(b[0].secs, 70)
   })
-  test('calories and distance are judged separately (one distinct amount of each is still "the only one")', () => {
+  test('ONE ordinary run is not a race either: a distance counts only once it has repeated', () => {
+    assert.deepEqual(bests([s('2026-11-01', dist(5000, 1700))]), [])
+    assert.deepEqual(bests([s('2026-11-01', dist(5000, 1700)), s('2026-11-08', dist(5300, 1800))]), [])
+  })
+  test('a 2 km for time that has been done twice is a race (distance counts once it repeats)', () => {
+    const b = bests([s('2026-12-02', dist(2000, 480)), s('2026-12-09', dist(2000, 470))])
+    assert.deepEqual(b.map(x => [x.kind, x.amount, x.secs]), [['dist', 2000, 470]])
+  })
+  test('calories and distance are judged separately (a lone calorie amount shows, a lone distance does not)', () => {
     const b = bests([s('2026-12-01', cal(100, 250)), s('2026-12-02', dist(2000, 480))])
-    assert.deepEqual(b.map(x => x.kind).sort(), ['cal', 'dist'])
+    assert.deepEqual(b.map(x => x.kind), ['cal'])
   })
 })
 
@@ -327,6 +337,9 @@ describe('_exerciseRecords: personal records for a for-time exercise', () => {
     const rows = rec('cardio', ['2026-12-01', cal(250, 1200, { distance_m: 5000 })])
     assert.equal(rows.some(r => /^Best \d+ cal$/.test(r[0])), false)
     assert.deepEqual(rows.find(r => r[0] === 'Most calories'), ['Most calories', '250 cal'])
+  })
+  test('a first ordinary run stored as an interval gets no "Best 5 km" row either (it would vanish with the second run)', () => {
+    assert.deepEqual(rec('interval', ['2026-11-01', dist(5000, 1700)]).map(r => r[0]), ['Best distance', 'Longest time', 'Best pace'])
   })
   test('four ordinary runs stored as intervals get the same records as before: no "Best 5.1 km" rows', () => {
     const runs = [['2026-11-01', 5000, 1700], ['2026-11-08', 5300, 1800], ['2026-11-15', 4800, 1650], ['2026-11-22', 5100, 1750]]

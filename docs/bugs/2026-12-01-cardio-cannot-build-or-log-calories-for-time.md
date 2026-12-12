@@ -60,7 +60,7 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   an improvement (`_setChange`). The trend card for an interval exercise gets two chips, Best time and Calories (`_cardioChipOrder` says
   which one a card opens on), and its records read "Best 100 cal: 4:00 · 8 Dec" plus "Most calories".
 - **Which amounts count as a race.** The fastest round at each EXACT amount, but only an amount that was logged at least twice, or that is
-  the only amount of its kind the exercise has (`_forTimeBests`). A new "Cardio" exercise is stored as an interval with one round, so
+  the only CALORIE amount the exercise has (`_forTimeBests`); a distance must always repeat, because a lone 5 km is a run. A new "Cardio" exercise is stored as an interval with one round, so
   every ordinary run has a distance and a time; without this rule four runs at four distances became four "Best 5.1 km" records and a card
   that opened on a one-point Best time. A 90 cal round that stopped short is its own amount: it never touches the 100 cal best, and it gets
   its own row once it repeats (it is in the set lines from the start). Several rounds of one length with different amounts (8 x 1:00 max
@@ -74,7 +74,8 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   round counts as for time. A max-calorie ladder with a different length per round (12/1:00, 25/2:00, 40/3:00) and two equal rounds
   (15 cal and 15 cal in 1:00) are not recognised as fixed-time. An exercise's type is taken from its first logged row, so one first logged
   as old-style "cardio" never gets Best time. A first-ever 100 cal round shows its best straight away; a second amount tried once is hidden
-  until it repeats. A calorie round saved with no time reads "Total 0:00". A fix for the first limit needs a column: Jake's call.
+  until it repeats. A first-ever "2 km for time" waits until it has been done twice. A plain bike ride saved as ONE round with typed
+  calories (87 cal in 20:00) shows as a one-off "Best 87 cal" until a second amount is logged, then drops out. A calorie round saved with no time reads "Total 0:00". A fix for the first limit needs a column: Jake's call.
 - **Review (pinned, diff mode, three angles).** Security: nothing exploitable; the record label is now escaped. Roles and exercise types
   found the steady-run regression above. Duplicates and regressions found the ambiguous separator, the distance inconsistency, the missing
   "Most calories" for steady cardio and the source-scan blind spots. All fixed in the second C2 commit.
@@ -85,3 +86,5 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   year-bearing forms were left alone). Related browser specs: 294 passed.
 - **Not done.** The runner's finish-screen PR badge (weights only), writing a best time into Records, coach screens (same code, not tested
   separately).
+
+**Closes when:** Jake builds and logs "100 cal for time" on the assault bike and sees the time and calories saved and his best time in Progress; and specs pin each of the four formats from builder to saved row.
