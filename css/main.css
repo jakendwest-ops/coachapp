@@ -1857,6 +1857,12 @@ div.tpl-ex-main { cursor:default; }
 .tpl-chip-cardio { background:var(--surface-2); color:var(--text-muted); }
 .tpl-chip-ss { background:var(--warning-light); color:var(--text); }
 .card.tpl-ss { border-left:3px solid var(--warning); }
+/* A superset's two rests, once, under its last card (Jake, 2026-12-01: none between A1 and A2, one rest after the round).
+   The boxes are 16px (--text-xl): any smaller and iOS zooms the page when one is focused. */
+.tpl-ss-rest { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--border); border-left:3px solid var(--warning); border-radius:var(--radius); background:var(--surface-2); }
+.tpl-ss-rest-box { flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:var(--text-base); color:var(--text-muted); }
+.tpl-ss-rest-input { width:100%; min-height:44px; padding:0 10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); color:var(--text); font-size:var(--text-xl); font-weight:600; text-align:center; }
+.tpl-ss-rest-input:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
 .tpl-chip-bw { background:var(--success-light); color:var(--text); }
 /* Logger set boxes (2026-12-07). A grey target reads as a target, not a typed value: lighter, not bold, smaller (Jake: "these fields auto
    populate with the number 5"). .wr-ask marks the box a refused ✓ wants filled; !important beats the box's inline border. */

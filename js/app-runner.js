@@ -1096,7 +1096,7 @@ function toggleTableSet(rowIdx) {
     const owner = _runner.exIdx
     const ssNext = _rnSsNext(_runner.exercises, owner)
     if (ssNext !== -1) {
-      const rest = _rnSsRest(ex)
+      const rest = _rnSsRestFor(_runner.exercises, owner)   // the between rest, or the round rest when this tick ends the round
       if (rest === 0) {
         // This tick replaces any rest still running - and the move it had queued - before going straight on. Without this an
         // older member's rest, still counting or already done, fired its own "move on" on arrival or later and bounced the screen to
@@ -1119,7 +1119,8 @@ function toggleTableSet(rowIdx) {
     // This tick's rest replaces any rest still running, so it replaces what that rest was going to do next too: a superset member's
     // queued "move on to A2" must not fire at the end of this exercise's rest. A 0:00 rest replaces it with none.
     _runner._afterRest = null
-    _restThen(_exRestSecs(ex), null)
+    // A superset member left alone (the others are done) still ends a round: the round rest, not its own between rest.
+    _restThen(_rnSsMembers(_runner.exercises, owner).length ? _rnSsRestFor(_runner.exercises, owner) : _exRestSecs(ex), null)
     renderRunner()
   } else {
     // Unticked during the rest it started: that rest no longer leads anywhere, so it must not move the screen on.
@@ -1504,7 +1505,11 @@ function _renderPrescriptionLine(ex) {
   let cols = _runnerTargetCols(ex).cols
   // The strip always has a REST cell, so the live countdown below replaces a cell and never adds one (an added cell on a
   // strip that had none would add height). With no rest in the prescription it shows the rest the timer will actually run.
-  if (!cols.some(c => c.label === 'REST')) { const r = _exRestSecs(ex); cols = cols.concat({ val: r > 0 ? fmtRestCountdown(r) : 'None', label: 'REST' }) }
+  // In a superset the tick may start another member's rest (the round rest, when A1 is alone on its last set): the cell says that one.
+  const at = _runner.exercises.indexOf(ex)
+  const will = at >= 0 && _rnSsMembers(_runner.exercises, at).length ? _rnSsRestFor(_runner.exercises, at) : _exRestSecs(ex)
+  if (will !== _exRestSecs(ex)) cols = cols.filter(c => c.label !== 'REST')
+  if (!cols.some(c => c.label === 'REST')) cols = cols.concat({ val: will > 0 ? fmtRestCountdown(will) : 'None', label: 'REST' })
   // Gated on the OWNING exercise, as the old bar was: a rest can be running for another exercise (2026-07-29 redesign).
   const resting = _runner.restRemaining != null && _runner._restForExIdx != null && _runner.exercises[_runner._restForExIdx] === ex
   if (resting) cols = cols.map(c => c.label === 'REST' ? { live: true } : c)
@@ -1934,7 +1939,7 @@ function renderRunner() {
           <div class="wr-ss-row">${ss.members.map((x, k) => `${k ? '<span class="wr-ss-arrow" aria-hidden="true">→</span>' : ''}<button type="button" class="wr-ss-pill" id="wr-ss-pill-${x}" onclick="runnerJumpTo(${x})"${x === _runner.exIdx ? ' aria-current="step"' : ''}><b${x === _runner.exIdx ? ' id="wr-ss-tag"' : ''}>${escapeHtml(ss.key + (k + 1))}</b><span>${escapeHtml(_runner.exercises[x].name || '')}</span></button>`).join('')}</div>
         </div>` : ''}
         ${_runner.exercises.length > 1 ? `<div id="wr-tabs" style="position:relative;display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px;align-items:flex-end">${_rnTabRuns(_runner.exercises).map(run => {
-          const tabBtn = (e, i) => `<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':_rnDoneCount(e)?' — part done':''}" data-part="${!doneFlags[i]&&_rnDoneCount(e)?'1':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':!doneFlags[i]&&_rnDoneCount(e)?'inset 0 -6px 0 var(--success)':'none'}">${ssTabTag(i) || i+1}</button>`
+          const tabBtn = (e, i) => `<button type="button" onclick="runnerJumpTo(${i})" title="${escapeHtml(e.name||'Exercise '+(i+1))}${doneFlags[i]?' — done':_rnDoneCount(e)?' — part done':''}" data-part="${!doneFlags[i]&&_rnDoneCount(e)?'1':''}"${i===_runner.exIdx?' aria-current="step"':''} style="flex-shrink:0;width:40px;height:40px;border-radius:var(--radius-sm, 8px);border:none;display:flex;align-items:center;justify-content:center;font-size:var(--text-base, 13px);font-weight:800;cursor:pointer;background:${doneFlags[i]?'var(--success)':i===_runner.exIdx?'var(--accent)':'var(--surface-2)'};color:${doneFlags[i]?'#fff':i===_runner.exIdx?'var(--on-accent)':'var(--text-muted)'};box-shadow:${doneFlags[i]&&i===_runner.exIdx?'inset 0 0 0 3px rgba(255,255,255,.85)':!doneFlags[i]&&_rnDoneCount(e)?'inset 0 -6px 0 var(--success)':'none'}">${escapeHtml(String(ssTabTag(i) || i+1))}</button>`
           // A superset's squares sit together in a gold frame labelled with its letter (Jake, 2026-12-07).
           return run.key ? `<div class="wr-tab-grp" id="wr-tab-grp-${escapeHtml(run.key)}"><span class="wr-tab-grp-l" aria-hidden="true">${escapeHtml(run.key)}</span><div class="wr-tab-grp-b">${run.idx.map(i => tabBtn(_runner.exercises[i], i)).join('')}</div></div>` : run.idx.map(i => tabBtn(_runner.exercises[i], i)).join('')
         }).join('')}</div>` : ''}
@@ -2021,7 +2026,7 @@ function renderRunner() {
 
 
       <!-- Superset: where the screen goes after this set (Step D). -->
-      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span>${_rnSsRest(ex) === 0 ? ' · no rest' : ` · after ${escapeHtml(fmtClock(_rnSsRest(ex)))} rest`}</div>` : ''}
+      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span>${_rnSsRestFor(_runner.exercises, _runner.exIdx) === 0 ? ' · no rest' : ` · after ${escapeHtml(fmtClock(_rnSsRestFor(_runner.exercises, _runner.exIdx)))} rest`}</div>` : ''}
 
       <!-- Set input -->
       <div style="padding:10px 12px 12px;background:var(--surface)${isTable ? ';padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--border)' : ''}">
@@ -3772,6 +3777,19 @@ function _rnSsRest(ex) {
   const raw = ex?.sets_json?.[0]?.restMin
   if (raw != null && String(raw).trim() !== '' && parseRest(raw) === 0) return 0
   return _exRestSecs(ex)
+}
+// The rest after a tick on exercise i (Jake, 2026-12-01: "none between A1 and A2 and one rest after the round"; piece 1, 2026-12-12).
+// A superset keeps two rests in its members: every member but the last carries the BETWEEN rest, the last carries the ROUND rest (the
+// builder writes them: _ssApplyRests). A tick that ends the round - the screen has nowhere further on in this round (the next member with
+// a set to do is at or before this one, or there is none) - rests the round rest, which is the LAST member's whether or not it is done.
+// Any other tick rests this exercise's own (between) rest. So an exercise left alone at the end of uneven rounds still rests the round
+// rest, not its own 0:00. Not in a superset: the exercise's own rest, as ever.
+function _rnSsRestFor(exercises, i) {
+  const m = _rnSsMembers(exercises, i)
+  if (!m.length) return _rnSsRest(exercises[i])
+  const next = _rnSsNext(exercises, i)
+  const roundEnds = next === -1 || m.indexOf(next) <= m.indexOf(i)
+  return _rnSsRest(exercises[roundEnds ? m[m.length - 1] : i])
 }
 
 // The rest that actually runs after a set (Jake, 2026-11-24: "0:00 means no rest"). The exercise sheet shows an untouched rest as

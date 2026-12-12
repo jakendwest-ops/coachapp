@@ -3,7 +3,7 @@ id: 2026-07-29-supersets-redesign-and-separately-wod-circuit-training
 status: open
 priority: medium
 reported: 2026-07-29
-status_detail: "SUPERSETS SCOPED 2026-12-01 (decisions below), not built; waiting for Jake's approval, piece by piece. WOD/circuits still unscoped."
+status_detail: "SUPERSETS: piece 1 (rest) built 2026-12-12 from Jake's 'Approved' plan, not released. Pieces 2 (join) and 3 (one screen) not built; each needs its own plan. WOD/circuits still unscoped."
 ---
 
 # supersets redesign, and separately, WOD/circuit training
@@ -28,3 +28,32 @@ Decisions, built in this order, each released on its own:
    count; joining into a superset of 3 is not offered). "Remove from superset" stays the way out.
 3. **Logger:** every member's full set table on one screen, the next set to do highlighted in round order (A1 s1, A2 s1, A1 s2
    ...), scrolled into view; ticking moves the highlight without changing screen. Ticking out of order is allowed.
+
+## Piece 1 (rest), built 2026-12-12 (Jake: "Approved"), not released
+
+- **Editor:** two boxes under a superset's last card, "Between exercises" (default 0:00) and "After the round" (default 2:00). They write
+  the members' own set rests (`sets_json[*].restMin/restMax`): every member but the last carries *between*, the last carries *round*.
+  No column, no SQL (`docs/decisions.md` 2026-12-12). A rest typed in a member's own sheet is the same stored value.
+- **Membership:** a third member takes the pattern; a leaver or a lone survivor rests the *round* rest; delete and Undo restore rests;
+  an interval or cardio member takes no part and keeps its own rest fields.
+- **Logger:** a tick that ends a round starts the round rest, any other tick the between rest (`_rnSsRestFor`, `js/app-runner.js`).
+- **Older supersets** keep resting as before until a rest is edited, with one exception: where members have different set counts, a
+  tick that ends a round now rests the LAST member's rest. A rest range is kept when the value wanted is its low end.
+- **Tests:** `tests-node/superset-rest.test.mjs` and `tests/superset-rest-2026-12-12.spec.js` (35 browser tests), written red first; the
+  first build was also mutation-checked.
+- **Changed from the plan, found by the three-agent review (two rounds) and fixed test-first:** typing writes the draft at once, and
+  putting the shown time back changes nothing; the first tap on Save or a card straight from a box was being lost; Undo puts the rests
+  back exactly, keeps a round rest typed meanwhile, and leaves no superset of one; the Undo bar's timer no longer closes the keyboard;
+  a rest or range typed in a sheet is kept when leaving, joining or switching type; a round rest of 0:00 no longer wipes the only rest
+  a lone exercise has; the logger's REST cell shows the rest the tick will start; the boxes use a 16 px font; an old typed superset
+  letter prints as plain text in the logger's tabs.
+- **Not yet reviewed:** the fixes from the second round. Run the pinned review on them before any push.
+- **Known limits (not fixed):** an old row with a set count and no set list gains the list; a `rest_seconds` value on a row, if any
+  exists, still beats the builder's rest (live data not checked); a swapped-in exercise mid-session takes its own sheet's rest; a leaver
+  takes the round rest even where an older superset rested differently; setting the superset rest writes every set, the logger reads
+  set 1; making a superset replaces the first exercise's earlier single rest with the defaults, and 0:00 typed on the exercise being
+  added does too; updating copies of a workout matches exercises BY NAME (older behaviour), so two rows with the same name (A1 and A3
+  both "Press") end up with the same rest in a copy.
+- **Not in piece 1:** pieces 2 and 3, WOD/circuits, any rewrite of existing supersets; coach screens share the code and are not
+  separately tested.
+- **Closes piece 1 when:** Jake builds a superset on his phone and it rests none between A1 and A2 and once after the round.

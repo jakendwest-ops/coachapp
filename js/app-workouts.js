@@ -1816,10 +1816,10 @@ function _renderTemplateExerciseList() {
     </div>
   ` : `<div class="list" id="tpl-ex-list">${(() => {
     const labels = _ssLabels(exercises)
-    return exercises.map((ex, i) => {
-      const [s, e] = _ssBlock(exercises, i)
-      return _tplCardHtml(ex, i, exercises.length, id, reorder, labels[i], { up: s > 0, down: e < exercises.length - 1 })
-    }).join('')
+    // A superset's two rests sit once, under its last card (not while reordering, which is only the move buttons).
+    const lastOf = {}
+    exercises.forEach((ex, i) => { if (labels[i]) lastOf[_ssKey(ex)] = i })
+    return exercises.map((ex, i) => _tplCardAt(exercises, i, id, reorder, labels) + (!reorder && labels[i] && lastOf[_ssKey(ex)] === i ? _ssRestPanelHtml(exercises, _ssKey(ex)) : '')).join('')
   })()}</div>
     <button type="button" class="tpl-add" id="tpl-add-btn" onclick="showAddExerciseToTemplateModal('${id}')">+ Add exercise</button>`) + _tplUndoHtml()
 }
@@ -1934,6 +1934,151 @@ function _ssCanGrow(rows, letter, adding) {
   return size + (adding ? 1 : 0) < 3
 }
 
+// ─── SUPERSET REST (piece 1; Jake, 2026-12-01: "none between A1 and A2 and one rest after the round"; plan approved 2026-12-12) ─────────
+// A superset has TWO rests, set once: BETWEEN its exercises (0:00 to start) and AFTER THE ROUND (2:00 to start). No column and no SQL: they
+// live in the members' own set rests, which is where the logger already reads an exercise's rest. Every member but the last carries the
+// between rest; the last carries the round rest. An interval or cardio member keeps its own rest fields and takes no part. Pure helpers
+// first (tests-node/superset-rest.test.mjs); the logger's half is _rnSsRestFor in app-runner.js.
+const _SS_REST_DEFAULT = { between: 0, round: 120 }
+// Can this row carry a set rest? A type with a list of sets, and at least one set: an interval, legacy cardio or an exercise with no sets
+// has nowhere to hold one (the boxes would offer a rest that nothing can keep).
+const _ssRestable = row => (_ssSetCount(row) || 0) > 0
+// The members of superset k that carry a rest, in list order.
+function _ssRestRows(rows, k) { return k ? rows.filter(r => _ssKey(r) === k && _ssRestable(r)) : [] }
+// What the logger rests after this exercise's set: set 1's rest, read the way the logger reads it (0 = none).
+const _ssRowRest = row => parseRest(row?.sets_json?.[0]?.restMin || '')
+// The two rests of superset k in seconds, or null when fewer than two of its exercises carry one.
+function _ssRestsOf(rows, k) {
+  const m = _ssRestRows(rows, k)
+  return m.length < 2 ? null : { between: _ssRowRest(m[0]), round: _ssRowRest(m[m.length - 1]) }
+}
+// One exercise's rest, written into EVERY set (both ends of the range, as the sheet writes a fixed rest); everything else on a set stays.
+// A row that has a set count but no list of sets gets the list, so the rest has somewhere to live. Nothing is written when every set
+// already rests exactly this (a range an older superset has, 1:00 to 2:00, is kept when 1:00 is what is wanted), and nothing is written
+// for a value that is not a time.
+function _ssWriteRest(row, secs) {
+  if (!row || !_ssRestable(row) || !Number.isFinite(secs) || secs < 0) return
+  const hasList = Array.isArray(row.sets_json) && row.sets_json.length > 0
+  const list = hasList ? row.sets_json : Array.from({ length: row.sets }, () => ({}))
+  if (hasList && list.every(s => s?.restMin != null && String(s.restMin).trim() !== '' && parseRest(s.restMin) === secs)) return
+  const txt = fmtClock(secs)
+  row.sets_json = list.map(s => ({ ...s, restMin: txt, restMax: txt }))
+}
+// A member that is a single exercise again takes the round rest, unless that is none: then it keeps the rest it has, so the only rest
+// an older superset had typed (2:00 "between", nothing after) is not wiped.
+function _ssWriteSingle(row, rests) { if (rests && rests.round > 0) _ssWriteRest(row, rests.round) }
+// An exercise's rests as one short string, to tell whether they were changed (a fixed rest and a range of one number read the same).
+function _ssRestText(list) {
+  return [...new Set((list?.length ? list : [{}]).map(s => { const lo = parseRest(s?.restMin || ''); return lo + '-' + (parseRest(s?.restMax || '') || lo) }))].join()
+}
+// Between to every member but the last, the round rest to the last. Mutates the rows; nothing happens unless it is a superset.
+function _ssApplyRests(rows, k, between, round) {
+  const m = _ssRestRows(rows, k)
+  if (m.length < 2) return
+  m.forEach((r, i) => _ssWriteRest(r, i === m.length - 1 ? round : between))
+}
+// A superset's membership just changed (a member left, was deleted, was put back, or changed type): `rests` is its two rests as they were
+// before (null when they were not known). Two or more exercises still carry a rest: first between, last the round rest, in list order.
+// ONE left (the others are intervals or cardio, which the logger leaves out): it is a single exercise to the logger now, so it rests the
+// round rest, never the 0:00 it had between. None left: nothing to write.
+function _ssSettleRests(rows, k, rests) {
+  const m = _ssRestRows(rows, k)
+  if (m.length >= 2) _ssApplyRests(rows, k, (rests || _SS_REST_DEFAULT).between, (rests || _SS_REST_DEFAULT).round)
+  else if (m.length === 1) _ssWriteSingle(m[0], rests)
+}
+// The two boxes under a superset: only what was typed is written ("between" to every member but the last, the round rest to the last),
+// so an older superset whose members rest differently is not tidied by touching the other box. A blank box is no rest, like the sheet.
+function _ssSetRest(rows, k, which, text) {
+  const m = _ssRestRows(rows, k)
+  if (m.length < 2) return
+  const secs = parseRest(String(text ?? '').trim())
+  m.forEach((r, i) => { if ((i === m.length - 1) === (which === 'round')) _ssWriteRest(r, secs) })
+}
+// A member's own rest was changed in its exercise sheet (`beforeSecs` is what it was). That is the same stored value the boxes write, so
+// the members of its kind follow it: a "between" member takes the other "between" members with it; the round rest moves nobody else.
+// Left as it was (a sheet opened and saved), nothing moves, so an older superset keeps resting as it did until its rest is edited.
+function _ssRestEdited(rows, key, beforeSecs) {
+  const row = rows.find(r => r._draftKey === key)
+  const m = _ssRestRows(rows, _ssKey(row))
+  if (!row || m.length < 2 || !m.includes(row)) return
+  const now = _ssRowRest(row)
+  if (now === beforeSecs || row === m[m.length - 1]) return
+  m.slice(0, -1).forEach(r => { if (r !== row) _ssWriteRest(r, now) })
+}
+// A superset just made or grown ("Add + superset"): `before` is what its two rests were before the new member joined, null for a new pair
+// (the defaults). The old last member is a middle one now and the new one is the last, so both kinds are written again in list order.
+function _ssJoinRests(rows, k, before) {
+  const r = before || _SS_REST_DEFAULT
+  _ssApplyRests(rows, k, r.between, r.round)
+}
+// Undo of a delete: the others (`left`: each { row, was: its sets before the delete, now: as the delete left them }) get their rests back
+// exactly. A rest typed since the delete is still wanted, at the place it was typed for: the last of the others held the round rest.
+function _ssUndoRests(rows, k, left) {
+  const typed = x => { const secs = _ssRowRest(x.row); return secs === parseRest(x.now?.[0]?.restMin || '') ? null : secs }
+  const round = left.length ? typed(left[left.length - 1]) : null
+  const between = left.length > 1 ? typed(left[0]) : null
+  left.forEach(({ row, was, now }) => {
+    if (row.sets_json === now) { row.sets_json = was; return }
+    if (!_ssRestable(row) || !Array.isArray(row.sets_json)) return
+    // Edited since (reps, say): only the rest goes back.
+    row.sets_json = row.sets_json.map((s, i) => {
+      const from = was?.[i] ?? was?.[was.length - 1], set = { ...s }
+      for (const key of ['restMin', 'restMax']) { if (from?.[key] === undefined) delete set[key]; else set[key] = from[key] }
+      return set
+    })
+  })
+  if (between !== null) _ssSetRest(rows, k, 'between', fmtClock(between))
+  if (round !== null) _ssSetRest(rows, k, 'round', fmtClock(round))
+}
+// The two boxes under a superset's last card. Only offered when two of its exercises carry a rest to share.
+function _ssRestPanelHtml(rows, k) {
+  const r = _ssRestsOf(rows, k)
+  if (!r) return ''
+  // The letter is read back from data-ss-k, so every attribute here takes the HTML escaper (escapeAttr is for a value inside a JS string,
+  // and turned a legacy letter A'B into A\'B, which matched no row). No handler has the letter in it.
+  const box = (which, label, secs) => `<label class="tpl-ss-rest-box"><span>${label}</span><input type="text" inputmode="numeric" autocomplete="off" class="tpl-ss-rest-input" data-ss-k="${escapeHtml(k)}" data-ss-which="${which}" aria-label="${escapeHtml(`${label}, superset ${k}`)}" value="${escapeHtml(fmtClock(secs))}" onfocus="_ssRestBoxEntered(this)" oninput="this.value=fmtRestInput(this.value);_ssRestBoxTyped(this)" onchange="_ssRestBoxLeft(this)"></label>`
+  return `<div class="tpl-ss-rest">${box('between', 'Between exercises', r.between)}${box('round', 'After the round', r.round)}</div>`
+}
+// Entering a box: what the members rest now. Every keystroke starts again from that, so typing and then putting the shown time back
+// changes nothing (a range, or members that rest differently, are not flattened on the way through).
+function _ssRestBoxEntered(el) {
+  const d = /** @type {any} */ (window)._templateDraft
+  el._ssFrom = { secs: parseRest(el.value), rows: d ? _ssRestRows(d.exercises, el.dataset.ssK).map(r => [r, r.sets_json]) : [] }
+}
+// A box was typed in. Every keystroke writes the draft (a phone's number pad has no Done key), redraws the superset's cards and offers
+// Save. Nothing is redrawn on LEAVING the box: that lands between the press and the release of the tap that left it, and the tap is lost.
+function _ssRestBoxTyped(el) {
+  const d = /** @type {any} */ (window)._templateDraft
+  if (!d || !el?.dataset) return
+  const k = el.dataset.ssK
+  el._ssFrom?.rows.forEach(([row, sets]) => { row.sets_json = sets })
+  if (!el._ssFrom || parseRest(el.value) !== el._ssFrom.secs) _ssSetRest(d.exercises, k, el.dataset.ssWhich, el.value)
+  _ssRedrawCards(d, k)
+  _renderSaveWorkoutButton()
+}
+// Leaving the box only shows the time as it was kept (90 reads back as 1:30).
+function _ssRestBoxLeft(el) {
+  const d = /** @type {any} */ (window)._templateDraft
+  const r = d && _ssRestsOf(d.exercises, el.dataset.ssK)
+  if (r) el.value = fmtClock(el.dataset.ssWhich === 'round' ? r.round : r.between)
+}
+// The superset's cards again (never the boxes, which sit beside them).
+function _ssRedrawCards(d, k) {
+  const host = document.getElementById('tpl-ex-list')
+  if (!host) return
+  const labels = _ssLabels(d.exercises)
+  host.querySelectorAll('.card[data-draft-key]').forEach(c => {
+    const card = /** @type {HTMLElement} */ (c)
+    const at = d.exercises.findIndex(e => e._draftKey === card.dataset.draftKey)
+    if (at !== -1 && _ssKey(d.exercises[at]) === k) card.outerHTML = _tplCardAt(d.exercises, at, d.templateId, false, labels)
+  })
+}
+
+function _tplCardAt(exercises, i, id, reorder, labels = _ssLabels(exercises)) {
+  const [s, e] = _ssBlock(exercises, i)
+  return _tplCardHtml(exercises[i], i, exercises.length, id, reorder, labels[i], { up: s > 0, down: e < exercises.length - 1 })
+}
+
 function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
   const _mt = ex.metric_type || ex.exercise_type
   const key = ex._draftKey
@@ -1973,7 +2118,9 @@ function _tplUndoHtml() {
 }
 function _dismissRemovedExercise() {
   window._tplRemoved = null
-  _renderTemplateExerciseList()
+  // Redrawing the list would close the keyboard on a rest box being typed in: then only the bar goes.
+  if (document.activeElement?.classList?.contains('tpl-ss-rest-input')) document.querySelector('.tpl-undo')?.remove()
+  else _renderTemplateExerciseList()
 }
 function _undoRemoveExercise() {
   const r = window._tplRemoved, d = window._templateDraft
@@ -1990,6 +2137,13 @@ function _undoRemoveExercise() {
     if (_ssKey(r.row) && _ssSize(rows, _ssKey(r.row)) >= 3) r.row.superset_group = null
     rows.splice(at, 0, r.row)
     rows.forEach((e, idx) => { e.order_index = idx })
+    // The superset's two rests come back with it; a row that has to come back single rests the round rest, not the 0:00 it had between.
+    const back = _ssKey(r.row)
+    if (r.ssRests) {
+      if (!back || _ssSize(rows, back) < 2) { r.row.superset_group = null; _ssWriteSingle(r.row, r.ssRests) }   // the others have gone: no superset of one
+      else if (r.ssLeft?.length && _ssSize(rows, back) === r.ssLeft.length + 1 && r.ssLeft.every(x => _ssKey(x.row) === back)) _ssUndoRests(rows, back, r.ssLeft)
+      else _ssSettleRests(rows, back, r.ssRests)   // the superset is not the one that was deleted from: settle it afresh
+    }
   }
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()
@@ -3883,7 +4037,7 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
         <label class="field-label sf-label-x" for="att-notes"><span>Notes / coaching cues</span><button type="button" class="sf-x" id="sf-x-notes" aria-label="Remove notes" onclick="sfChipOff('notes','att-sets-container')">&times;</button></label>
         <textarea class="field-input" id="att-notes" placeholder="e.g. Pause 1s at bottom, 3s eccentric" rows="2" style="resize:vertical">${escapeHtml(existingNotes || '')}</textarea>
       </div>
-      ${!isRunner && ssMember ? `<p class="wb-hint" id="sf-ss-note">Superset ${escapeHtml(ssLetter)}: changing Sets changes every exercise in it. Each keeps its own rest.</p>` : ''}
+      ${!isRunner && ssMember ? `<p class="wb-hint" id="sf-ss-note">Superset ${escapeHtml(ssLetter)}: changing Sets changes every exercise in it.${_ssRestRows(draftRows, ssLetter).length + (ssJoin ? 1 : 0) >= 2 ? ' Its two rests are set once, under the superset.' : ''}</p>` : ''}
       ${editingTexId && !isRunner && ssMember ? `<button type="button" class="sf-row sf-back" id="att-ss-remove" onclick="_stageEditExercise('${editingTexId}',false,true)">Remove from superset ${escapeHtml(ssLetter)}</button>` : ''}
       <p class="modal-error" id="att-error"></p>
       <div class="modal-footer">
@@ -3924,6 +4078,8 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
   // Same normalization as the Type <select>'s own 'interval' option above (:1697) — a legacy
   // metric_type='cardio' row must render the interval block editor it's now labeled as, not the old
   // per-set cardio editor the dropdown no longer offers.
+  // What a NEW exercise's rest was when its sheet first opened (copied from the one before it), so a typed one can be told apart.
+  if (!editingTexId && !(existingSets && existingSets.length)) _sfWin._sfOpenedRest = _ssRestText(_sfWin._templateSets)
   renderTemplateSets('att-sets-container', existingType === 'cardio' ? 'interval' : existingType)
 }
 
@@ -4555,6 +4711,7 @@ function _stageAddExercise(addAnother = false, superset = false) {
   if (p !== -1) {
     // One spelling for the whole superset: a legacy ' a' partner is written back as 'A', the same as the new member (review, 2026-11-16).
     const letter = _ssKey(rows[p]) || join.letter
+    const restsBefore = _ssRestsOf(rows, letter)   // what the superset's two rests were before this one joins (null for a new pair: the defaults)
     rows.filter(r => _ssKey(r) === letter).forEach(r => { r.superset_group = letter })
     rows[p].superset_group = letter
     row.superset_group = letter
@@ -4564,6 +4721,10 @@ function _stageAddExercise(addAnother = false, superset = false) {
     // The others follow only when the coach CHANGED Sets on this one; an interval (one block) never sets the count.
     const n = _ssSetCount(row)
     if (n && before && n !== before) _ssSyncSetCount(rows, letter, n, row._draftKey)
+    const typedRest = _ssRestText(row.sets_json), typedSets = row.sets_json
+    _ssJoinRests(rows, letter, restsBefore)
+    // The new member is the last: a rest typed on it (not the one the sheet opened with) is the round rest.
+    if (typedRest !== '0-0' && typedRest !== /** @type {any} */ (window)._sfOpenedRest && _ssRestable(row)) row.sets_json = typedSets
   } else {
     rows.push(row)
   }
@@ -4589,17 +4750,25 @@ function _ssOpenNext(templateId, partnerKey) {
 
 // Remove from superset (Step C): the exercise leaves and goes just below what is left of the superset; a pair leaves no superset at all,
 // one of three leaves the other two renumbered. Mutates the draft rows.
-function _ssLeave(rows, key) {
+function _ssLeave(rows, key, restsBefore) {
   const i = rows.findIndex(e => e._draftKey === key)
   if (i === -1) return rows
   const k = _ssKey(rows[i])
   if (!k) return rows
   const [, e] = _ssBlock(rows, i)
   const row = rows[i]
+  // The superset's two rests as they were BEFORE anything moved - and before the exercise sheet that is saving this row wrote its own rest
+  // into it, so the caller passes them in. The leaver and a lone survivor are single exercises now and rest the round rest.
+  const rests = restsBefore !== undefined ? restsBefore : _ssRestsOf(rows, k)
   row.superset_group = null
   const rest = rows.filter(r => r !== row)
   rest.splice(e, 0, row)   // e was the block's last index with the row still in it, so this lands right after the remaining members
-  if (_ssSize(rest, k) === 1) rest.forEach(r => { if (_ssKey(r) === k) r.superset_group = null })
+  if (_ssSize(rest, k) === 1) {
+    const lone = rest.filter(r => _ssKey(r) === k)
+    lone.forEach(r => { r.superset_group = null })
+    lone.forEach(r => _ssWriteSingle(r, rests))
+  } else if (rests) _ssSettleRests(rest, k, rests)   // the ones left: first (or all but the last) between, the last the round rest
+  _ssWriteSingle(row, rests)   // a 0:00 "between" would otherwise stay on a single exercise as no rest at all
   rest.forEach((r, idx) => { r.order_index = idx })
   return rest
 }
@@ -4633,6 +4802,12 @@ function _stageEditExercise(draftKey, superset = false, leave = false) {
   const row = window._templateDraft.exercises.find(e => e._draftKey === draftKey)
   if (!row) { errorEl.textContent = 'This exercise is no longer in the workout.'; return }
   const setsBefore = _ssSetCount(row)
+  const restBefore = _ssRowRest(row)
+  // The superset's two rests and whether this row carried one, as they are BEFORE the sheet writes its values into the row.
+  const ssK = _ssKey(row)
+  const ssRestsBefore = ssK ? _ssRestsOf(/** @type {any} */ (window)._templateDraft.exercises, ssK) : null
+  const wasRestable = _ssRestable(row)
+  const restsAsOpened = _ssRestText(row.sets_json)
   row.exercise_id = picked.id || null
   row.exercise_name = picked.name
   row.exercise_type = derived.exercise_type
@@ -4642,11 +4817,24 @@ function _stageEditExercise(draftKey, superset = false, leave = false) {
   row.notes = document.getElementById('att-notes').value.trim() || null
   // superset_group is no longer typed here (Step C): it is set by "Add + superset" and cleared by "Remove from superset".
   const d = window._templateDraft
-  if (leave === true) d.exercises = _ssLeave(d.exercises, draftKey)
-  else if (_ssSize(d.exercises, _ssKey(row)) >= 2) {
+  // A rest changed in this sheet is kept as typed (range and all) wherever the superset's own rules would write over it.
+  const typedSets = row.sets_json, restTyped = _ssRestText(typedSets) !== restsAsOpened
+  if (leave === true) {
+    d.exercises = _ssLeave(d.exercises, draftKey, ssRestsBefore)
+    // A rest typed in this sheet is for the single exercise it is now; untouched, it rests the round rest (what _ssLeave wrote).
+    if (restTyped) row.sets_json = typedSets
+  } else if (_ssSize(d.exercises, _ssKey(row)) >= 2) {
     // Only a CHANGED set count is passed on, and only from a type that has one (an interval is one block) - review, 2026-11-16.
     const n = _ssSetCount(row)
     if (n && n !== setsBefore) _ssSyncSetCount(d.exercises, _ssKey(row), n, draftKey)
+    _ssRestEdited(d.exercises, draftKey, restBefore)   // this exercise's own rest, typed in its sheet, is the superset's: same stored value
+    // Turned into (or out of) an interval or cardio: it no longer carries (or now carries) one of the two rests, so they are settled again.
+    if (_ssRestable(row) !== wasRestable) {
+      // One exercise alone beside an interval rested its round rest: that stays the round rest when a second one (this) comes back.
+      const lone = wasRestable ? null : _ssRestRows(d.exercises, ssK).find(r => r !== row)
+      _ssSettleRests(d.exercises, ssK, ssRestsBefore || (lone && _ssRowRest(lone) > 0 ? { between: 0, round: _ssRowRest(lone) } : null))
+      if (restTyped && _ssRestable(row) && _ssRestText(typedSets) !== '0-0') { row.sets_json = typedSets; _ssRestEdited(d.exercises, draftKey, -1) }
+    }
   }
   _rememberExerciseMetricType(row.exercise_id, metricType)
   const templateId = /** @type {any} */ (window)._exerciseDetailReopenCtx?.targetId
@@ -4664,16 +4852,25 @@ function _stageRemoveExercise(draftKey) {
   const d = window._templateDraft
   // Remembered for the page's Undo bar (_tplUndoHtml): the row and where it was, for 8 seconds.
   const at = d.exercises.findIndex(e => e._draftKey === draftKey)
+  const removedKey = at !== -1 ? _ssKey(d.exercises[at]) : ''
+  const ssRests = removedKey ? _ssRestsOf(d.exercises, removedKey) : null   // the superset's two rests as they were: Undo puts them back
+  const others = removedKey ? d.exercises.filter((e, x) => x !== at && _ssKey(e) === removedKey).map(row => ({ row, was: row.sets_json })) : []
   if (at !== -1) {
     clearTimeout(window._tplUndoTimer)
     // One of a pair: the other is no longer in a superset, so it loses the letter too (no hidden superset of one); Undo puts it back.
-    const k = _ssKey(d.exercises[at])
-    const partner = k && _ssSize(d.exercises, k) === 2 ? d.exercises.find((e, x) => x !== at && _ssKey(e) === k) : null
-    window._tplRemoved = { row: d.exercises[at], index: at, name: d.exercises[at].exercise_name, partnerKey: partner?._draftKey || null, partnerGroup: partner?.superset_group || null }
-    if (partner) partner.superset_group = null
+    const partner = removedKey && _ssSize(d.exercises, removedKey) === 2 ? d.exercises.find((e, x) => x !== at && _ssKey(e) === removedKey) : null
+    window._tplRemoved = { row: d.exercises[at], index: at, name: d.exercises[at].exercise_name, partnerKey: partner?._draftKey || null, partnerGroup: partner?.superset_group || null, ssRests }
+    if (partner) {
+      partner.superset_group = null
+      _ssWriteSingle(partner, ssRests)   // single now: the round rest, not the 0:00 it had between
+    }
     window._tplUndoTimer = setTimeout(_dismissRemovedExercise, 8000)
   }
   d.exercises = d.exercises.filter(e => e._draftKey !== draftKey)
+  // Two or more left in the superset: its two rests are settled again (the old middle one may be the last now; with one weights exercise
+  // beside an interval, that one is alone to the logger and takes the round rest).
+  if (removedKey && ssRests && _ssSize(d.exercises, removedKey) >= 2) _ssSettleRests(d.exercises, removedKey, ssRests)
+  if (at !== -1) /** @type {any} */ (window)._tplRemoved.ssLeft = others.map(x => ({ ...x, now: x.row.sets_json }))
   d.exercises.forEach((e, i) => { e.order_index = i })
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()
