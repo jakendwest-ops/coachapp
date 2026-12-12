@@ -2015,8 +2015,9 @@ function _ssJoinRests(rows, k, before) {
 // exactly. A rest typed since the delete is still wanted, at the place it was typed for: the last of the others held the round rest.
 function _ssUndoRests(rows, k, left) {
   const typed = x => { const secs = _ssRowRest(x.row); return secs === parseRest(x.now?.[0]?.restMin || '') ? null : secs }
-  const round = left.length ? typed(left[left.length - 1]) : null
-  const between = left.length > 1 ? typed(left[0]) : null
+  const held = left.filter(x => _ssRestable(x.row))   // an interval among them holds neither rest
+  const round = held.length ? typed(held[held.length - 1]) : null
+  const between = held.length > 1 ? typed(held[0]) : null
   left.forEach(({ row, was, now }) => {
     if (row.sets_json === now) { row.sets_json = was; return }
     if (!_ssRestable(row) || !Array.isArray(row.sets_json)) return

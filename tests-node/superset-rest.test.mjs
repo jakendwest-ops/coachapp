@@ -336,6 +336,17 @@ describe('review 2: a single exercise takes the round rest, unless that is none'
   })
 })
 
+describe('review 2: Undo keeps a rest typed since the delete in the rest it was typed for', () => {
+  // Left after the delete: one set-table exercise and an interval. The interval is LAST in that list but holds no rest of this kind.
+  test('the round rest is read off the last exercise that HAS one, not off an interval standing after it', () => {
+    const w = R('a', 'A', '2:00'), i = INTERVAL('i', 'A'), back = R('b', 'A', '2:00')
+    const left = [{ row: w, was: R('a', 'A', '0:00').sets_json, now: w.sets_json }, { row: i, was: i.sets_json, now: i.sets_json }]
+    w.sets_json = w.sets_json.map(s => ({ ...s, restMin: '3:00', restMax: '3:00' }))   // typed in its sheet while Undo was on offer
+    get('_ssUndoRests')([w, back, i], 'A', left)
+    assert.deepEqual([rest1(w), rest1(back)], ['0:00', '3:00'])
+  })
+})
+
 describe('what the logger rests after a tick (runner)', () => {
   const restFor = get('_rnSsRestFor')
   // A table exercise: n sets with the first d ticked; `r` is its rest in seconds, as launchRunner works it out (restSecs).
