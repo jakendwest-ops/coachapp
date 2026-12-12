@@ -3,7 +3,7 @@ id: 2026-12-01-cardio-cannot-build-or-log-calories-for-time
 status: open
 priority: medium
 reported: 2026-12-01
-status_detail: "C1 BUILT 2026-12-05 (builder, stopwatch, finish card, save; Jake approved and ran the SQL), not released. C2 (Progress: best time, history, calories in summaries) not started."
+status_detail: "C1 released in v2026.12.2 (builder, stopwatch, finish card, save). C2 BUILT 2026-12-12 (Progress: best time, history of times, calories in the set line, the session summary and the Change column), not released."
 closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike, sees the time and calories saved and his best time in Progress; and specs pin each of the four formats below from builder to saved row."
 ---
 
@@ -49,5 +49,25 @@ closing_conditions: "Jake builds and logs '100 cal for time' on the assault bike
   target logged 0 cal (now logs none; the finish card takes it); two specs, each red before its fix. Filed, older than this build:
   [the optional distance box](2026-12-05-interval-optional-distance-box-always-saves-empty.md).
 - Left: C2 (Progress), old-style steady "cardio" exercises (pre-August merge) keep their behaviour, coach screens parked.
+
+## C2, built 2026-12-12 (Jake: "Approved"; not released)
+
+- **The reads.** `calories` is now named in the three column lists Progress uses: the exercise history, the Per session diary and the GDPR
+  export (a nested select is an allowlist; the export had been leaving calories out of a person's own data). Pinned by a source scan in
+  `tests-node/calories-on-progress.test.mjs`, and by the browser spec reading the real select.
+- **Where it shows.** The set line reads "4:10 · 100 cal" (`_setDetailOf`); a calorie round's session summary puts the calories beside the
+  time (`_diaryExMetrics`); the Change column gains a calories change, and a faster round at the SAME amount reads as an improvement
+  (`_setChange`). The trend card for an interval exercise opens on two new chips, Best time and Calories, and its records read "Best 100 cal:
+  4:00 · 8 Dec" for the three most-logged amounts, plus "Most calories" where some came from outside a race.
+- **The rule.** Best time is the fastest round at each EXACT amount, so a 90 cal round that stopped short is its own amount and never touches
+  the 100 cal best (Jake, 2026-12-01). Distance for time follows the same rule. `_forTimeRounds`, `_forTimeBests`, `_metricPointsFor`.
+- **Known limits.** The saved row has no "format" column, so "100 cal in 4:10" and "190 cal in 10:00 max calories" look alike: a single open
+  round counts as for time. Only several rounds of one length with different amounts (8 x 1:00 max cal) are recognised as fixed-time and left
+  out. Steady cardio gets the Calories chip but never Best time. A fix needs a column, which is Jake's call.
+- **Tests.** `tests-node/calories-on-progress.test.mjs` (54; the first 47 were run against the old code and 36 were red, the 7 Change-column tests came after), `tests/calories-on-progress-2026-12-12.spec.js` (10, 8 red
+  on the old code; the other 2 pin what must not change). `tests/progress-trend.spec.js`'s list of configured cardio chips gained the two
+  new ones. The `toLocaleDateString(` ratchet fell from 22 to 20 (one shared `_shortDay` replaced three copies).
+- **Not done.** The runner's finish-screen PR badge (weights only), writing a best time into Records, coach screens (same code, not tested
+  separately).
 
 **Closes when:** Jake builds and logs "100 cal for time" on the assault bike and sees the time and calories saved and his best time in Progress; and specs pin each of the four formats from builder to saved row.

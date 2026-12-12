@@ -177,7 +177,9 @@ test.describe('Sub-project 3 — progress trend helpers', () => {
     // 'Watts' added 2026-07-22. This reads the _TREND_METRICS config, not the rendered card, so it
     // lists every CONFIGURED cardio chip — the render itself drops any chip whose data is all-zero,
     // so nobody without logged watts ever sees it. Assertion kept exact rather than loosened.
-    expect(r.chips).toEqual(['Distance', 'Duration', 'Pace', 'Avg HR', 'Watts'])
+    // 'Best time' and 'Calories' added 2026-12-12 (C2), first, so an exercise that has them opens on them; this Row has neither, so its card is unchanged
+    // (tests/calories-on-progress-2026-12-12.spec.js pins that).
+    expect(r.chips).toEqual(['Best time', 'Calories', 'Distance', 'Duration', 'Pace', 'Avg HR', 'Watts'])
     expect(r.rec['Best distance']).toBe('6 km')  // fmtDistanceM strips trailing zeros — see B3 above
     expect(r.rec['Avg HR']).toContain('bpm')
     expect(r.rec['Best pace']).toContain('/km')

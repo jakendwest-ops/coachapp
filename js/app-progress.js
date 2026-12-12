@@ -1736,7 +1736,19 @@ async function renderPerformance(el) {
 // The recorded effort follows each set ("62.5×4 @7 RPE, 65×4 @8 RPE", "82.5×6 @0 RIR"): Jake, 2026-10-12, "none of the performance tables show
 // recorded effort". It is the Stats sheet's formatter (_xsEffortText), so the two screens cannot word it differently. Every query that feeds
 // this line must therefore select effort_type and effort_value (the Per session one did not).
+// A round's calories as "100 cal", or '' for none (C2, 2026-12-12). `> 0`, not `!= null`: a cleared box saves null and a block with no
+// calorie target logs none, so a stored 0 is not a reading worth printing.
+function _calText(x) {
+  const c = _hasNumVal(x && x.calories) ? Number(x.calories) : 0
+  return c > 0 ? `${c} cal` : ''
+}
+// The set line, with calories after it when the round has them: "4:10 · 100 cal". The calories were saved by C1 (2026-12-05) but no line
+// here named them, so a calorie round read as its time alone.
 function _setDetailOf(x) {
+  const base = _setDetailBase(x), cal = _calText(x)
+  return cal ? (base ? `${base} · ${cal}` : cal) : base
+}
+function _setDetailBase(x) {
   // `!= null`, not `||`. weightToPref returns the NUMBER 0 in kg (falsy → "BW") but the STRING "0"
   // in lb (truthy → "0×10"), so the same bodyweight set read differently depending on the unit
   // preference. Matches the != null discipline this function already uses two lines down.
@@ -1798,10 +1810,14 @@ function _diaryExMetrics(ex) {
     const dist = sets.reduce((s, x) => s + num(x.distance_m), 0)
     const dur  = sets.reduce((s, x) => s + (parseInt(x.duration_seconds) || 0), 0)
     const useDist = dist > 0
+    const cals = sets.reduce((s, x) => s + num(x.calories), 0)
+    // One second number: the Time beside a distance, else the calories (a calorie round reads "4:10" with "100 cal" beside it, C2).
+    // A distance round's calories stay in its set line.
+    const secTime = useDist && dur > 0 ? { label: 'Time', raw: dur, fmt: fmtRestCountdown(dur), fmtNum: v => fmtRestCountdown(v) } : null
     return { mt, isCardio: true, setLine, sets: sets.length, reps: 0, volume: 0,
       main: { raw: useDist ? dist : dur, fmt: useDist ? fmtDistanceM(dist) : fmtRestCountdown(dur),
               fmtNum: useDist ? (v => fmtDistanceM(v)) : (v => fmtRestCountdown(v)) },
-      sec:  useDist && dur > 0 ? { label: 'Time', raw: dur, fmt: fmtRestCountdown(dur), fmtNum: v => fmtRestCountdown(v) } : null }
+      sec:  secTime || (cals > 0 ? { label: 'Calories', raw: cals, fmt: `${Math.round(cals)} cal`, fmtNum: v => `${Math.round(v)} cal` } : null) }
   }
   const reps   = sets.reduce((s, x) => s + (parseInt(x.reps_achieved) || 0), 0)
   const volume = sets.reduce((s, x) => s + num(x.weight_kg) * (parseInt(x.reps_achieved) || 0), 0)
@@ -1841,7 +1857,8 @@ function _setMark(now, then) {
 function _setChange(now, then) {
   const out = []
   let compared = false
-  const add = (d, text) => { compared = true; if (d) out.push([`${d > 0 ? '+' : '−'}${text(Math.abs(d))}`, d > 0 ? 'up' : 'down']) }
+  // `lowerIsBetter` (C2): a faster round at the SAME amount is the improvement, so it reads 'up' although the number fell.
+  const add = (d, text, lowerIsBetter) => { compared = true; if (d) out.push([`${d > 0 ? '+' : '−'}${text(Math.abs(d))}`, (lowerIsBetter ? d < 0 : d > 0) ? 'up' : 'down']) }
   // Two decimals, rounded away from zero alike in both directions: a kg weight is shown at full precision (101.25), so 0.1 would print "+1.3" beside 101.25 and 100.
   const round = v => Math.sign(v) * Math.round(Math.abs(v) * 100) / 100
   const n = v => (v == null || v === '' ? null : parseFloat(v))
@@ -1853,9 +1870,12 @@ function _setChange(now, then) {
     if (both('reps_achieved')) add((parseInt(now.reps_achieved) || 0) - (parseInt(then.reps_achieved) || 0), v => `${v} rep${v === 1 ? '' : 's'}`)
   }
   if (both('distance_m')) add(Math.round(n(now.distance_m) - n(then.distance_m)), v => fmtDistanceM(v))
+  // Calories (C2, 2026-12-12): more is better. The same amount in both rounds means the TIME is the result (100 cal for time), so there a shorter time is the 'up'.
+  const sameAmount = both('calories') && n(now.calories) > 0 && n(now.calories) === n(then.calories)
+  if (both('calories')) add(Math.round(n(now.calories) - n(then.calories)), v => `${v} cal`)
   // A hold's time counts with or without a load (the runner saves a loaded hold as weight + duration, no reps); a strength set's rest-like duration does not.
   if (both('duration_seconds') && now.reps_achieved == null && then.reps_achieved == null) {
-    add((parseInt(now.duration_seconds) || 0) - (parseInt(then.duration_seconds) || 0), v => fmtRestCountdown(v))      // +0:15, not +15 s (2026-12-06)
+    add((parseInt(now.duration_seconds) || 0) - (parseInt(then.duration_seconds) || 0), v => fmtRestCountdown(v), sameAmount)      // +0:15, not +15 s (2026-12-06)
   }
   const a = _setEffort(now), b = _setEffort(then)
   if (!out.length && compared && (a && b ? a.type === b.type && a.v === b.v : !a && !b)) return [['same', 'even']]
@@ -2080,7 +2100,7 @@ async function renderProgressPerSession(clientId, el) {
   // The whole history, paged (_fetchAllRows, app-core.js), though only ten cards show: "last time" can be months back, and eight weeks of bars can outrun ten sessions.
   // unbounded-ok: both uses below bound it, _fetchAllRows by paging and the fallback with .limit()
   const read = () => db.from('workout_logs')
-    .select('id, name, date, created_at, workout_log_exercises(exercise_name, exercise_type, metric_type, workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, height_cm, side, avg_hr, avg_watts, phase, effort_type, effort_value))', { count: 'exact' })
+    .select('id, name, date, created_at, workout_log_exercises(exercise_name, exercise_type, metric_type, workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, height_cm, side, avg_hr, avg_watts, calories, phase, effort_type, effort_value))', { count: 'exact' })
     .eq('client_id', clientId).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
   const paged = await _fetchAllRows(read)
   let all = paged.data
@@ -2224,7 +2244,7 @@ function _expandPerfSessionExercise(i, ei) {
   container.innerHTML = '<canvas></canvas>'
   const canvas = container.querySelector('canvas')
   _renderMetricChart(canvas, {
-    labels: hist.map(h => _dateOnly(h.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')),
+    labels: hist.map(h => _shortDay(h.date)),
     series: [{ data: hist.map(h => h.m.main.raw), colour: _METRIC_COLORS.topWeight, fill: true }],
     height: true,
     legend: false,
@@ -2631,8 +2651,54 @@ function _xsRecords(sessions, { useEffort = _XS_COUNT_EFFORT } = {}) {
   return { heaviest, e1rm, biggest, volume }
 }
 
+// ─── Calories and best time (C2, 2026-12-12; docs/bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md) ───────────────
+// A "for time" round is one whose AMOUNT is the target and whose TIME is the result: 100 cal in 4:10, 2 km in 8:00. The saved row cannot
+// say which format made it ("190 cal in 10:00" has the same shape as a max-calories round), so the one format that IS recognisable is
+// left out: SEVERAL rounds of one length with different amounts (8 x 1:00 max cal). A single open round counts as for time, because
+// missing the best time of the exact thing Jake logs is the worse mistake. Calories and distance never mix; a row with both is calories.
+// Rounds are read per session, from `sets` (workout_log_sets-shaped rows; warm-ups drop out here).
+function _forTimeRounds(sets) {
+  const rows = _countableSets(sets)
+  const num = v => parseFloat(v) || 0
+  const out = []
+  for (const kind of ['cal', 'dist']) {
+    const rs = rows.map(x => {
+      const secs = parseInt(x.duration_seconds) || 0, c = num(x.calories), d = num(x.distance_m)
+      if (secs <= 0) return null
+      if (kind === 'cal') return c > 0 ? { kind, amount: c, secs } : null
+      return c <= 0 && d > 0 ? { kind, amount: d, secs } : null
+    }).filter(Boolean)
+    const fixedTime = rs.length >= 2 && rs.every(r => r.secs === rs[0].secs) && rs.some(r => r.amount !== rs[0].amount)
+    if (!fixedTime) out.push(...rs)
+  }
+  return out
+}
+// The fastest time at each amount across `sessions` ([{ date, sets }], any order): { kind, amount, secs, date, count, lastDate }. A round
+// that stopped short (90 of 100 cal) is its own amount, so it can never set the 100 cal best. Most-logged amount first, then the most
+// recent; an exact tie in time keeps the MORE RECENT date (as _xsRecords does).
+function _forTimeBests(sessions) {
+  const groups = new Map()
+  for (const sess of (sessions || [])) {
+    for (const r of _forTimeRounds(sess.sets)) {
+      const key = r.kind + ':' + r.amount
+      const g = groups.get(key)
+      if (!g) { groups.set(key, { kind: r.kind, amount: r.amount, secs: r.secs, date: sess.date, count: 1, lastDate: sess.date }); continue }
+      g.count++
+      if (sess.date > g.lastDate) g.lastDate = sess.date
+      if (r.secs < g.secs || (r.secs === g.secs && sess.date >= g.date)) { g.secs = r.secs; g.date = sess.date }
+    }
+  }
+  return [...groups.values()].sort((a, b) => (b.count - a.count) || (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0) || (a.amount - b.amount))
+}
+const _forTimeLabel = b => b.kind === 'cal' ? `${b.amount} cal` : fmtDistanceM(b.amount)
+// "8 Dec": the one short-day format of the trend cards (the chart labels, the per-session list, the records). Was written out three times.
+const _shortDay = d => _dateOnly(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
+
 // One point per session, with only the keys relevant to the metric_type populated.
 function _metricPointsFor(ex) {
+  // Only an interval exercise can be "for time" (C1 built it there). The amount charted is the one logged most often; a session
+  // without a round at that amount has no point (null, which _aggregateSeries skips), not a 0 that would draw as the fastest time ever.
+  const forTime = ex.metricType === 'interval' ? _forTimeBests(ex.sessions)[0] : null
   const points = (ex.sessions || []).map(sess => {
     const sets = _countableSets(sess.sets)
     const num = (v) => parseFloat(v) || 0
@@ -2654,6 +2720,9 @@ function _metricPointsFor(ex) {
         p.avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0
         const watts = sets.map(x => parseInt(x.avg_watts)).filter(Boolean)
         p.avgWatts = watts.length ? Math.round(watts.reduce((a, b) => a + b, 0) / watts.length) : 0
+        p.totalCalories = sets.reduce((s, x) => s + num(x.calories), 0)
+        const secs = forTime ? _forTimeRounds(sets).filter(r => r.kind === forTime.kind && r.amount === forTime.amount).map(r => r.secs) : []
+        p.bestTime = secs.length ? Math.min(...secs) : null
         break
       }
       case 'unilateral': {
@@ -2715,7 +2784,7 @@ function _aggregateSeries(points, metricKey, mode) {
   const vals = points.map(p => ({ date: p.date, v: p[metricKey] })).filter(p => p.v != null && !isNaN(p.v))
   if (!vals.length) return []
   const bucket = vals.length > 120 ? 'month' : vals.length > 40 ? 'week' : null
-  const fmt = (dateStr) => _dateOnly(dateStr).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')
+  const fmt = _shortDay
   if (!bucket) return vals.map(p => ({ label: fmt(p.date), value: p.v }))
   const groups = {}
   vals.forEach(p => { (groups[_bucketKey(p.date, bucket)] ||= []).push(p) })
@@ -3372,7 +3441,7 @@ async function renderProgressStrength(el) {
 // The columns a logged exercise's history needs — ONE list for the whole-history read below and for _fetchExerciseSessions
 // (the runner's Stats sheet), so the two cannot select different data. A nested column list is an ALLOWLIST: `set_number`
 // (the embed has no inherent order) and the effort pair (which the estimated 1RM now counts) must be named or they are absent.
-const _EXERCISE_HISTORY_SELECT = 'exercise_name, metric_type, workout_logs!inner(date, client_id), workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, avg_hr, max_hr, height_cm, side, avg_watts, phase, effort_value, effort_type)'
+const _EXERCISE_HISTORY_SELECT = 'exercise_name, metric_type, workout_logs!inner(date, client_id), workout_log_sets(set_number, weight_kg, reps_achieved, distance_m, duration_seconds, avg_hr, max_hr, height_cm, side, avg_watts, calories, phase, effort_value, effort_type)'
 
 // ONE exercise's whole history for one client: [{ date, sets }], oldest first, paged so nothing is cut at the API's 200-row cap.
 // Matches on the exercise NAME, exactly as _buildExerciseSeries groups it ("series group by exercise_name, never a join"), so
@@ -3431,6 +3500,10 @@ const _TREND_METRICS = {
   // only when every weight-derived metric is zero — i.e. a bodyweight-only exercise.
   weight_reps: [['topWeight','Top set','max',v=>fmtWeight(v)], ['e1rm','Est 1RM','max',v=>fmtWeight(Math.round(v))], ['volume','Volume','max',v=>fmtWeight(Math.round(v))], ['intensity','Intensity','mean',v=>`${Math.round(weightToPref(v)*10)/10} ${window._unitPrefs.weight}/rep`], ['reps','Total reps','max',v=>`${Math.round(v)} reps`]],
   cardio: [
+    // C2 (2026-12-12): FIRST, so an exercise that has them opens on them (the chips with no data are dropped, so every other cardio card is
+    // unchanged). Best time is the one lower-is-better chip besides pace; its best is the min, and 'mean' only matters when a long range buckets.
+    ['bestTime','Best time','mean', v => fmtRestCountdown(Math.round(v)), true],
+    ['totalCalories','Calories','max', v => `${Math.round(v)} cal`],
     ['totalDistance','Distance','max', v => fmtDistanceM(v)],
     ['totalDuration','Duration','max', v => fmtRestCountdown(v)],
     ['pace','Pace','mean', v => fmtRestCountdown(v)+'/km', true],
@@ -3716,10 +3789,17 @@ function _exerciseRecords(ex) {
     const paces = pts.map(p => p.pace).filter(v => v > 0)       // lower = faster
     const hrs   = pts.map(p => p.avgHr).filter(v => v > 0)
     const rows = []
+    // C2: the fastest time at each amount logged (the three most-logged), first. Interval only: a steady row is not a race.
+    if (mt === 'interval') _forTimeBests(ex.sessions).slice(0, 3).forEach(b => rows.push([`Best ${_forTimeLabel(b)}`, `${fmtRestCountdown(b.secs)} · ${_shortDay(b.date)}`]))
     if (dist > 0)      rows.push(['Best distance', fmtDistanceM(dist)])
     if (dur > 0)       rows.push(['Longest time', fmtRestCountdown(dur)])
     if (paces.length)  rows.push(['Best pace', fmtRestCountdown(Math.min(...paces)) + '/km'])
     if (hrs.length)    rows.push(['Avg HR', Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) + ' bpm'])
+    // "Most calories in a session" only where some calories came from outside a race: after "Best 100 cal: 4:10" it would just say "100 cal".
+    const raced = s => _forTimeRounds(s.sets).filter(r => r.kind === 'cal').reduce((t, r) => t + r.amount, 0)
+    const outsideRace = (ex.sessions || []).some(s => _countableSets(s.sets).reduce((t, x) => t + (parseFloat(x.calories) || 0), 0) > raced(s))
+    const calPeak = Math.max(0, ...pts.map(p => p.totalCalories || 0))
+    if (calPeak > 0 && outsideRace) rows.push(['Most calories', `${Math.round(calPeak)} cal`])
     return rows
   }
   if (mt === 'unilateral') {
@@ -3768,7 +3848,7 @@ function _sessionSetsBlockHtml(pts) {
     <div style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:6px">Per session</div>
     ${hidden ? `<div style="font-size:var(--text-xs, 10px);color:var(--text-muted);font-style:italic;margin-bottom:4px">${hidden} earlier session${hidden === 1 ? '' : 's'} not shown</div>` : ''}
     ${shown.map(p => `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:var(--text-md, 12px)">
-      <span style="color:var(--text-muted);flex-shrink:0">${_dateOnly(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep')}</span>
+      <span style="color:var(--text-muted);flex-shrink:0">${_shortDay(p.date)}</span>
       <span style="text-align:right;font-weight:600">${escapeHtml(_collapsedSetLine(p.sets))}</span></div>`).join('')}
   </div>`
 }
@@ -4288,7 +4368,7 @@ function _renderPerfExerciseList(query) {
       : _aggregateSeries(pts, activeKey, active[2]).length >= 2
     const vals = pts.map(p => p[activeKey]).filter(v => v > 0)
     const best = vals.length ? (active[4] ? Math.min(...vals) : Math.max(...vals)) : 0
-    return { ex, i, pts, metrics, activeKey, active, chartable, open, summary: `Best ${active[1].toLowerCase()}: ${active[3](best)} · ${pts.length} session${pts.length === 1 ? '' : 's'}` }
+    return { ex, i, pts, metrics, activeKey, active, chartable, open, summary: `${/^best /i.test(active[1]) ? active[1] : 'Best ' + active[1].toLowerCase()}: ${active[3](best)} · ${pts.length} session${pts.length === 1 ? '' : 's'}` }
   })
 
   // Pass 2 — build the cards. Every card is a fold-up shell; an OPEN one carries its body (canvases must exist before Chart.js can bind to
@@ -5042,7 +5122,7 @@ async function _buildMyDataBundle() {
         // pages and throws; `.order('id')` is the unique tie-break the paging needs.
         const [weights, workouts, perf, goals, events, oneRMs, checkIns] = await Promise.all([
           all(() => db.from('weight_logs').select('date, weight_kg, body_fat_pct, resting_hr, notes', { count: 'exact' }).in('client_id', cids).order('date').order('id')),
-          all(() => db.from('workout_logs').select('name, date, notes, workout_log_exercises(exercise_name, exercise_type, metric_type, order_index, client_notes, workout_log_sets(set_number, side, weight_kg, reps_achieved, duration_seconds, distance_m, height_cm, effort_type, effort_value, avg_hr, max_hr, avg_watts, phase))', { count: 'exact' }).in('client_id', cids).order('date').order('id')),
+          all(() => db.from('workout_logs').select('name, date, notes, workout_log_exercises(exercise_name, exercise_type, metric_type, order_index, client_notes, workout_log_sets(set_number, side, weight_kg, reps_achieved, duration_seconds, distance_m, height_cm, effort_type, effort_value, avg_hr, max_hr, avg_watts, calories, phase))', { count: 'exact' }).in('client_id', cids).order('date').order('id')),
           all(() => db.from('performance_logs').select('name, category, value, unit, date', { count: 'exact' }).in('client_id', cids).order('date').order('id')),
           all(() => db.from('goals').select('title, target_date, status', { count: 'exact' }).in('client_id', cids).order('id')),
           all(() => db.from('events').select('title, date, type', { count: 'exact' }).in('client_id', cids).order('date').order('id')),
