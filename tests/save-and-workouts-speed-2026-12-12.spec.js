@@ -9,6 +9,7 @@ const { loginAsPT, loginAsClient, soloReady, clickVisible } = require('./helpers
 const TAG = '[E2E] speed-'
 
 // kind 'plan': one plan session in one slot. 'shared': the same workout in two slots, so Save gives this slot its own copy first.
+// 'shared-later': the same, but the slot being edited is in week 2 and the other in week 1, so Save asks nothing (earlier weeks are not offered).
 // 'sibling': a second week's copy of the session, so Save has a question to ask. 'client-plan': a client's own copy of a plan session.
 // 'library': a workout in no plan.
 const makeFixture = (page, tag, kind, { personal = false } = {}) => page.evaluate(async ({ tag, kind, personal }) => {
@@ -23,9 +24,10 @@ const makeFixture = (page, tag, kind, { personal = false } = {}) => page.evaluat
   const phase = must('phase', await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single())
   const master = await newTemplate({ program_id: prog.id })
   const slot = async (templateId, day, week) => must('slot', await db.from('program_phase_workouts').insert({ phase_id: phase.id, template_id: templateId, day_of_week: day, day_label: 'Day', session_order: 1, week_number: week }).select('id').single())
-  const first = await slot(master.id, 1, 1)
+  const first = await slot(master.id, 1, kind === 'shared-later' ? 2 : 1)
   const fx = { templateId: master.id, progId: prog.id, phaseId: phase.id, slotId: first.id }
   if (kind === 'shared') await slot(master.id, 3, 1)
+  if (kind === 'shared-later') await slot(master.id, 1, 1)
   if (kind === 'sibling') await slot((await newTemplate({ program_id: prog.id, family_id: master.family_id })).id, 1, 2)
   if (kind === 'client-plan') {
     const client = must('client', await db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).not('user_id', 'is', null).order('created_at').limit(1).single())
@@ -74,13 +76,25 @@ function recordReads (page) {
 
 const stageNote = page => page.evaluate(() => { window._templateDraft.exercises[0].notes = 'speed check'; _renderSaveWorkoutButton() })
 
-// Opens the fixture's workout, changes one note, and taps "Save workout". Resolves once the app says it saved, with the reads that Save made.
+// Taps "Save workout" and resolves once saveTemplateDraft has finished. A toast cannot say that: a Save with another message already up (this
+// day was given its own copy, copies were left alone) shows no "Workout saved".
+async function tapSave (page, result = 'ok') {
+  await page.evaluate(() => {
+    const save = window.saveTemplateDraft
+    window._speedSaved = null
+    window.saveTemplateDraft = async () => { window.saveTemplateDraft = save; window._speedSaved = await save() }
+  })
+  await page.click('#save-template-draft-btn')
+  await expect.poll(() => page.evaluate(() => window._speedSaved)).toBe(result)
+}
+
+// Opens the fixture's workout, changes one note and saves. Resolves once the editor is drawn again, with the reads that Save made.
 async function saveAndRecord (page, fx) {
   await openFixture(page, fx)
   await stageNote(page)
   const seen = recordReads(page)
-  await page.click('#save-template-draft-btn')
-  await expect(page.locator('#app-toast')).toContainText('Workout saved')
+  await tapSave(page)
+  await expect(page.locator('#main-content #template-exercise-list')).toContainText('Bench')
   const id = await page.evaluate(() => window._templateDraft.templateId)      // a shared workout is saved as this slot's own copy, under a new id
   return { seen: seen.slice(), id }
 }
@@ -170,6 +184,42 @@ test.describe('Save of a workout', () => {
     await expect(page.locator('#main-content #template-exercise-list')).toContainText('Bench')
   })
 
+  // The repaint can decline while the editor is still on screen, because the history entry is not this workout's. Save must still redraw then,
+  // or a "Save workout" button that does nothing stays up.
+  test('Back, then "Keep editing", then Save: the button goes and the page is redrawn', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await openFixture(page, fx)
+    await stageNote(page)
+    await page.evaluate(() => history.back())
+    await page.click('#confirm-dialog button:has-text("Keep editing")')
+    await expect(page.locator('#confirm-dialog')).toHaveCount(0)
+    await tapSave(page)
+    await expectSaved(page, fx.templateId)
+  })
+
+  test('a part-failed Save on a shared workout, then Save again: the page is redrawn for this day\'s copy', async ({ page }) => {
+    await soloReady(page)
+    const fx = await build(page, 'shared-later', { personal: true })
+    await openFixture(page, fx)
+    await stageNote(page)
+    let refused = false
+    await page.route('**/rest/v1/workout_template_exercises?*', async route => {
+      if (!refused && route.request().method() === 'PATCH') {
+        refused = true
+        return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"simulated failure"}' })
+      }
+      return route.continue()
+    })
+    await tapSave(page, 'failed')
+    const id = await page.evaluate(() => window._templateDraft.templateId)
+    expect(id, 'the part-failed Save had already given this day its own copy').not.toBe(fx.templateId)
+    await tapSave(page)
+    await expect(page.locator('#propagate-modal'), 'a question would redraw the page when answered, and hide the fault').toHaveCount(0)
+    await expectSaved(page, id)
+    await expect(page.locator('#tpl-start-btn')).toHaveAttribute('onclick', new RegExp(id))
+  })
+
   test('if the read-back fails, it is tried again', async ({ page }) => {
     await loginAsPT(page)
     const fx = await build(page, 'plan')
@@ -185,8 +235,8 @@ test.describe('Save of a workout', () => {
       }
       return route.continue()
     })
-    await page.click('#save-template-draft-btn')
-    await expect(page.locator('#app-toast')).toContainText('Workout saved')
+    await tapSave(page)
+    await expect(page.locator('#main-content #template-exercise-list')).toContainText('Bench')
     expect(refused).toBe(true)
     expect(seen.filter(s => s.kind === 'reload').length).toBe(2)
     await expectSaved(page, fx.templateId)
