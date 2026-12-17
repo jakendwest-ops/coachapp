@@ -40,21 +40,29 @@ const makeFixture = (page, tag, kind, { personal = false } = {}) => page.evaluat
 }, { tag, kind, personal })
 
 // Removes everything made under the tag, found by name, so a fixture that failed half way is removed too, as is the copy a shared-slot Save
-// makes (it keeps the name). Returns how many workouts and plans went.
+// makes (it keeps the name). Returns how many workouts went, and any table where fewer rows went than were there.
 const cleanUp = (page, tag) => page.evaluate(async tag => {
   const ids = r => (r.data || []).map(x => x.id)
+  const short = []
+  // A refused delete comes back as no rows and no error, so each one is counted against what was there.
+  const clear = async (table, column, values) => {
+    const there = (await db.from(table).select().in(column, values)).data?.length || 0
+    const went = (await db.from(table).delete().in(column, values).select()).data?.length || 0
+    if (went !== there) short.push(`${table} ${went}/${there}`)
+    return went
+  }
   const plans = ids(await db.from('programs').select('id').eq('coach_id', currentUser.id).eq('name', tag))
   const phases = ids(await db.from('program_phases').select('id').in('program_id', plans))
   const assigned = ids(await db.from('client_programs').select('id').in('program_id', plans))
-  await db.from('client_program_workouts').delete().in('client_program_id', assigned)
-  await db.from('client_programs').delete().in('id', assigned)
-  await db.from('program_phase_workouts').delete().in('phase_id', phases)
   const workouts = ids(await db.from('workout_templates').select('id').eq('coach_id', currentUser.id).eq('name', tag))
-  await db.from('workout_template_exercises').delete().in('template_id', workouts)
-  const goneWorkouts = ids(await db.from('workout_templates').delete().in('id', workouts).eq('coach_id', currentUser.id).select('id')).length
-  await db.from('program_phases').delete().in('id', phases)
-  const gonePlans = ids(await db.from('programs').delete().in('id', plans).eq('coach_id', currentUser.id).select('id')).length
-  return { workouts: goneWorkouts, plans: gonePlans }
+  await clear('client_program_workouts', 'client_program_id', assigned)
+  await clear('client_programs', 'id', assigned)
+  await clear('program_phase_workouts', 'phase_id', phases)
+  await clear('workout_template_exercises', 'template_id', workouts)
+  const goneWorkouts = await clear('workout_templates', 'id', workouts)
+  await clear('program_phases', 'id', phases)
+  await clear('programs', 'id', plans)
+  return { workouts: goneWorkouts, short }
 }, tag)
 
 const openFixture = (page, fx) => page.evaluate(fx => openTemplate(fx.templateId,
@@ -85,7 +93,8 @@ async function tapSave (page, result = 'ok') {
     window.saveTemplateDraft = async () => { window.saveTemplateDraft = save; window._speedSaved = await save() }
   })
   await page.click('#save-template-draft-btn')
-  await expect.poll(() => page.evaluate(() => window._speedSaved)).toBe(result)
+  // A Save is a chain of database calls, one after another: more than the default 5 s on a slow connection.
+  await expect.poll(() => page.evaluate(() => window._speedSaved), { timeout: 20000 }).toBe(result)
 }
 
 // Opens the fixture's workout, changes one note and saves. Resolves once the editor is drawn again, with the reads that Save made.
@@ -117,6 +126,7 @@ test.describe('Save of a workout', () => {
     const made = tag
     tag = null
     const gone = await cleanUp(page, made)
+    expect(gone.short, 'every fixture row must be removed').toEqual([])
     expect(gone.workouts, 'the fixture workouts must be removed').toBeGreaterThan(0)
   })
 
