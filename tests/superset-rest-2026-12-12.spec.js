@@ -509,6 +509,8 @@ test('release review: logger: A1\'s optional set starts no rest while A2\'s is s
   await tick(page, 0); await skipRest(page)
   await tick(page, 1)
   await tick(page, 1); await skipRest(page)
+  // Only optional sets are left, so the screen stays on A2: go to A1 to do its third, as the user would.
+  await page.evaluate(() => { _runner.exIdx = 0; renderRunner() })
   await expect(title(page)).toHaveText('Press')
   const cell = () => page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = _renderPrescriptionLine(_runner.exercises[0]); return d.textContent.replace(/\s+/g, ' ') })
   expect(await cell(), 'before the tick').toMatch(/None\s*REST/i)
