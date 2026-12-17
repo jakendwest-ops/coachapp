@@ -4893,203 +4893,212 @@ function _renderSaveWorkoutButton() {
   if (start) start.className = _templateDraftIsDirty() ? 'btn-secondary' : 'btn-primary'
 }
 
+// The editor takes no taps or typing while its Save is writing: the cards (rest boxes, sheets, Undo, Add) and the header (Edit,
+// Reorder, Start). The baseline is reset from the on-screen draft afterwards, so a rest typed meanwhile was marked saved without
+// being written, and the repaint then wiped it (release review, 2026-12-17).
 async function saveTemplateDraft() {
   const d = window._templateDraft
   if (!d || !_templateDraftIsDirty()) return 'ok'
-  // A removal still on offer must not outlive the Save that is about to make it final: Undo would put back a row whose id is already deleted.
-  clearTimeout(window._tplUndoTimer); window._tplRemoved = null
+  const editor = /** @type {HTMLElement[]} */ ([document.getElementById('template-exercise-list'), document.getElementById('save-template-draft-host')?.closest('.page-header')].filter(Boolean))
+  editor.forEach(el => { el.inert = true })
+  try {
+    // A removal still on offer must not outlive the Save that is about to make it final: Undo would put back a row whose id is already deleted.
+    clearTimeout(window._tplUndoTimer); window._tplRemoved = null
 
-  // Snapshotted HERE, before the first await -- the role this edit is being SAVED under. The batch
-  // writes and propagation below span many awaited round-trips; a same-tab role switch during that
-  // window (a second tap on the view switcher while this Save is still in flight) must not change
-  // which role's propagation rules apply. Threaded through to _checkClientPlanPropagation below
-  // (found by the 2026-09-16 scoped re-review).
-  const savedAsRole = currentProfile?.role
-  // The editor's history entry is keyed on the id it was OPENED with; d.templateId becomes the copy's id below when the save forks.
-  const openedKey = 'workout:' + d.templateId
+    // Snapshotted HERE, before the first await -- the role this edit is being SAVED under. The batch
+    // writes and propagation below span many awaited round-trips; a same-tab role switch during that
+    // window (a second tap on the view switcher while this Save is still in flight) must not change
+    // which role's propagation rules apply. Threaded through to _checkClientPlanPropagation below
+    // (found by the 2026-09-16 scoped re-review).
+    const savedAsRole = currentProfile?.role
+    // The editor's history entry is keyed on the id it was OPENED with; d.templateId becomes the copy's id below when the save forks.
+    const openedKey = 'workout:' + d.templateId
 
-  // Resolve the real write target EXACTLY ONCE for this whole batch. Calling
-  // _resolveEditableTemplateId per queued change would risk forking a SECOND clone of a still-shared
-  // template on the second call, orphaning the first -- see Global Constraints.
-  const { templateId: targetId, exerciseIdMap } = await _resolveEditableTemplateId(d.templateId)
-  const remapId = (id) => (exerciseIdMap ? (exerciseIdMap[id] || id) : id)
-  const coachId = await _resolveTemplateOwnerCoachId()
-  if (!(await _verifyTemplateOwnership(targetId, coachId))) {
-    showToast('Save failed — workout not found or permission denied.', 'warn')
-    return 'refused'
-  }
-  // Who has copies of this session is read from plan slots and assignments, which none of the writes below touch, so it starts now
-  // and is awaited where it is needed. Same condition as _checkClientPlanPropagation's own.
-  const copiesRead = d.ctx?.programId && !d.ctx.isClientPlan ? _assignedCopiesForSession([targetId], savedAsRole) : undefined
-  copiesRead?.catch(() => {})      // awaited later; an early failure is not an unhandled one
-
-  const diff = _diffTemplateDraft(d)
-  const changes = []
-  let failedAt = null
-
-  for (const id of diff.toDelete) {
-    const { data, error } = await db.from('workout_template_exercises').delete().eq('id', remapId(id)).eq('template_id', targetId).select()
-    if (error || !data?.length) { failedAt = { step: 'delete', id }; break }
-    changes.push({ op: 'delete', matchName: d.exercisesBaseline.find(e => e.id === id)?.exercise_name, row: null })
-  }
-
-  if (!failedAt) for (const u of diff.toUpdate) {
-    const { row } = u
-    const patch = { exercise_id: row.exercise_id, exercise_name: row.exercise_name, exercise_type: row.exercise_type, metric_type: row.metric_type, sets: row.sets, sets_json: row.sets_json, notes: row.notes, superset_group: row.superset_group }
-    const { data, error } = await db.from('workout_template_exercises').update(patch).eq('id', remapId(u.id)).eq('template_id', targetId).select()
-    if (error || !data?.length) { failedAt = { step: 'update', id: u.id }; break }
-    const baseRow = d.exercisesBaseline.find(e => e.id === u.id)
-    // `edits` is what "Only my changes" lays onto each copy: the fields and sets that actually changed,
-    // never this week's whole prescription (2026-11-14 bug). `row` stays for the label fallback and for
-    // any caller that builds a change by hand.
-    // An empty `edits` (the row differed only in something a copy never takes, e.g. a stale `sets` count)
-    // still goes in, so the partial-failure recovery's per-op count stays right, but it writes nothing:
-    // null would fall back to the old whole-row overwrite (multi-agent review, 2026-11-14).
-    changes.push({ op: 'update', matchName: baseRow?.exercise_name || row.exercise_name, row: patch, edits: baseRow ? (_exerciseEdits(baseRow, row) || { fields: {} }) : undefined })
-  }
-
-  // Selects the real inserted id back (an RLS-refused INSERT resolves as { data: [], error: null } --
-  // indistinguishable from success without this) and patches it onto the LIVE draft row by _draftKey,
-  // so the id is known below for the order write and the success-path baseline reset without
-  // depending on a later re-fetch (found by the 2026-09-15 review: a failed repaint used to leave the
-  // draft looking dirty forever, and a retry would re-insert every staged exercise a second time).
-  if (!failedAt) for (const row of diff.toInsert) {
-    const { exercise_id, exercise_name, exercise_type, metric_type, sets, sets_json, notes, superset_group } = row
-    const { data: existing } = await db.from('workout_template_exercises').select('order_index').eq('template_id', targetId).order('order_index', { ascending: false }).limit(1)
-    const nextOrder = existing?.length ? (existing[0].order_index + 1) : 0
-    const insertRow = { template_id: targetId, exercise_id, exercise_name, exercise_type, metric_type, order_index: nextOrder, sets, sets_json, notes, superset_group }
-    const { data, error } = await db.from('workout_template_exercises').insert(insertRow).select('id')
-    if (error || !data?.length) { failedAt = { step: 'insert', name: exercise_name }; break }
-    const draftRow = d.exercises.find(e => e._draftKey === row._draftKey)
-    if (draftRow) draftRow.id = data[0].id
-    changes.push({ op: 'add', matchName: exercise_name, row: insertRow })
-  }
-
-  // The edited template's OWN row order is persisted by id, not name -- unlike
-  // _propagateReorderToTemplates (sibling/client copies, where ids genuinely don't transfer and
-  // name-keying is the only option), this template has real, stable ids in hand right here.
-  // Name-keying it too would silently collapse two same-named rows (a warm-up set and a working set
-  // of the same movement) onto one rank and write the wrong order while reporting success (found by
-  // the 2026-09-15 review). Covers both an explicit reorder and the position a newly-inserted
-  // exercise was dropped into. A 'reorder' entry goes into `changes` only when diff.reorder fired,
-  // which since 2026-12-10 includes a new exercise placed ABOVE an existing one ("Add + superset"):
-  // a copy takes an 'add' at its END, so the order has to travel too or the copy splits the superset.
-  // A new exercise at the end needs nothing more than its own 'add'.
-  if (!failedAt && (diff.reorder || diff.toInsert.length)) {
-    // remapId, not the draft's raw ids: a surviving pre-existing row's `id` in d.exercises is still
-    // the PRE-fork id (nothing updates it once staged) -- unremapped, every write below targets a
-    // row on the ORIGINAL template, matches zero rows on the fork, and the whole Save is reported as
-    // a spurious 'reorder' failure after its other writes already committed (found by the scoped
-    // 2026-09-16 re-review of this fix). remapId is a safe no-op for a newly-inserted row's real id,
-    // since that id was never a KEY in exerciseIdMap.
-    const orderFailures = await _persistOwnTemplateOrder(targetId, d.exercises.map(e => remapId(e.id)))
-    if (orderFailures) { failedAt = { step: 'reorder' } }
-    else if (diff.reorder) changes.push({ op: 'reorder', names: diff.reorder.names })
-  }
-
-  if (!failedAt && diff.rename) {
-    const { data, error } = await db.from('workout_templates').update(diff.rename).eq('id', targetId).eq('coach_id', coachId).select()
-    if (error || !data?.length) { failedAt = { step: 'rename' } }
-    else changes.push({ op: 'rename', ...diff.rename })
-  }
-
-  if (failedAt) {
-    log.error('saveTemplateDraft', 'batch save failed partway through', failedAt)
-    // Re-fetch the REAL state -- some of the batch already committed for real -- and fold in only
-    // the changes that had not yet been reached, so a retry never re-applies what already landed.
-    const succeededCount = changes.length
-    const { data: freshT } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', targetId).single()
-    if (freshT) {
-      const freshExercises = (freshT.workout_template_exercises || []).sort((a, b) => a.order_index - b.order_index)
-      window._templateDraft = {
-        templateId: targetId,
-        ctx: d.ctx,
-        meta: { name: freshT.name, description: freshT.description },
-        metaBaseline: { name: freshT.name, description: freshT.description },
-        exercises: freshExercises.map(_toDraftRow),
-        exercisesBaseline: freshExercises.map(_toDraftRow),
-      }
-
-      // Re-stage exactly the portion of THIS batch that never reached the database. `changes` is
-      // appended to in the SAME delete->update->insert->reorder->rename order the loops above run
-      // in, and only after each individual write succeeds -- so a per-op COUNT of `changes` tells us
-      // precisely how far each step got, regardless of which step is the one that actually failed.
-      // Deliberately NOT matched by exercise_name (a tempting shortcut): names are not guaranteed
-      // unique within a template, so a name-keyed match can silently mis-attribute which of two
-      // same-named rows already succeeded and skip re-staging the one that's actually still pending.
-      // reorder/rename are single all-or-nothing steps -- `changes` carries an entry for one only if
-      // it fully completed, so their re-stage condition is presence, not a count.
-      const deleteDone = changes.filter(c => c.op === 'delete').length
-      const updateDone = changes.filter(c => c.op === 'update').length
-      const insertDone = changes.filter(c => c.op === 'add').length
-      const reorderDone = changes.some(c => c.op === 'reorder')
-      const renameDone = changes.some(c => c.op === 'rename')
-
-      const pendingDeleteIds = diff.toDelete.slice(deleteDone).map(remapId)
-      window._templateDraft.exercises = window._templateDraft.exercises.filter(e => !pendingDeleteIds.includes(e.id))
-
-      // Only the STAGED FIELDS, never `id`/`_draftKey`/`order_index` -- `u.row` (from the original
-      // pre-failure diff) can carry the PRE-fork id when a fork happened this Save, and the row found
-      // above is from a FRESH re-fetch and already has the fork's real id. A bare Object.assign
-      // overwrote that back to the stale one, so the next retry deleted the wrong (real) row -- found
-      // by the 2026-09-15 review.
-      for (const u of diff.toUpdate.slice(updateDone)) {
-        const row = window._templateDraft.exercises.find(e => e.id === remapId(u.id))
-        if (row) for (const f of TEMPLATE_EXERCISE_FIELDS) row[f] = u.row[f]
-      }
-
-      for (const row of diff.toInsert.slice(insertDone)) {
-        window._templateDraft.exercises.push({ ...row, _draftKey: _newDraftKey(), id: null })
-      }
-
-      // Best-effort: re-apply the originally staged final order for whichever exercises are still
-      // present after the above. Not perfectly reconcilable in every pathological case (e.g. an item
-      // the reorder referenced was ALSO deleted for real before the failure), but every ordinary
-      // single-failure scenario -- the only kind Save can currently produce -- resolves correctly.
-      if (diff.reorder && !reorderDone) {
-        const order = diff.reorder.names
-        window._templateDraft.exercises.sort((a, b) => order.indexOf(a.exercise_name) - order.indexOf(b.exercise_name))
-      }
-
-      if (diff.rename && !renameDone) {
-        window._templateDraft.meta = { ...diff.rename }
-      }
-
-      _renderTemplateExerciseList()
-      _renderSaveWorkoutButton()
+    // Resolve the real write target EXACTLY ONCE for this whole batch. Calling
+    // _resolveEditableTemplateId per queued change would risk forking a SECOND clone of a still-shared
+    // template on the second call, orphaning the first -- see Global Constraints.
+    const { templateId: targetId, exerciseIdMap } = await _resolveEditableTemplateId(d.templateId)
+    const remapId = (id) => (exerciseIdMap ? (exerciseIdMap[id] || id) : id)
+    const coachId = await _resolveTemplateOwnerCoachId()
+    if (!(await _verifyTemplateOwnership(targetId, coachId))) {
+      showToast('Save failed — workout not found or permission denied.', 'warn')
+      return 'refused'
     }
-    showToast(`${succeededCount} change${succeededCount === 1 ? '' : 's'} saved, ${failedAt.step} failed — try Save again`, 'warn')
-    // Whatever DID succeed before the failure must still reach assigned clients and sibling weeks --
-    // returning early here used to strand it permanently, since a retry's fresh baseline no longer
-    // contains it and so never offers it to propagation again (found by the 2026-09-15 review).
-    // window._lastExerciseChanges is set here too (not only on the success path below) -- a later
-    // "Update assigned clients?" dismissal falls through to it via _checkSiblingPropagation's own
-    // no-override re-entry, and an unset/stale value there would propagate a DIFFERENT save's changes
-    // into sibling sessions (found by the 2026-09-16 scoped re-review).
+    // Who has copies of this session is read from plan slots and assignments, which none of the writes below touch, so it starts now
+    // and is awaited where it is needed. Same condition as _checkClientPlanPropagation's own.
+    const copiesRead = d.ctx?.programId && !d.ctx.isClientPlan ? _assignedCopiesForSession([targetId], savedAsRole) : undefined
+    copiesRead?.catch(() => {})      // awaited later; an early failure is not an unhandled one
+
+    const diff = _diffTemplateDraft(d)
+    const changes = []
+    let failedAt = null
+
+    for (const id of diff.toDelete) {
+      const { data, error } = await db.from('workout_template_exercises').delete().eq('id', remapId(id)).eq('template_id', targetId).select()
+      if (error || !data?.length) { failedAt = { step: 'delete', id }; break }
+      changes.push({ op: 'delete', matchName: d.exercisesBaseline.find(e => e.id === id)?.exercise_name, row: null })
+    }
+
+    if (!failedAt) for (const u of diff.toUpdate) {
+      const { row } = u
+      const patch = { exercise_id: row.exercise_id, exercise_name: row.exercise_name, exercise_type: row.exercise_type, metric_type: row.metric_type, sets: row.sets, sets_json: row.sets_json, notes: row.notes, superset_group: row.superset_group }
+      const { data, error } = await db.from('workout_template_exercises').update(patch).eq('id', remapId(u.id)).eq('template_id', targetId).select()
+      if (error || !data?.length) { failedAt = { step: 'update', id: u.id }; break }
+      const baseRow = d.exercisesBaseline.find(e => e.id === u.id)
+      // `edits` is what "Only my changes" lays onto each copy: the fields and sets that actually changed,
+      // never this week's whole prescription (2026-11-14 bug). `row` stays for the label fallback and for
+      // any caller that builds a change by hand.
+      // An empty `edits` (the row differed only in something a copy never takes, e.g. a stale `sets` count)
+      // still goes in, so the partial-failure recovery's per-op count stays right, but it writes nothing:
+      // null would fall back to the old whole-row overwrite (multi-agent review, 2026-11-14).
+      changes.push({ op: 'update', matchName: baseRow?.exercise_name || row.exercise_name, row: patch, edits: baseRow ? (_exerciseEdits(baseRow, row) || { fields: {} }) : undefined })
+    }
+
+    // Selects the real inserted id back (an RLS-refused INSERT resolves as { data: [], error: null } --
+    // indistinguishable from success without this) and patches it onto the LIVE draft row by _draftKey,
+    // so the id is known below for the order write and the success-path baseline reset without
+    // depending on a later re-fetch (found by the 2026-09-15 review: a failed repaint used to leave the
+    // draft looking dirty forever, and a retry would re-insert every staged exercise a second time).
+    if (!failedAt) for (const row of diff.toInsert) {
+      const { exercise_id, exercise_name, exercise_type, metric_type, sets, sets_json, notes, superset_group } = row
+      const { data: existing } = await db.from('workout_template_exercises').select('order_index').eq('template_id', targetId).order('order_index', { ascending: false }).limit(1)
+      const nextOrder = existing?.length ? (existing[0].order_index + 1) : 0
+      const insertRow = { template_id: targetId, exercise_id, exercise_name, exercise_type, metric_type, order_index: nextOrder, sets, sets_json, notes, superset_group }
+      const { data, error } = await db.from('workout_template_exercises').insert(insertRow).select('id')
+      if (error || !data?.length) { failedAt = { step: 'insert', name: exercise_name }; break }
+      const draftRow = d.exercises.find(e => e._draftKey === row._draftKey)
+      if (draftRow) draftRow.id = data[0].id
+      changes.push({ op: 'add', matchName: exercise_name, row: insertRow })
+    }
+
+    // The edited template's OWN row order is persisted by id, not name -- unlike
+    // _propagateReorderToTemplates (sibling/client copies, where ids genuinely don't transfer and
+    // name-keying is the only option), this template has real, stable ids in hand right here.
+    // Name-keying it too would silently collapse two same-named rows (a warm-up set and a working set
+    // of the same movement) onto one rank and write the wrong order while reporting success (found by
+    // the 2026-09-15 review). Covers both an explicit reorder and the position a newly-inserted
+    // exercise was dropped into. A 'reorder' entry goes into `changes` only when diff.reorder fired,
+    // which since 2026-12-10 includes a new exercise placed ABOVE an existing one ("Add + superset"):
+    // a copy takes an 'add' at its END, so the order has to travel too or the copy splits the superset.
+    // A new exercise at the end needs nothing more than its own 'add'.
+    if (!failedAt && (diff.reorder || diff.toInsert.length)) {
+      // remapId, not the draft's raw ids: a surviving pre-existing row's `id` in d.exercises is still
+      // the PRE-fork id (nothing updates it once staged) -- unremapped, every write below targets a
+      // row on the ORIGINAL template, matches zero rows on the fork, and the whole Save is reported as
+      // a spurious 'reorder' failure after its other writes already committed (found by the scoped
+      // 2026-09-16 re-review of this fix). remapId is a safe no-op for a newly-inserted row's real id,
+      // since that id was never a KEY in exerciseIdMap.
+      const orderFailures = await _persistOwnTemplateOrder(targetId, d.exercises.map(e => remapId(e.id)))
+      if (orderFailures) { failedAt = { step: 'reorder' } }
+      else if (diff.reorder) changes.push({ op: 'reorder', names: diff.reorder.names })
+    }
+
+    if (!failedAt && diff.rename) {
+      const { data, error } = await db.from('workout_templates').update(diff.rename).eq('id', targetId).eq('coach_id', coachId).select()
+      if (error || !data?.length) { failedAt = { step: 'rename' } }
+      else changes.push({ op: 'rename', ...diff.rename })
+    }
+
+    if (failedAt) {
+      log.error('saveTemplateDraft', 'batch save failed partway through', failedAt)
+      // Re-fetch the REAL state -- some of the batch already committed for real -- and fold in only
+      // the changes that had not yet been reached, so a retry never re-applies what already landed.
+      const succeededCount = changes.length
+      const { data: freshT } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', targetId).single()
+      if (freshT) {
+        const freshExercises = (freshT.workout_template_exercises || []).sort((a, b) => a.order_index - b.order_index)
+        window._templateDraft = {
+          templateId: targetId,
+          ctx: d.ctx,
+          meta: { name: freshT.name, description: freshT.description },
+          metaBaseline: { name: freshT.name, description: freshT.description },
+          exercises: freshExercises.map(_toDraftRow),
+          exercisesBaseline: freshExercises.map(_toDraftRow),
+        }
+
+        // Re-stage exactly the portion of THIS batch that never reached the database. `changes` is
+        // appended to in the SAME delete->update->insert->reorder->rename order the loops above run
+        // in, and only after each individual write succeeds -- so a per-op COUNT of `changes` tells us
+        // precisely how far each step got, regardless of which step is the one that actually failed.
+        // Deliberately NOT matched by exercise_name (a tempting shortcut): names are not guaranteed
+        // unique within a template, so a name-keyed match can silently mis-attribute which of two
+        // same-named rows already succeeded and skip re-staging the one that's actually still pending.
+        // reorder/rename are single all-or-nothing steps -- `changes` carries an entry for one only if
+        // it fully completed, so their re-stage condition is presence, not a count.
+        const deleteDone = changes.filter(c => c.op === 'delete').length
+        const updateDone = changes.filter(c => c.op === 'update').length
+        const insertDone = changes.filter(c => c.op === 'add').length
+        const reorderDone = changes.some(c => c.op === 'reorder')
+        const renameDone = changes.some(c => c.op === 'rename')
+
+        const pendingDeleteIds = diff.toDelete.slice(deleteDone).map(remapId)
+        window._templateDraft.exercises = window._templateDraft.exercises.filter(e => !pendingDeleteIds.includes(e.id))
+
+        // Only the STAGED FIELDS, never `id`/`_draftKey`/`order_index` -- `u.row` (from the original
+        // pre-failure diff) can carry the PRE-fork id when a fork happened this Save, and the row found
+        // above is from a FRESH re-fetch and already has the fork's real id. A bare Object.assign
+        // overwrote that back to the stale one, so the next retry deleted the wrong (real) row -- found
+        // by the 2026-09-15 review.
+        for (const u of diff.toUpdate.slice(updateDone)) {
+          const row = window._templateDraft.exercises.find(e => e.id === remapId(u.id))
+          if (row) for (const f of TEMPLATE_EXERCISE_FIELDS) row[f] = u.row[f]
+        }
+
+        for (const row of diff.toInsert.slice(insertDone)) {
+          window._templateDraft.exercises.push({ ...row, _draftKey: _newDraftKey(), id: null })
+        }
+
+        // Best-effort: re-apply the originally staged final order for whichever exercises are still
+        // present after the above. Not perfectly reconcilable in every pathological case (e.g. an item
+        // the reorder referenced was ALSO deleted for real before the failure), but every ordinary
+        // single-failure scenario -- the only kind Save can currently produce -- resolves correctly.
+        if (diff.reorder && !reorderDone) {
+          const order = diff.reorder.names
+          window._templateDraft.exercises.sort((a, b) => order.indexOf(a.exercise_name) - order.indexOf(b.exercise_name))
+        }
+
+        if (diff.rename && !renameDone) {
+          window._templateDraft.meta = { ...diff.rename }
+        }
+
+        _renderTemplateExerciseList()
+        _renderSaveWorkoutButton()
+      }
+      showToast(`${succeededCount} change${succeededCount === 1 ? '' : 's'} saved, ${failedAt.step} failed — try Save again`, 'warn')
+      // Whatever DID succeed before the failure must still reach assigned clients and sibling weeks --
+      // returning early here used to strand it permanently, since a retry's fresh baseline no longer
+      // contains it and so never offers it to propagation again (found by the 2026-09-15 review).
+      // window._lastExerciseChanges is set here too (not only on the success path below) -- a later
+      // "Update assigned clients?" dismissal falls through to it via _checkSiblingPropagation's own
+      // no-override re-entry, and an unset/stale value there would propagate a DIFFERENT save's changes
+      // into sibling sessions (found by the 2026-09-16 scoped re-review).
+      window._lastExerciseChanges = changes
+      if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead })
+      return 'failed'
+    }
+
+    // Reset the draft's own baseline directly from what we now know landed -- independent of the
+    // repaint below succeeding, so a failed re-fetch (network blip) can never leave the draft looking
+    // dirty and inviting a retry that would duplicate every insert in this batch (found by the
+    // 2026-09-15 review). openTemplate's own fetch below still runs and, on success, fully supersedes
+    // this with fresher data -- this is only the safety net for when it fails.
+    d.templateId = targetId
+    d.exercisesBaseline = d.exercises.map(_toDraftRow)
+    d.metaBaseline = { ...d.meta }
+
     window._lastExerciseChanges = changes
-    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead })
-    return 'failed'
+    _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
+    // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's (Back then
+    // "Keep editing", or a retry after a part-failed Save gave the day its own copy). The follow-up below must then draw, or a dead Save button stays.
+    const redrawn = (await openTemplate(targetId, d.ctx)) === true
+    _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
+    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn })
+    // The button just vanished before. Not over a propagation question (a toast hid the last line of one on a phone) and not over a propagation error's own message.
+    if (!document.querySelector('.modal-overlay') && !document.getElementById('app-toast')) showToast('Workout saved', 'success')
+    return 'ok'
+  } finally {
+    editor.forEach(el => { el.inert = false })
   }
-
-  // Reset the draft's own baseline directly from what we now know landed -- independent of the
-  // repaint below succeeding, so a failed re-fetch (network blip) can never leave the draft looking
-  // dirty and inviting a retry that would duplicate every insert in this batch (found by the
-  // 2026-09-15 review). openTemplate's own fetch below still runs and, on success, fully supersedes
-  // this with fresher data -- this is only the safety net for when it fails.
-  d.templateId = targetId
-  d.exercisesBaseline = d.exercises.map(_toDraftRow)
-  d.metaBaseline = { ...d.meta }
-
-  window._lastExerciseChanges = changes
-  _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
-  // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's (Back then
-  // "Keep editing", or a retry after a part-failed Save gave the day its own copy). The follow-up below must then draw, or a dead Save button stays.
-  const redrawn = (await openTemplate(targetId, d.ctx)) === true
-  _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
-  if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn })
-  // The button just vanished before. Not over a propagation question (a toast hid the last line of one on a phone) and not over a propagation error's own message.
-  if (!document.querySelector('.modal-overlay') && !document.getElementById('app-toast')) showToast('Workout saved', 'success')
-  return 'ok'
 }
 guardReentry('saveTemplateDraft')  // double-press could double-fork a shared template and double-write every staged change; see tests/reentry-guard-2026-08-28.spec.js
 

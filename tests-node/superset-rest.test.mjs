@@ -386,4 +386,26 @@ describe('what the logger rests after a tick (runner)', () => {
     const xs = [E('A1', 'A', 90, 3, 0, { sets_json: [{ restMin: '0:00' }] }), E('A2', 'A', 120)]
     assert.equal(restFor(xs, 0), 0)
   })
+  // Sets as a range: n sets, everything past the 3rd optional, `d` of them ticked. Release review, 2026-12-17: the logger does not
+  // go looking for an optional set, so A1's read as the end of the round and rested the round rest before A2's.
+  const opt = (name, r, d, n = 4) => E(name, 'A', r, n, d, { sets_json: Array.from({ length: n }, (_, x) => ({ optional: x >= 3 })) })
+  test('the first member\'s optional set, with the second\'s still to come: between, not the round rest', () => {
+    assert.equal(restFor([opt('A1', 0, 4), opt('A2', 120, 3)], 0), 0)
+  })
+  test('the REST cell before that tick says the same', () => {
+    assert.equal(restFor([opt('A1', 0, 3), opt('A2', 120, 3)], 0, 1), 0)
+  })
+  test('the second member did its sets first (rack busy): the first, on its own, still rests the round rest after each', () => {
+    for (const d of [1, 2, 3]) assert.equal(restFor([opt('A1', 0, d), opt('A2', 120, 3)], 0), 120, 'after A1 set ' + d)
+  })
+  test('three: a middle tick that wraps back to the first ends the round, even with the third one\'s optional sets untouched', () => {
+    const xs = [E('A1', 'A', 0, 6, 3), E('A2', 'A', 0, 6, 4), opt('A3', 120, 3, 6)]
+    assert.equal(restFor(xs, 1), 120)
+  })
+  test('the second member\'s optional set ends the round', () => {
+    assert.equal(restFor([opt('A1', 0, 4), opt('A2', 120, 4)], 1), 120)
+  })
+  test('the second member has left its optional sets: the first, carrying on alone, rests the round rest', () => {
+    assert.equal(restFor([opt('A1', 0, 5, 5), opt('A2', 120, 3, 5)], 0), 120)
+  })
 })

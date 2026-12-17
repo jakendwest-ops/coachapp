@@ -39,7 +39,7 @@ Decisions, built in this order, each released on its own:
 - **Logger:** a tick that ends a round starts the round rest, any other tick the between rest (`_rnSsRestFor`, `js/app-runner.js`).
 - **Older supersets** keep resting as before until a rest is edited, with one exception: where members have different set counts, a
   tick that ends a round now rests the LAST member's rest. A rest range is kept when the value wanted is its low end.
-- **Tests:** `tests-node/superset-rest.test.mjs` and `tests/superset-rest-2026-12-12.spec.js` (35 browser tests), written red first; the
+- **Tests:** `tests-node/superset-rest.test.mjs` and `tests/superset-rest-2026-12-12.spec.js`, written red first; the
   first build was also mutation-checked.
 - **Changed from the plan, found by the three-agent review (two rounds) and fixed test-first:** typing writes the draft at once, and
   putting the shown time back changes nothing; the first tap on Save or a card straight from a box was being lost; Undo puts the rests
@@ -47,7 +47,11 @@ Decisions, built in this order, each released on its own:
   a rest or range typed in a sheet is kept when leaving, joining or switching type; a round rest of 0:00 no longer wipes the only rest
   a lone exercise has; the logger's REST cell shows the rest the tick will start; the boxes use a 16 px font; an old typed superset
   letter prints as plain text in the logger's tabs.
-- **Not yet reviewed:** the fixes from the second round. Run the pinned review on them before any push.
+- **Release review (2026-12-17), three angles over everything since v2026.12.7, with the speed fix merged: no blockers.** Fixed here: a
+  rest typed while Save was writing was marked saved and thrown away (the editor is now `inert` for that moment); with sets as a range,
+  A1's optional set started the round rest before A2's. The first fix for the second gave no rest to an exercise left alone after its
+  partner had finished; the re-check caught it. If A2 then skips its optional set, A1 has already gone without that rest, and the
+  screen does not move to an optional set on its own.
 - **Known limits (not fixed):** an old row with a set count and no set list gains the list; a `rest_seconds` value on a row, if any
   exists, still beats the builder's rest (live data not checked); a swapped-in exercise mid-session takes its own sheet's rest; a leaver
   takes the round rest even where an older superset rested differently; setting the superset rest writes every set, the logger reads

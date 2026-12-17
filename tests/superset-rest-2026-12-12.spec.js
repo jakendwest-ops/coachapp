@@ -122,6 +122,26 @@ test('a new superset starts at 0:00 between and 2:00 after the round; the boxes 
   await expect(box(page, 'round')).toHaveValue('1:30')
 })
 
+test('release review: the editor takes nothing while its Save is writing, so a rest cannot be typed and then thrown away', async ({ page }) => {
+  const tag = await setUp(page)
+  await makePair(page, tag)
+  // Hold the first write (the new rows' insert) while the editor is tried.
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/rest/v1/workout_template_exercises*', async route => {
+    if (route.request().method() === 'POST') await held
+    await route.continue()
+  })
+  await page.click('#save-template-draft-btn')
+  await expect.poll(() => page.evaluate(() => [document.getElementById('template-exercise-list').inert, document.getElementById('save-template-draft-host').closest('.page-header').inert])).toEqual([true, true])
+  expect(await page.evaluate(() => { const b = document.querySelector('#tpl-ex-list .tpl-ss-rest [data-ss-which="between"]'); b.focus(); return document.activeElement === b }), 'the box takes no typing').toBe(false)
+  release()
+  await expect(page.locator('#save-template-draft-btn')).toBeHidden()
+  await typeRest(page, 'between', '15')
+  await expect(box(page, 'between'), 'and takes it again once saved').toHaveValue('0:15')
+  await expect(page.locator('#save-template-draft-btn')).toBeVisible()
+})
+
 test('typing in one box does not replace the other box (a thumb moving from one to the next keeps its place)', async ({ page }) => {
   const tag = await setUp(page)
   await makePair(page, tag)
@@ -479,6 +499,21 @@ test('review 2: logger: the REST cell shows the rest the tick will really start 
   await expect(page.locator('#workout-runner'), 'the last set of A1 ends a round: 2:00, not "None"').not.toContainText(/None\s*REST/i)
   const cell = await page.evaluate(() => { const ex = _runner.exercises[0]; const d = document.createElement('div'); d.innerHTML = _renderPrescriptionLine(ex); return d.textContent.replace(/\s+/g, ' ') })
   expect(cell).toContain('2:00')
+})
+
+test('release review: logger: A1\'s optional set starts no rest while A2\'s is still to come, and the REST cell says so before the tick', async ({ page }) => {
+  await startRunner(page, { sets: [3, 3] })
+  // The third set of each is the optional one (a "2-3 sets" prescription).
+  await page.evaluate(() => { for (const e of _runner.exercises.slice(0, 2)) e.sets_json[2].optional = true; renderRunner() })
+  await tick(page, 0)
+  await tick(page, 0); await skipRest(page)
+  await tick(page, 1)
+  await tick(page, 1); await skipRest(page)
+  await expect(title(page)).toHaveText('Press')
+  const cell = () => page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = _renderPrescriptionLine(_runner.exercises[0]); return d.textContent.replace(/\s+/g, ' ') })
+  expect(await cell(), 'before the tick').toMatch(/None\s*REST/i)
+  await tick(page, 2)
+  expect(await state(page), 'no rest started, still on A1').toEqual([0, null])
 })
 
 // ─── The logger ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

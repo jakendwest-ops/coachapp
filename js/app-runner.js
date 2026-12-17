@@ -1507,7 +1507,7 @@ function _renderPrescriptionLine(ex) {
   // strip that had none would add height). With no rest in the prescription it shows the rest the timer will actually run.
   // In a superset the tick may start another member's rest (the round rest, when A1 is alone on its last set): the cell says that one.
   const at = _runner.exercises.indexOf(ex)
-  const will = at >= 0 && _rnSsMembers(_runner.exercises, at).length ? _rnSsRestFor(_runner.exercises, at) : _exRestSecs(ex)
+  const will = at >= 0 && _rnSsMembers(_runner.exercises, at).length ? _rnSsRestFor(_runner.exercises, at, 1) : _exRestSecs(ex)
   if (will !== _exRestSecs(ex)) cols = cols.filter(c => c.label !== 'REST')
   if (!cols.some(c => c.label === 'REST')) cols = cols.concat({ val: will > 0 ? fmtRestCountdown(will) : 'None', label: 'REST' })
   // Gated on the OWNING exercise, as the old bar was: a rest can be running for another exercise (2026-07-29 redesign).
@@ -2026,7 +2026,7 @@ function renderRunner() {
 
 
       <!-- Superset: where the screen goes after this set (Step D). -->
-      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span>${_rnSsRestFor(_runner.exercises, _runner.exIdx) === 0 ? ' · no rest' : ` · after ${escapeHtml(fmtClock(_rnSsRestFor(_runner.exercises, _runner.exIdx)))} rest`}</div>` : ''}
+      ${ssNextInfo ? `<div id="wr-ss-next" style="padding:8px 14px;border-top:1px solid var(--border);background:var(--bg);font-size:var(--text-base);color:var(--text-muted)">After this set: <span style="font-weight:700;color:var(--text)">${escapeHtml(ssNextInfo.tag)} · ${escapeHtml(_runner.exercises[ssNextIdx].name)}</span>${_rnSsRestFor(_runner.exercises, _runner.exIdx, 1) === 0 ? ' · no rest' : ` · after ${escapeHtml(fmtClock(_rnSsRestFor(_runner.exercises, _runner.exIdx, 1)))} rest`}</div>` : ''}
 
       <!-- Set input -->
       <div style="padding:10px 12px 12px;background:var(--surface)${isTable ? ';padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px));border-top:1px solid var(--border)' : ''}">
@@ -3784,11 +3784,19 @@ function _rnSsRest(ex) {
 // a set to do is at or before this one, or there is none) - rests the round rest, which is the LAST member's whether or not it is done.
 // Any other tick rests this exercise's own (between) rest. So an exercise left alone at the end of uneven rounds still rests the round
 // rest, not its own 0:00. Not in a superset: the exercise's own rest, as ever.
-function _rnSsRestFor(exercises, i) {
+function _rnSsRestFor(exercises, i, ahead = 0) {   // ahead = 1 when asked BEFORE the tick (the REST cell, "After this set")
   const m = _rnSsMembers(exercises, i)
   if (!m.length) return _rnSsRest(exercises[i])
   const next = _rnSsNext(exercises, i)
-  const roundEnds = next === -1 || m.indexOf(next) <= m.indexOf(i)
+  // Nothing required left elsewhere, but a later member exactly one set behind still has its turn in this round: an optional set,
+  // which `next` does not go looking for (without this, A1's optional set rested the round rest before A2's). Exactly one behind:
+  // a member AHEAD did its turn already, and one further behind has left its optional sets.
+  const set = _rnDoneCount(exercises[i]) + ahead
+  const toCome = next === -1 && m.slice(m.indexOf(i) + 1).some(x => {
+    const e = exercises[x], d = _rnDoneCount(e)
+    return d === set - 1 && d < (e.tableRows?.length || e.targetSets || 0)
+  })
+  const roundEnds = !toCome && (next === -1 || m.indexOf(next) <= m.indexOf(i))
   return _rnSsRest(exercises[roundEnds ? m[m.length - 1] : i])
 }
 
