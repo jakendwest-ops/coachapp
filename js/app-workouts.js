@@ -808,6 +808,8 @@ function _selectReadWeek(panelId, week) {
   })
 }
 
+function _loadingHtml() { return '<div class="loading-state">Loading…</div>' }
+
 async function renderClientWorkoutsPage(el) {
   // Train's History tab (2026-12-05 audit A17): read once, before any await, so a later draw (Back, a nav tap) is the Workouts tab again.
   const w = /** @type {any} */ (window)
@@ -828,7 +830,7 @@ async function renderClientWorkoutsPage(el) {
   // sessions. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
   const isOwn = !!window._soloClientId && clientId === window._soloClientId
   // Say something on the tap: the page below is drawn only when every read is back, and until then the previous page stayed on screen.
-  el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div><div class="loading-state">Loading…</div>`
+  el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_loadingHtml()}`
   const yourWorkoutsRead = isOwn && !wantHistory ? _yourWorkoutsData(clientId) : null      // started with the reads below, awaited where it is drawn
 
   const [{ data: logs }, { data: cpAssignments }] = await Promise.all([
@@ -1708,7 +1710,7 @@ async function openTemplate(id, ctx = {}) {
     isClientPlan: !!ctx.clientId
   }
   const el = document.getElementById('main-content')
-  el.innerHTML = '<div class="loading-state">Loading…</div>'
+  el.innerHTML = _loadingHtml()
 
   const { data: t, error } = await db
     .from('workout_templates')
