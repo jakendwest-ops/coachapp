@@ -1,9 +1,9 @@
 ---
 id: 2026-12-12-saving-a-workout-and-opening-workouts-feel-slow
-status: open
+status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-12
-status_detail: "Reported 2026-12-12. Code read and READS timed on Jake's real library the same day (his desktop, suite running beside it): Workouts page 411-612 ms with nothing painted meanwhile; a plan-session Save is ~1 s of reads in a row, the 4 'copies' reads ~460 ms of it; a personal-workout Save is ~0.3 s here. Not yet timed: a phone, the writes inside Save. Next: a test-account probe once the suite ends, and which Save Jake means. No fix planned or approved."
+status_detail: "Fix built and merged 2026-12-17 (v2026.12.8). Plan-session Save 1.24 s to 1.05 s on a desktop (5.6 s to 4.0 s on a slowed link); Workouts reacts at once but loads no faster. Waiting for Jake to try it on his phone."
 closing_conditions: "Jake confirms on his phone that Save workout and opening Workouts from the dashboard no longer feel slow; and a test pins the number of database round trips a Save makes, red before the fix and green after."
 ---
 
@@ -88,7 +88,7 @@ The slow Save is **a session opened from a plan** (the long chain), not a person
 
 ### Plan proposed 2026-12-12; Jake: "fork the fix to another session" (taken as the go-ahead)
 
-Being built in its own session and worktree (branch `speed-save-workouts-page...`), not merged, not released.
+Built in its own session and merged 2026-12-17 for v2026.12.8.
 
 Save (a plan session): S1 stop the second reload when Save already redrew the workout and nothing is asked (1 of the 3 call sites that
 matter; 4 other callers of the reload step stay as they are); S2 start the "who has copies" lookup right after the ownership check so it
@@ -97,7 +97,12 @@ paint the page and a loading line at once. Expected: about 0.3-0.5 s off a plan-
 changes the screen at once instead of after 0.4-0.6 s (the wait itself is not shortened). Left out: a one-call server-side Save (SQL and
 RLS review), parallel writes, slimming the 446 KB read (changes what a row's expand does), the coach-view page (126-176 ms).
 
-### Next
+### Result (2026-12-17): timings and what is left are in [v2026.12.8](../releases/v2026.12.8.md)
+
+A plan-session Save: 1.24 s to 1.05 s on a desktop, 5.6 s to 4.0 s with 300 ms added to every call. Workouts reacts at once but loads
+no faster. Not yet tried on Jake's phone.
+
+### Next (written before the fix; superseded)
 
 1. A throwaway probe on the test account (after the running suite ends) that counts and times EVERY call, writes included, during a
    personal-workout Save, a plan-session Save and the Workouts page open. It also confirms the second reload with a request count.
