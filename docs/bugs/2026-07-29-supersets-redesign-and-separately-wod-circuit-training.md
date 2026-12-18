@@ -3,7 +3,7 @@ id: 2026-07-29-supersets-redesign-and-separately-wod-circuit-training
 status: open
 priority: medium
 reported: 2026-07-29
-status_detail: "SUPERSETS: piece 1 (rest) built 2026-12-12 from Jake's 'Approved' plan, not released. Pieces 2 (join) and 3 (one screen) not built; each needs its own plan. WOD/circuits still unscoped."
+status_detail: "SUPERSETS: piece 1 (rest) built 2026-12-12 from Jake's 'Approved' plan, released in v2026.12.8 (2026-12-17), waiting on Jake's phone check. Pieces 2 (join) and 3 (one screen) not built; each needs its own plan. WOD/circuits still unscoped."
 ---
 
 # supersets redesign, and separately, WOD/circuit training
@@ -29,7 +29,7 @@ Decisions, built in this order, each released on its own:
 3. **Logger:** every member's full set table on one screen, the next set to do highlighted in round order (A1 s1, A2 s1, A1 s2
    ...), scrolled into view; ticking moves the highlight without changing screen. Ticking out of order is allowed.
 
-## Piece 1 (rest), built 2026-12-12 (Jake: "Approved"), not released
+## Piece 1 (rest), built 2026-12-12 (Jake: "Approved"), released in v2026.12.8 (2026-12-17)
 
 - **Editor:** two boxes under a superset's last card, "Between exercises" (default 0:00) and "After the round" (default 2:00). They write
   the members' own set rests (`sets_json[*].restMin/restMax`): every member but the last carries *between*, the last carries *round*.

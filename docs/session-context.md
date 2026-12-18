@@ -3,7 +3,7 @@
 A point-in-time orientation snapshot, refreshed by hand, not a live feed. For anything
 time-sensitive run the `/hello-claude` skill: it reads the live docs and checks current state every session.
 
-Snapshot date: 2026-10-29. The longer version of this file is archived verbatim:
+Snapshot date: 2026-12-18. The longer version of this file is archived verbatim:
 [archive/session-context-2026-10-05.md](archive/session-context-2026-10-05.md).
 
 ## Project Summary
@@ -12,8 +12,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.5`** (2026-12-10): no sound-file button in Sound check; superset copies stay together. Before it, `v2026.12.4`:
-Sound check, the logger fixes, the new exercise sheet, sets as a range, one back control. See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker plan-session Save. See [current-sprint.md](current-sprint.md).
 
 **Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -30,7 +29,7 @@ Sound check, the logger fixes, the new exercise sheet, sets as a range, one back
 
 ## Immediate Next Actions
 
-1. Jake's phone check of `v2026.12.4`-`5` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
+1. Jake's phone check of `v2026.12.4`-`8` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
 2. The next build in Jake's order ([current-sprint.md](current-sprint.md)).
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
