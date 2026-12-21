@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
+import { restoreDroppedTables } from './wrap-auth-fixture.mjs'
 import { MUTATIONS } from './add-fk-indexes.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -27,6 +28,7 @@ if (process.env.MUTATE) {
 
 const { db, ok, rowsOf, done } = await startHarness()
 const { applied, why } = await replayBlueprint(db, blueprint)
+if (applied) await restoreDroppedTables(db, blueprint)   // the script names three tables that were dropped later
 ok(applied, 'the whole live schema is loaded', why)
 if (!applied) { done(); await new Promise(() => {}) }
 

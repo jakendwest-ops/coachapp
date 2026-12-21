@@ -6,11 +6,13 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
-**2026-12-21** — The live database is written down as a generated, LOCAL `supabase/schema.sql` (public repo), checked by `checks.sh` 9x (audit A5/S4). Rejected: committing it.
+**2026-12-21** — The live database is written down as a generated, LOCAL `supabase/schema.sql` (public repo; `checks.sh` 9x). Rejected: committing it.
 
 **2026-12-21** — Policies use `(select auth.uid())`, not bare `auth.uid()`.
 
-**2026-12-21** — Signed-in users keep only read/add/change/delete on tables; new tables follow.
+**2026-12-21** — Signed-in users keep only read/add/change/delete on tables.
+
+**2026-12-21** — Unused empty tables are dropped (guarded, rollback kept), not left sealed. Kept: the 69-row backup.
 
 **2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp` (audit I1/G6): copied. Rejected: a fresh clone.
 

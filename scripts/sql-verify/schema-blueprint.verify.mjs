@@ -10,7 +10,7 @@
 //
 // BEHAVIOUR-TESTED HERE: public.clients (read, write, the coach_id and user_id guards, the invitation-claim policy), client_check_ins
 // (who may edit, who may reply, the review stamp), events (client link, template guard), workout_templates (solo isolation),
-// app_errors (own rows, the owner by email), audit_log (read, no delete), logged_sessions (sealed), storage.objects (progress-photos and
+// app_errors (own rows, the owner by email), audit_log (read, no delete), the sealed 9 August backup table, storage.objects (progress-photos and
 // logos policies), and "signed-out can touch nothing" on every table and view.
 // THE OTHER TABLES are checked only for security-on, a policy, and the counts. NOT COVERED AT ALL: the SECURITY DEFINER functions and RPCs
 // (assign_program, merge_lift_names, unmerge_lift_names, delete_current_user, client_may_delete_log*), the sign-up trigger handle_new_user
@@ -23,7 +23,7 @@
 import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
 import { MUTATIONS } from './schema-blueprint.mutations.mjs'
-import { loadWrapScript, policyList, unwrapFixture, loadRevokeScript } from './wrap-auth-fixture.mjs'
+import { loadWrapScript, policyList, unwrapFixture, loadRevokeScript, restoreDroppedTables, removeRestoredTables } from './wrap-auth-fixture.mjs'
 import { MUTATIONS as WRAP_MUTATIONS } from './wrap-auth-calls.mutations.mjs'
 
 let sql = loadBlueprint(blueprintPath(process.argv[2]))
@@ -50,8 +50,9 @@ if (!applied) { done(); await new Promise(() => {}) }
 // REVOKE_PRIV=1: the same behaviour checks with scripts/revoke-table-privileges-2026-12-21.sql applied after the replay (proves removing the four permissions broke no access).
 const revokeScript = process.env.REVOKE_PRIV ? loadRevokeScript() : null
 if (revokeScript) {
+  const restored = await restoreDroppedTables(db, sql)   // the script names three tables that were dropped later
   let ran = true
-  try { await db.exec(revokeScript) } catch (e) { ran = false; ok(false, 'the revoke-privileges script applies on top of the blueprint', String(e.message).slice(0, 200)) }
+  try { await db.exec(revokeScript); if (restored) await removeRestoredTables(db) } catch (e) { ran = false; ok(false, 'the revoke-privileges script applies on top of the blueprint', String(e.message).slice(0, 200)) }
   if (!ran) { done(); await new Promise(() => {}) }
   ok(true, 'REVOKE_PRIV: the revoke-privileges script was applied; every check below runs without the four permissions')
 }
@@ -204,10 +205,11 @@ await asE(OWNER, 'authenticated', SOLO2, 'delete from public.app_errors')
 ok((await n('select count(*) n from public.app_errors')) === 0, 'CONTROL: the owner can delete any error report')
 
 // --- sealed table, audit trail
-await su(`insert into public.logged_sessions (date) values (current_date)`)
-ok((await n('select count(*) n from public.logged_sessions')) === 1, 'CONTROL: the sealed table really holds a row')
+const SEALED = 'public._cardio_merge_backup_2026_08_09'   // security on, no policy, and no table permission for signed-in users: the old 9 August backup
+await su(`insert into ${SEALED} (name) values ('sentinel')`)
+ok((await n(`select count(*) n from ${SEALED}`)) === 1, 'CONTROL: the sealed table really holds a row')
 for (const [who, label, email] of [[A, 'a coach', 'a@x.test'], [SOLO, 'a solo user', 's@x.test'], [SOLO2, 'the app owner', OWNER]])
-  ok(Number((await asE(email, 'authenticated', who, 'select count(*) from public.logged_sessions')).rows[0].count) === 0, `a sealed table (security on, no policy) shows ${label} nothing`)
+  ok(await (async () => { const r = await asE(email, 'authenticated', who, `select count(*) from ${SEALED}`); return !!r.error || Number(r.rows[0].count) === 0 })(), `a sealed table (security on, no policy) shows ${label} nothing (refused, or no rows)`)
 await su(`insert into public.audit_log (table_name, operation, changed_by) values ('sentinel','X','${A}')`)
 ok(Number((await asU('authenticated', A, `select count(*) from public.audit_log where table_name = 'sentinel'`)).rows[0].count) === 1, 'CONTROL: a coach reads their own audit trail')
 ok(Number((await asU('authenticated', B, `select count(*) from public.audit_log where table_name = 'sentinel'`)).rows[0].count) === 0, 'another coach cannot read it')
@@ -237,6 +239,6 @@ ok(/permission denied/.test(err(ins)), 'a signed-out caller cannot insert a clie
 const detach = await asU('authenticated', CL2, `update public.clients set coach_id = null where user_id = '${CL2}'`)
 ok(!detach.error && (await n(`select count(*) n from public.clients where id = '${C2}' and coach_id is null`)) === 1, 'a client can detach themselves from their coach (set coach_id to NULL; intended)', detach)
 
-const tested = ['clients', 'client_check_ins', 'events', 'workout_templates', 'app_errors', 'audit_log', 'logged_sessions']
+const tested = ['clients', 'client_check_ins', 'events', 'workout_templates', 'app_errors', 'audit_log', '_cardio_merge_backup_2026_08_09']
 console.log(`  note: behaviour-tested ${tested.length} of ${(await val(`select count(*)::int n from pg_tables where schemaname='public'`))[0].n} tables (+ storage.objects); the rest are checked only for security-on, a policy and the counts`)
 done()

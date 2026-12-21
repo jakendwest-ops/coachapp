@@ -31,7 +31,6 @@ import { findEmails } from './lib/email-literals.mjs'
 // Tables where RLS-on-with-no-policy is intentional. Delete an entry the day its table is dropped (rule 3 will tell you).
 export const NO_POLICY_ALLOWED = {
   _cardio_merge_backup_2026_08_09: 'leftover one-off backup from the 2026-08-09 cardio merge; sealed, read by no code',
-  logged_sessions: 'legacy table from before workout_logs; sealed, read by no code (a search of js/ and tests/, 2026-12-21)',
 }
 
 // Tables the live database has that types/database.d.ts does not know yet. Regenerating the types needs the Supabase CLI (not on this

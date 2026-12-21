@@ -1,7 +1,6 @@
 # Session Context
 
-A point-in-time orientation snapshot, refreshed by hand, not a live feed. For anything
-time-sensitive run the `/hello-claude` skill: it reads the live docs and checks current state every session.
+A point-in-time snapshot, refreshed by hand. For anything time-sensitive run `/hello-claude`, which checks current state.
 
 Snapshot date: 2026-12-21. The longer version of this file is archived verbatim:
 [archive/session-context-2026-10-05.md](archive/session-context-2026-10-05.md).
@@ -23,7 +22,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Active Risks
 
 - **Session root:** a session must be rooted in this repo; `session-root-guard.mjs` and `os-lint` enforce it ([decisions.md](decisions.md), 2026-10-05).
-  Moved out of OneDrive 2026-12-21; the parked Save fix is in `coachapp-backups\2026-12-21\speed-session-parked\`.
+  The parked Save fix is in `coachapp-backups\2026-12-21\speed-session-parked\`.
 - 1 deferred **critical** bug: GDPR consent capture (deferred 2026-08-19; 5 of 6 steps shipped since, see [roadmap.md](roadmap.md)).
 - A push runs a type check (since `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
   After any schema change, regenerate `types/database.d.ts` in the same commit ([schema.md](schema.md)).
@@ -41,4 +40,4 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 
 ## Requires Validation
 
-A hand-refreshed snapshot; the "Snapshot date" line is its only freshness guarantee.
+A hand-refreshed snapshot; the "Snapshot date" is its only freshness guarantee.

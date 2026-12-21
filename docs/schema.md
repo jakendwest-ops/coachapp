@@ -9,7 +9,7 @@ not this file — this is the design reference, kept in sync manually. Any schem
 new FK, renamed column) should update this file in the same commit as the migration, per
 [decisions.md](decisions.md)'s documentation-maintenance rule.
 
-Live blueprint: local `supabase/schema.sql` (`checks.sh` 9x).
+Live blueprint: local `supabase/schema.sql` (`checks.sh` 9x). `drop-unused-session-tables-2026-12-21.sql` drops 3 empty tables.
 
 ## Core entity relationships
 

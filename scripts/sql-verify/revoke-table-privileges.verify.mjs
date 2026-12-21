@@ -11,7 +11,7 @@
 // WHAT A PASS DOES NOT PROVE: how the live Postgres 17 engine or Supabase's own default privileges (not captured) behave; the second read-back in the script shows those.
 import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
-import { loadRevokeScript } from './wrap-auth-fixture.mjs'
+import { loadRevokeScript, restoreDroppedTables } from './wrap-auth-fixture.mjs'
 import { MUTATIONS } from './revoke-table-privileges.mutations.mjs'
 
 const ORIGINAL = loadRevokeScript()
@@ -28,6 +28,7 @@ const blueprint = loadBlueprint(blueprintPath(process.argv[2]))
 
 const { db, ok, rowsOf, done } = await startHarness()
 const { applied, why } = await replayBlueprint(db, blueprint)
+if (applied) await restoreDroppedTables(db, blueprint)   // the script names three tables that were dropped later
 ok(applied, 'the whole live schema is loaded', why)
 if (!applied) { done(); await new Promise(() => {}) }
 ok(tables.length > 0, 'the script lists the tables to change', { tables: tables.length })

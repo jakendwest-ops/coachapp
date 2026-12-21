@@ -7,7 +7,7 @@ D1 (a smoke run on GitHub) need a second Supabase project, which Jake would crea
 ## Why
 
 The repo holds 44 SQL scripts that were each pasted into Supabase by hand. Nothing records which ran, and some of the live database was never
-written down: the `handle_new_user` trigger and the tables `sessions`, `session_exercises` and `logged_sessions` have no `create` anywhere in
+written down: the `handle_new_user` trigger and three unused tables (since dropped) have no `create` anywhere in
 the repo. Only the live database knows its security rules. If Supabase lost the project, GitHub could not rebuild it.
 
 ## Included
@@ -31,7 +31,7 @@ the repo. Only the live database knows its security rules. If Supabase lost the 
    tables after Jake confirms. **B** (small app changes): one source for the exercise-type list; stop storing derived values (`sets_completed`,
    a second copy of the sets). **C** (not recommended now): renaming existing columns, because each rename touches nearly every module,
    policy and spec; a naming guide for new tables instead (`order` is the one worth renaming). Each tier is its own plan and its own approval.
-   Tier A so far: indexes (`add-fk-indexes-2026-12-21.sql`, live), the `auth.uid()` wrapper (`wrap-auth-calls-2026-12-21.sql`, live), table privileges (`revoke-table-privileges-2026-12-21.sql`, live).
+   Tier A so far: indexes (`add-fk-indexes-2026-12-21.sql`, live), the `auth.uid()` wrapper (`wrap-auth-calls-2026-12-21.sql`, live), table privileges (`revoke-table-privileges-2026-12-21.sql`, live), three unused empty tables dropped (`drop-unused-session-tables-2026-12-21.sql`, live).
 
 ## Not included
 

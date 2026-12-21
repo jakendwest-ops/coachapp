@@ -30,3 +30,20 @@ export function unwrapFixture(sql, list) {
 // scripts/revoke-table-privileges-2026-12-21.sql, for revoke-table-privileges.verify.mjs and schema-blueprint.verify.mjs (REVOKE_PRIV=1).
 export const revokeScriptPath = path.join(here, '..', 'revoke-table-privileges-2026-12-21.sql')
 export const loadRevokeScript = () => fs.readFileSync(revokeScriptPath, 'utf8').replace(/\r\n/g, '\n')
+
+// scripts/drop-unused-session-tables-2026-12-21.sql, for drop-unused-session-tables.verify.mjs.
+export const dropScriptPath = path.join(here, '..', 'drop-unused-session-tables-2026-12-21.sql')
+export const loadDropScript = () => fs.readFileSync(dropScriptPath, 'utf8').replace(/\r\n/g, '\n')
+
+// The three unused tables that drop-unused-session-tables-2026-12-21.sql removed. The older scripts (indexes, permissions) name them, so when the local
+// blueprint was captured AFTER the drop, put the tables back first, from that script's own rollback block: those scripts then stay verifiable either way.
+export async function restoreDroppedTables(db, blueprint) {
+  if (/^CREATE TABLE public\.logged_sessions /m.test(blueprint)) return false
+  const block = loadDropScript().split('-- ROLLBACK BLOCK (uncomment to restore the three tables, empty):\n')[1]
+  if (!block) throw new Error('the drop script has no rollback block to restore from')
+  await db.exec(block.split('\n').map(l => l.replace(/^-- ?/, '')).join('\n'))
+  return true
+}
+
+// ...and take them away again when a check compares the result with the blueprint (which no longer has them).
+export const removeRestoredTables = db => db.exec('drop table public.logged_sessions; drop table public.session_exercises; drop table public.sessions;')
