@@ -875,6 +875,26 @@ else
   fi
 fi
 
+# -- 9x. The database blueprint (supabase/schema.sql): every table sealed by RLS, no drift from the types, and a REAL replay --
+# schema.sql is generated from a read-only capture of the live database (scripts/schema-from-catalog.mjs). Rules: scripts/check-rls-coverage.mjs
+# (RLS on, a policy or a NAMED sealed reason, security_invoker views, no drift against types/database.d.ts, no email literal in a public file).
+# The replay (scripts/sql-verify/schema-blueprint.verify.mjs) applies the whole file on PGlite and asserts the tenant walls and guards with the
+# live policies. The self-test runs first; both skip quietly where schema.sql is deliberately not carried (--skip-if-missing).
+echo "Checking the database blueprint (RLS coverage + replay)..."
+if ! node scripts/check-rls-coverage.selftest.mjs > /dev/null 2>&1; then
+  node scripts/check-rls-coverage.selftest.mjs 2>&1 | sed "s/^/    /"
+  fail "check-rls-coverage self-test FAILED -- the database coverage gate can no longer be trusted."
+fi
+if ! node scripts/check-rls-coverage.mjs --skip-if-missing; then
+  fail "the database blueprint has a table without row security, a sealed table that is not named, or has drifted from types/database.d.ts -- see the lines above."
+fi
+if [ -f supabase/schema.sql ]; then
+  if ! node scripts/sql-verify/schema-blueprint.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+    fail "supabase/schema.sql no longer replays cleanly or no longer enforces the tenant walls -- see the lines above."
+  fi
+fi
+
 # -- Result --
 echo ""
 if [ "$ERRORS" -gt 0 ]; then
