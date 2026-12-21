@@ -7,6 +7,7 @@
 //
 //   node scripts/schema-review.mjs <capture-dir>
 import { readFileSync } from 'node:fs'
+import { findEmails } from './lib/email-literals.mjs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -51,7 +52,7 @@ export function review({ tables: T, policies_and_grants: P, functions_triggers_s
   add('A', 'bucket-cap', 'storage buckets with no file size limit', uncapped.length, (F.storage_buckets || []).length, uncapped, 'one account could upload very large files')
 
   // A (hygiene): literal email in policies
-  const em = pols.filter(p => /'[^'\s@]+@[^'\s]+'/.test((p.using || '') + (p.with_check || '')))
+  const em = pols.filter(p => findEmails(`${p.name} ${p.using || ''} ${p.with_check || ''}`).length > 0)
   add('A', 'email-literal', 'policies with an email address written into them', em.length, pols.length, em.map(p => `${p.table}: ${p.name}`), 'ties access to one mailbox; identify by account id instead')
 
   // B: the same CHECK copied into several places

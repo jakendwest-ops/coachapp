@@ -669,6 +669,10 @@ if ! node scripts/sql-verify/harden-anon-access.verify.mjs > /dev/null 2>&1; the
   node scripts/sql-verify/harden-anon-access.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/harden-anon-access-2026-10-18.sql no longer passes its local verification -- see the lines above."
 fi
+if ! node scripts/sql-verify/storage-bucket-limits.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/storage-bucket-limits.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+  fail "scripts/harden-storage-buckets-2026-12-21.sql no longer passes its local verification -- see the lines above."
+fi
 if ! node scripts/sql-verify/pin-trigger-search-path.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/pin-trigger-search-path.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/pin-trigger-search-path-2026-10-25.sql no longer passes its local verification -- see the lines above."
@@ -875,22 +879,30 @@ else
   fi
 fi
 
-# -- 9x. The database blueprint (supabase/schema.sql): every table sealed by RLS, no drift from the types, and a REAL replay --
-# schema.sql is generated from a read-only capture of the live database (scripts/schema-from-catalog.mjs). Rules: scripts/check-rls-coverage.mjs
-# (RLS on, a policy or a NAMED sealed reason, security_invoker views, no drift against types/database.d.ts, no email literal in a public file).
-# The replay (scripts/sql-verify/schema-blueprint.verify.mjs) applies the whole file on PGlite and asserts the tenant walls and guards with the
-# live policies. The self-test runs first; both skip quietly where schema.sql is deliberately not carried (--skip-if-missing).
-echo "Checking the database blueprint (RLS coverage + replay)..."
+# -- 9x. The database blueprint (supabase/schema.sql): protection exists on every table, no drift from the types, and a REAL replay --
+# schema.sql is generated from a read-only capture of the live database (scripts/schema-from-catalog.mjs) and is LOCAL ONLY: git-ignored, never
+# committed (decided 2026-12-21). Three parts. (1) a guard that it, or a raw capture, is not TRACKED (the .gitignore line alone is one `git add -f` from
+# useless; a raw capture holds the owner's address). (2) scripts/check-rls-coverage.mjs: RLS on, a policy or a NAMED sealed reason, no policy that says
+# `true`, security_invoker views, no drift against types/database.d.ts, no email address anywhere. That proves protection EXISTS, not that a policy is
+# RIGHT. (3) The replay (scripts/sql-verify/schema-blueprint.verify.mjs) applies the whole file on PGlite and asserts the behaviour of the walls it lists in
+# its header (and says what it leaves untested). Parts 2 and 3 run only where the local file exists (--skip-if-missing), so on GitHub and in a fresh
+# clone this gate checks (1) and the self-test only; scripts/sql-verify/run-mutations.mjs (CHECKS_FULL=1) proves the replay can fail.
+echo "Checking the database blueprint (existence gate + replay)..."
+TRACKED_BLUEPRINT=$(git ls-files | grep -E '(^|/)(supabase/schema[^/]*\.sql|schema-capture/.*|tables\.json|policies_and_grants\.json|functions_triggers_storage\.json)$' || true)
+if [ -n "$TRACKED_BLUEPRINT" ]; then
+  echo "$TRACKED_BLUEPRINT" | sed "s/^/    tracked: /"
+  fail "a database blueprint or raw capture file is tracked by git -- it must stay local (it holds the live policy text; a raw capture holds an email address). git rm --cached it."
+fi
 if ! node scripts/check-rls-coverage.selftest.mjs > /dev/null 2>&1; then
   node scripts/check-rls-coverage.selftest.mjs 2>&1 | sed "s/^/    /"
   fail "check-rls-coverage self-test FAILED -- the database coverage gate can no longer be trusted."
 fi
 if ! node scripts/check-rls-coverage.mjs --skip-if-missing; then
-  fail "the database blueprint has a table without row security, a sealed table that is not named, or has drifted from types/database.d.ts -- see the lines above."
+  fail "the database blueprint has a table without row security, a table with no policy, a policy that says true, an email address, or drift from types/database.d.ts -- see the lines above."
 fi
 if [ -f supabase/schema.sql ]; then
   if ! node scripts/sql-verify/schema-blueprint.verify.mjs > /dev/null 2>&1; then
-    node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+    node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed|^Error" | cut -c1-200 | sed "s/^/    /"
     fail "supabase/schema.sql no longer replays cleanly or no longer enforces the tenant walls -- see the lines above."
   fi
 fi

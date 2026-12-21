@@ -54,6 +54,10 @@ docs/bugs/embargo/
 # Supabase CLI scratch (project ref, CLI version) written by `supabase login` / `gen types`
 supabase/.temp/
 
-# The generated database blueprint is LOCAL ONLY (Jake, 2026-12-21: this repo is public and it holds every policy and function).
+# The generated database blueprint is LOCAL ONLY (Jake, 2026-12-21: this repo is public).
 # Regenerate: node scripts/schema-from-catalog.mjs <capture-dir>. The coverage gate and replay skip where it is absent.
 supabase/schema.sql
+# the three raw catalog captures the blueprint is generated from hold the owner's address in policy text: never in the repo, wherever they land
+schema-capture/
+**/policies_and_grants.json
+**/functions_triggers_storage.json

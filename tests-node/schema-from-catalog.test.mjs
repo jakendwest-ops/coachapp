@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSchemaSql, q, EMAIL_PLACEHOLDER } from '../scripts/schema-from-catalog.mjs'
+import { findEmails } from '../scripts/lib/email-literals.mjs'
+import { checkCoverage, parseSchemaSql } from '../scripts/check-rls-coverage.mjs'
 
 // A deliberately small capture that touches every branch the generator has: a reserved-word column, an identity column, all four
 // constraint kinds, a key-backed index and a plain one, a view, a policy for PUBLIC and one holding an email, a function with grants,
@@ -83,6 +85,58 @@ test('an email address inside a policy never survives, and is counted', () => {
   assert.ok(!sql.includes('someone@example.com'))
   assert.ok(sql.includes(EMAIL_PLACEHOLDER))
   assert.equal(stats.emailsRedacted, 1)
+})
+
+test('an email address in ANY emitted text is replaced: function body, default, check, index, view, trigger, policy name and condition', () => {
+  const c = capture()
+  const t = c.tables.tables
+  t[0].columns[1].default = "'default@corp.com'::text"
+  t[0].constraints[1].def = "CHECK ((note <> 'check@corp.com'::text))"
+  t[0].indexes[1].def = "CREATE INDEX kids_parent_idx ON public.kids USING btree (parent_id) WHERE (note = 'index@corp.com'::text)"
+  t[2].view_def = " SELECT kids.id\n   FROM kids\n  WHERE (kids.note = 'view@corp.com'::text);"
+  c.policies_and_grants.policies[0].name = 'only name@corp.com may'
+  c.policies_and_grants.policies[0].with_check = "(note = 'Jake West <spaces@corp.com>')"
+  c.functions_triggers_storage.functions[0].def = "CREATE OR REPLACE FUNCTION public.touch()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin perform 'body@corp.com'; perform $$dollar@corp.com$$; return new; end;\n$function$\n"
+  c.functions_triggers_storage.triggers[0].def = "CREATE TRIGGER on_user AFTER INSERT ON auth.users FOR EACH ROW WHEN (new.email = 'trigger@corp.com') EXECUTE FUNCTION touch()"
+  const { sql, stats } = buildSchemaSql(c)
+  assert.deepEqual(findEmails(sql), [], 'nothing left anywhere in the file')
+  assert.equal(stats.emailsRedacted, 10, 'the nine written above plus the fixture\'s own (by my own count)')
+  assert.ok(!/corp\.com/.test(sql))
+})
+
+test('an apostrophe in a captured address leaves no fragment of it', () => {
+  const c = capture()
+  c.policies_and_grants.policies[1].using = "(( SELECT auth.email() AS email) = 'o''brien@x.com'::text)"
+  const { sql } = buildSchemaSql(c)
+  assert.ok(sql.includes("= '" + EMAIL_PLACEHOLDER + "'::text"))
+  assert.ok(!sql.includes("o''"))
+})
+
+test('ROUND TRIP: what the generator writes, the coverage gate reads (so the two cannot drift apart unseen)', () => {
+  const dts = 'export type Database = {\n  public: {\n    Tables: {\n      kids: {\n        Row: {}\n      }\n      parents: {\n        Row: {}\n      }\n    }\n    Views: {\n      kid_view: {\n        Row: {}\n      }\n    }\n    Functions: {\n    }\n  }\n}\n'
+  const { sql } = buildSchemaSql(capture())
+  const parsed = parseSchemaSql(sql)
+  assert.deepEqual([...parsed.tables].sort(), ['kids', 'parents'])
+  assert.deepEqual([...parsed.rls].sort(), ['kids', 'parents'])
+  assert.deepEqual([...parsed.views], [['kid_view', true]])
+  assert.deepEqual(parsed.policies, { kids: 1, parents: 1 })
+  assert.deepEqual(checkCoverage(sql, dts, {}, {}, {}).errors, [])
+})
+
+test('ROUND TRIP: a table whose name needs quotes (a space, a reserved word) is still read by the gate', () => {
+  const c = capture()
+  c.tables.tables[1].name = 'my parents'
+  c.policies_and_grants.policies[1].table = 'my parents'
+  c.tables.tables.push({ name: 'order', kind: 'r', rls: true, force_rls: false, options: null, view_def: null,
+    columns: [{ name: 'id', type: 'uuid', default: null, identity: null, not_null: false, generated: null }], constraints: [], indexes: [] })
+  c.policies_and_grants.policies.push({ schema: 'public', table: 'order', name: 'o', cmd: 'ALL', roles: ['authenticated'], permissive: 'PERMISSIVE', using: '(id IS NOT NULL)', with_check: null })
+  const { sql } = buildSchemaSql(c)
+  const parsed = parseSchemaSql(sql)
+  assert.deepEqual([...parsed.tables].sort(), ['kids', 'my parents', 'order'])
+  assert.deepEqual([...parsed.rls].sort(), ['kids', 'my parents', 'order'])
+  assert.equal(parsed.policies['my parents'], 1)
+  assert.equal(parsed.policies.order, 1)
+  assert.equal(parsed.loose.tables, 3)
 })
 
 test('policies: role public becomes PUBLIC, quotes in names are doubled', () => {

@@ -1,6 +1,6 @@
 # Audit Phase 2 (first half): write the database down, then review it
 
-Status: **approved by Jake 2026-12-21; item 6 added the same day at his request. BUILT and verified locally, not committed: waiting on Jake's call on publishing `supabase/schema.sql`.**
+Status: **approved by Jake 2026-12-21; item 6 added the same day at his request. BUILT and committed locally; reviewed 2026-12-21 and fixed in a second commit. Jake's call: `supabase/schema.sql` stays LOCAL (git-ignored), never published.**
 Source: the 2026-12-10 audit (A5, S4, T1, D1). This plan covers A5 and S4 only. T1 (a separate test database, tests four at a time) and
 D1 (a smoke run on GitHub) need a second Supabase project, which Jake would create; they are a later decision, not part of this plan.
 
@@ -23,17 +23,9 @@ the repo. Only the live database knows its security rules. If Supabase lost the 
    committed, and with what removed, is Jake's call.** Anything identifying a person (a literal email address inside a policy) is replaced by a
    placeholder in anything committed.
 6. **Structure review (added 2026-12-21).** `scripts/schema-review.mjs` reads the same capture and prints a measured report, so counts come
-   from a script, not by eye. First measurements on the live structure (one run, 2026-12-21):
-   - 34 of 50 foreign keys have no index that starts on the same column(s), including `workout_template_exercises.template_id`,
-     `workout_log_exercises.log_id` and `workout_log_sets.workout_log_exercise_id`, which every load of a workout and of history goes through.
-   - 40 of 117 policies call `auth.uid()` / `auth.email()` without the `(select ...)` wrapper, so the database re-runs the call per row.
-   - 15 table-and-command pairs have three or more overlapping policies; 44 policies are written for all roles instead of signed-in users.
-   - The same exercise-type list is copied into 3 `CHECK` constraints; the same effort-type list into 2.
-   - 19 of the 23 tables that have a `created_at` allow it to be empty; two tables use a column literally named `order`.
-   - Two tables have security on but no policies and no code reads them (`logged_sessions`, a leftover backup table); three legacy tables
-     (`sessions`, `session_exercises`, `logged_sessions`) are read or written by no code or test (a search, to be confirmed against the live
-     database before anything is dropped).
-   - `workout_log_sets` has 33 columns, most empty for any one exercise type.
+   from a script, not by eye. The measured numbers are NOT written here (this repo is public): run the script on the local capture to see them.
+   It covers missing foreign-key indexes, `auth.uid()` calls not wrapped in `(select ...)`, overlapping or all-roles policies, copied `CHECK` lists,
+   nullable `created_at`, unused tables, and very wide tables.
 
    The report sorts what it finds into tiers. **A** (SQL only, no app change): add the missing indexes, wrap the `auth.uid()` calls, drop dead
    tables after Jake confirms. **B** (small app changes): one source for the exercise-type list; stop storing derived values (`sets_completed`,

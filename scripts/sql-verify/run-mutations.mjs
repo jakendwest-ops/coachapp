@@ -5,6 +5,7 @@
 //
 //   node scripts/sql-verify/run-mutations.mjs     # exit 0 = every breakage, in every suite, was caught
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MUTATIONS as SUMMARY } from './coach-client-summary.mutations.mjs'
@@ -24,6 +25,8 @@ import { MUTATIONS as SOLO_WEEK_COPIES } from './solo-week-copies.mutations.mjs'
 import { MUTATIONS as USER_ID_GUARD } from './clients-user-id-guard.mutations.mjs'
 import { MUTATIONS as MERGE_LIFT_NAMES } from './merge-lift-names.mutations.mjs'
 import { MUTATIONS as EVENT_WORKOUT_LINK } from './event-workout-link.mutations.mjs'
+import { MUTATIONS as STORAGE_BUCKET_LIMITS } from './storage-bucket-limits.mutations.mjs'
+import { MUTATIONS as SCHEMA_BLUEPRINT } from './schema-blueprint.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -35,6 +38,9 @@ const SUITES = [
   { name: 'coach_client_summary view: the UTC cap allows one day ahead', verifier: 'coach-client-summary-utc-cap.verify.mjs', mutations: SUMMARY_UTC_CAP },
   { name: 'assign_program(): a restart\'s end date is the caller\'s day (p_today)', verifier: 'assign-program-today.verify.mjs', mutations: ASSIGN_PROGRAM_TODAY },
   { name: 'client_id guard: an event, template or goal cannot be linked to another user\'s client', verifier: 'client-link-guard.verify.mjs', mutations: CLIENT_LINK_GUARD },
+  // `requires`: a suite that tests a LOCAL file (git-ignored, so absent on GitHub and in a fresh clone) is skipped, loudly, where the file is not there
+  { name: 'database blueprint replay (the real policies and guards)', verifier: 'schema-blueprint.verify.mjs', mutations: SCHEMA_BLUEPRINT, requires: 'supabase/schema.sql' },
+  { name: 'storage buckets: a size limit on both, images only for progress-photos', verifier: 'storage-bucket-limits.verify.mjs', mutations: STORAGE_BUCKET_LIMITS },
   { name: 'anon access: no table privilege and no function execute for the signed-out role', verifier: 'harden-anon-access.verify.mjs', mutations: HARDEN_ANON_ACCESS },
   { name: 'trigger functions: the Advisor\'s search_path warning is closed without changing what they do', verifier: 'pin-trigger-search-path.verify.mjs', mutations: PIN_TRIGGER_SEARCH_PATH },
   { name: 'coach_client_summary view: the current plan is chosen by date', verifier: 'coach-client-summary-current-plan.verify.mjs', mutations: SUMMARY_CURRENT_PLAN },
@@ -54,13 +60,16 @@ const run = (verifier, key) => new Promise((resolve) => {
   child.on('close', (code) => resolve({ verifier, key, code, out }))
 })
 
-const jobs = SUITES.flatMap(s => Object.keys(s.mutations).map(key => ({ verifier: s.verifier, key })))
+const skipped = SUITES.filter(s => s.requires && !existsSync(s.requires))
+for (const s of skipped) console.log(`SKIPPED suite "${s.name}": ${s.requires} is not present in this checkout`)
+const ACTIVE = SUITES.filter(s => !skipped.includes(s))
+const jobs = ACTIVE.flatMap(s => Object.keys(s.mutations).map(key => ({ verifier: s.verifier, key })))
 const results = []
 const queue = [...jobs]
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) { const j = queue.shift(); results.push(await run(j.verifier, j.key)) } }))
 
 let bad = 0
-for (const s of SUITES) {
+for (const s of ACTIVE) {
   console.log(`\n${s.name}`)
   for (const key of Object.keys(s.mutations)) {
     const r = results.find(x => x.verifier === s.verifier && x.key === key)

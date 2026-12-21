@@ -25,7 +25,7 @@ Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker p
 - **Session root:** a session must be rooted in this repo; `session-root-guard.mjs` and `os-lint` enforce it ([decisions.md](decisions.md), 2026-10-05).
   Moved out of OneDrive 2026-12-21 (old copy `OneDrive\coachapp-old-onedrive`); parked Save fix in `coachapp-backups\2026-12-21\speed-session-parked\`.
 - 1 deferred **critical** bug: GDPR consent capture (deferred 2026-08-19; 5 of 6 steps shipped since, see [roadmap.md](roadmap.md)).
-- A push runs a type check (since 2026-10-29, released in `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
+- A push runs a type check (since `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
   After any schema change, regenerate `types/database.d.ts` in the same commit ([schema.md](schema.md)).
 
 ## Immediate Next Actions
@@ -41,4 +41,4 @@ Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker p
 
 ## Requires Validation
 
-This entire file is a manually-refreshed snapshot with no auto-refresh mechanism; the "Snapshot date" line is its only freshness guarantee.
+A hand-refreshed snapshot; the "Snapshot date" line is its only freshness guarantee.
