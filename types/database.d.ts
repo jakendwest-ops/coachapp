@@ -119,7 +119,7 @@ export type Database = {
       client_1rms: {
         Row: {
           client_id: string
-          created_at: string | null
+          created_at: string
           exercise_id: string | null
           exercise_name: string
           id: string
@@ -128,7 +128,7 @@ export type Database = {
         }
         Insert: {
           client_id: string
-          created_at?: string | null
+          created_at?: string
           exercise_id?: string | null
           exercise_name: string
           id?: string
@@ -137,7 +137,7 @@ export type Database = {
         }
         Update: {
           client_id?: string
-          created_at?: string | null
+          created_at?: string
           exercise_id?: string | null
           exercise_name?: string
           id?: string
@@ -299,7 +299,7 @@ export type Database = {
       client_program_workouts: {
         Row: {
           client_program_id: string
-          created_at: string | null
+          created_at: string
           id: string
           program_phase_workout_id: string
           week_number: number
@@ -307,7 +307,7 @@ export type Database = {
         }
         Insert: {
           client_program_id: string
-          created_at?: string | null
+          created_at?: string
           id?: string
           program_phase_workout_id: string
           week_number?: number
@@ -315,7 +315,7 @@ export type Database = {
         }
         Update: {
           client_program_id?: string
-          created_at?: string | null
+          created_at?: string
           id?: string
           program_phase_workout_id?: string
           week_number?: number
@@ -348,7 +348,7 @@ export type Database = {
       client_programs: {
         Row: {
           client_id: string
-          created_at: string | null
+          created_at: string
           id: string
           program_id: string
           start_date: string | null
@@ -356,7 +356,7 @@ export type Database = {
         }
         Insert: {
           client_id: string
-          created_at?: string | null
+          created_at?: string
           id?: string
           program_id: string
           start_date?: string | null
@@ -364,7 +364,7 @@ export type Database = {
         }
         Update: {
           client_id?: string
-          created_at?: string | null
+          created_at?: string
           id?: string
           program_id?: string
           start_date?: string | null
@@ -397,7 +397,7 @@ export type Database = {
       clients: {
         Row: {
           coach_id: string | null
-          created_at: string | null
+          created_at: string
           date_of_birth: string | null
           email: string | null
           full_name: string
@@ -414,7 +414,7 @@ export type Database = {
         }
         Insert: {
           coach_id?: string | null
-          created_at?: string | null
+          created_at?: string
           date_of_birth?: string | null
           email?: string | null
           full_name: string
@@ -431,7 +431,7 @@ export type Database = {
         }
         Update: {
           coach_id?: string | null
-          created_at?: string | null
+          created_at?: string
           date_of_birth?: string | null
           email?: string | null
           full_name?: string
@@ -467,21 +467,21 @@ export type Database = {
         Row: {
           business_name: string | null
           coach_id: string
-          created_at: string | null
+          created_at: string
           logo_path: string | null
           updated_at: string | null
         }
         Insert: {
           business_name?: string | null
           coach_id: string
-          created_at?: string | null
+          created_at?: string
           logo_path?: string | null
           updated_at?: string | null
         }
         Update: {
           business_name?: string | null
           coach_id?: string
-          created_at?: string | null
+          created_at?: string
           logo_path?: string | null
           updated_at?: string | null
         }
@@ -490,7 +490,7 @@ export type Database = {
       events: {
         Row: {
           client_id: string | null
-          created_at: string | null
+          created_at: string
           created_by: string
           date: string
           id: string
@@ -501,7 +501,7 @@ export type Database = {
         }
         Insert: {
           client_id?: string | null
-          created_at?: string | null
+          created_at?: string
           created_by: string
           date: string
           id?: string
@@ -512,7 +512,7 @@ export type Database = {
         }
         Update: {
           client_id?: string | null
-          created_at?: string | null
+          created_at?: string
           created_by?: string
           date?: string
           id?: string
@@ -549,7 +549,7 @@ export type Database = {
         Row: {
           category: string | null
           coach_id: string
-          created_at: string | null
+          created_at: string
           default_reps: number | null
           default_sets: number | null
           id: string
@@ -565,7 +565,7 @@ export type Database = {
         Insert: {
           category?: string | null
           coach_id: string
-          created_at?: string | null
+          created_at?: string
           default_reps?: number | null
           default_sets?: number | null
           id?: string
@@ -581,7 +581,7 @@ export type Database = {
         Update: {
           category?: string | null
           coach_id?: string
-          created_at?: string | null
+          created_at?: string
           default_reps?: number | null
           default_sets?: number | null
           id?: string
@@ -598,7 +598,7 @@ export type Database = {
       }
       goal_check_ins: {
         Row: {
-          created_at: string | null
+          created_at: string
           created_by: string
           current_value: number | null
           date: string
@@ -607,7 +607,7 @@ export type Database = {
           notes: string | null
         }
         Insert: {
-          created_at?: string | null
+          created_at?: string
           created_by: string
           current_value?: number | null
           date: string
@@ -616,7 +616,7 @@ export type Database = {
           notes?: string | null
         }
         Update: {
-          created_at?: string | null
+          created_at?: string
           created_by?: string
           current_value?: number | null
           date?: string
@@ -644,7 +644,7 @@ export type Database = {
       goal_milestones: {
         Row: {
           completed_at: string | null
-          created_at: string | null
+          created_at: string
           description: string | null
           goal_id: string
           id: string
@@ -656,7 +656,7 @@ export type Database = {
         }
         Insert: {
           completed_at?: string | null
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           goal_id: string
           id?: string
@@ -668,7 +668,7 @@ export type Database = {
         }
         Update: {
           completed_at?: string | null
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           goal_id?: string
           id?: string
@@ -691,7 +691,7 @@ export type Database = {
       goals: {
         Row: {
           client_id: string
-          created_at: string | null
+          created_at: string
           created_by: string
           current_value: number | null
           description: string | null
@@ -711,7 +711,7 @@ export type Database = {
         }
         Insert: {
           client_id: string
-          created_at?: string | null
+          created_at?: string
           created_by: string
           current_value?: number | null
           description?: string | null
@@ -731,7 +731,7 @@ export type Database = {
         }
         Update: {
           client_id?: string
-          created_at?: string | null
+          created_at?: string
           created_by?: string
           current_value?: number | null
           description?: string | null
@@ -777,7 +777,7 @@ export type Database = {
         Row: {
           category: string
           client_id: string
-          created_at: string | null
+          created_at: string
           date: string
           id: string
           logged_by: string
@@ -789,7 +789,7 @@ export type Database = {
         Insert: {
           category: string
           client_id: string
-          created_at?: string | null
+          created_at?: string
           date: string
           id?: string
           logged_by: string
@@ -801,7 +801,7 @@ export type Database = {
         Update: {
           category?: string
           client_id?: string
-          created_at?: string | null
+          created_at?: string
           date?: string
           id?: string
           logged_by?: string
@@ -840,7 +840,7 @@ export type Database = {
           cardio_distance_unit: string
           consent_policy_version: string | null
           consented_at: string | null
-          created_at: string | null
+          created_at: string
           full_name: string | null
           id: string
           jump_height_unit: string
@@ -856,7 +856,7 @@ export type Database = {
           cardio_distance_unit?: string
           consent_policy_version?: string | null
           consented_at?: string | null
-          created_at?: string | null
+          created_at?: string
           full_name?: string | null
           id: string
           jump_height_unit?: string
@@ -872,7 +872,7 @@ export type Database = {
           cardio_distance_unit?: string
           consent_policy_version?: string | null
           consented_at?: string | null
-          created_at?: string | null
+          created_at?: string
           full_name?: string | null
           id?: string
           jump_height_unit?: string
@@ -980,7 +980,7 @@ export type Database = {
       programs: {
         Row: {
           coach_id: string
-          created_at: string | null
+          created_at: string
           description: string | null
           id: string
           is_personal: boolean
@@ -988,7 +988,7 @@ export type Database = {
         }
         Insert: {
           coach_id: string
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           id?: string
           is_personal?: boolean
@@ -996,7 +996,7 @@ export type Database = {
         }
         Update: {
           coach_id?: string
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           id?: string
           is_personal?: boolean
@@ -1016,7 +1016,7 @@ export type Database = {
         Row: {
           body_fat_pct: number | null
           client_id: string
-          created_at: string | null
+          created_at: string
           date: string
           id: string
           notes: string | null
@@ -1026,7 +1026,7 @@ export type Database = {
         Insert: {
           body_fat_pct?: number | null
           client_id: string
-          created_at?: string | null
+          created_at?: string
           date: string
           id?: string
           notes?: string | null
@@ -1036,7 +1036,7 @@ export type Database = {
         Update: {
           body_fat_pct?: number | null
           client_id?: string
-          created_at?: string | null
+          created_at?: string
           date?: string
           id?: string
           notes?: string | null
@@ -1127,7 +1127,7 @@ export type Database = {
           avg_watts: number | null
           calories: number | null
           countdown_seconds: number | null
-          created_at: string | null
+          created_at: string
           distance_m: number | null
           duration_seconds: number | null
           effort_type: string | null
@@ -1162,7 +1162,7 @@ export type Database = {
           avg_watts?: number | null
           calories?: number | null
           countdown_seconds?: number | null
-          created_at?: string | null
+          created_at?: string
           distance_m?: number | null
           duration_seconds?: number | null
           effort_type?: string | null
@@ -1197,7 +1197,7 @@ export type Database = {
           avg_watts?: number | null
           calories?: number | null
           countdown_seconds?: number | null
-          created_at?: string | null
+          created_at?: string
           distance_m?: number | null
           duration_seconds?: number | null
           effort_type?: string | null
@@ -1240,7 +1240,7 @@ export type Database = {
         Row: {
           client_id: string
           coach_id: string
-          created_at: string | null
+          created_at: string
           date: string
           duration_minutes: number | null
           id: string
@@ -1251,7 +1251,7 @@ export type Database = {
         Insert: {
           client_id: string
           coach_id: string
-          created_at?: string | null
+          created_at?: string
           date?: string
           duration_minutes?: number | null
           id?: string
@@ -1262,7 +1262,7 @@ export type Database = {
         Update: {
           client_id?: string
           coach_id?: string
-          created_at?: string | null
+          created_at?: string
           date?: string
           duration_minutes?: number | null
           id?: string
@@ -1367,7 +1367,7 @@ export type Database = {
         Row: {
           client_id: string | null
           coach_id: string
-          created_at: string | null
+          created_at: string
           description: string | null
           family_id: string | null
           generated_from_phase_id: string | null
@@ -1381,7 +1381,7 @@ export type Database = {
         Insert: {
           client_id?: string | null
           coach_id: string
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           family_id?: string | null
           generated_from_phase_id?: string | null
@@ -1395,7 +1395,7 @@ export type Database = {
         Update: {
           client_id?: string | null
           coach_id?: string
-          created_at?: string | null
+          created_at?: string
           description?: string | null
           family_id?: string | null
           generated_from_phase_id?: string | null

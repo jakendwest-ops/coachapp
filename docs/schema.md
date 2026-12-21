@@ -1,15 +1,13 @@
 # Schema
 
-Source: the Vault's `data-model.md`, migrated in full 2026-09-15. This is the canonical schema
-reference — previously `architecture.md`/`technical-debt.md`/`handover.md` all flagged "no
-canonical schema exists," which was true of the repo but not of the Vault. That gap is closed now.
+Source: the Vault's `data-model.md`, migrated in full 2026-09-15. This is the canonical schema reference.
 
 The source of truth for actual live constraints is still Supabase itself (`information_schema`),
 not this file — this is the design reference, kept in sync manually. Any schema change (new table,
 new FK, renamed column) should update this file in the same commit as the migration, per
 [decisions.md](decisions.md)'s documentation-maintenance rule.
 
-Live blueprint: local `supabase/schema.sql` (`checks.sh` 9x). `drop-unused-session-tables-2026-12-21.sql` drops 3 empty tables.
+Live blueprint: local `supabase/schema.sql` (`checks.sh` 9x). Since 2026-12-21: 3 unused tables dropped, `created_at` required on 17 tables.
 
 ## Core entity relationships
 

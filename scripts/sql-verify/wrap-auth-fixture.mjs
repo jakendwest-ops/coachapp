@@ -47,3 +47,9 @@ export async function restoreDroppedTables(db, blueprint) {
 
 // ...and take them away again when a check compares the result with the blueprint (which no longer has them).
 export const removeRestoredTables = db => db.exec('drop table public.logged_sessions; drop table public.session_exercises; drop table public.sessions;')
+
+// scripts/require-created-at-2026-12-21.sql, for require-created-at.verify.mjs.
+export const requireScriptPath = path.join(here, '..', 'require-created-at-2026-12-21.sql')
+export const loadRequireScript = () => fs.readFileSync(requireScriptPath, 'utf8').replace(/\r\n/g, '\n')
+// The tables the script (as written) makes required, from its ALTER TABLE lines.
+export const requireTableList = script => [...script.matchAll(/^alter table public\.(\w+) alter column created_at set not null;$/gm)].map(m => m[1])

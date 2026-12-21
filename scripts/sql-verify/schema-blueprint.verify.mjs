@@ -23,7 +23,7 @@
 import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
 import { MUTATIONS } from './schema-blueprint.mutations.mjs'
-import { loadWrapScript, policyList, unwrapFixture, loadRevokeScript, restoreDroppedTables, removeRestoredTables } from './wrap-auth-fixture.mjs'
+import { loadWrapScript, policyList, unwrapFixture, loadRevokeScript, restoreDroppedTables, removeRestoredTables, loadRequireScript } from './wrap-auth-fixture.mjs'
 import { MUTATIONS as WRAP_MUTATIONS } from './wrap-auth-calls.mutations.mjs'
 
 let sql = loadBlueprint(blueprintPath(process.argv[2]))
@@ -55,6 +55,13 @@ if (revokeScript) {
   try { await db.exec(revokeScript); if (restored) await removeRestoredTables(db) } catch (e) { ran = false; ok(false, 'the revoke-privileges script applies on top of the blueprint', String(e.message).slice(0, 200)) }
   if (!ran) { done(); await new Promise(() => {}) }
   ok(true, 'REVOKE_PRIV: the revoke-privileges script was applied; every check below runs without the four permissions')
+}
+// REQUIRE_CREATED=1: the same behaviour checks with scripts/require-created-at-2026-12-21.sql applied after the replay (proves making created_at required broke no write).
+if (process.env.REQUIRE_CREATED) {
+  let ran = true
+  try { await db.exec(loadRequireScript()) } catch (e) { ran = false; ok(false, 'the require-created-at script applies on top of the blueprint', String(e.message).slice(0, 200)) }
+  if (!ran) { done(); await new Promise(() => {}) }
+  ok(true, 'REQUIRE_CREATED: the require-created-at script was applied; every check below runs with created_at required')
 }
 if (wrapScript) {
   let ran = true

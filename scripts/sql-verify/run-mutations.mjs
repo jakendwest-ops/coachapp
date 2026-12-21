@@ -31,6 +31,7 @@ import { MUTATIONS as ADD_FK_INDEXES } from './add-fk-indexes.mutations.mjs'
 import { MUTATIONS as WRAP_AUTH_CALLS } from './wrap-auth-calls.mutations.mjs'
 import { MUTATIONS as REVOKE_TABLE_PRIVILEGES } from './revoke-table-privileges.mutations.mjs'
 import { MUTATIONS as DROP_UNUSED_SESSION_TABLES } from './drop-unused-session-tables.mutations.mjs'
+import { MUTATIONS as REQUIRE_CREATED_AT } from './require-created-at.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -48,6 +49,7 @@ const SUITES = [
   { name: 'wrap auth.uid() in policies: same conditions, only the wrapper added, nothing else changed', verifier: 'wrap-auth-calls.verify.mjs', mutations: WRAP_AUTH_CALLS, requires: 'supabase/schema.sql' },
   { name: 'table privileges: signed-in users lose TRUNCATE/TRIGGER/REFERENCES/MAINTAIN, keep read/add/change/delete, new tables follow', verifier: 'revoke-table-privileges.verify.mjs', mutations: REVOKE_TABLE_PRIVILEGES, requires: 'supabase/schema.sql' },
   { name: 'three unused empty tables dropped: refuses when one holds a row, nothing else changes, rollback restores', verifier: 'drop-unused-session-tables.verify.mjs', mutations: DROP_UNUSED_SESSION_TABLES, requires: 'supabase/schema.sql' },
+  { name: 'created_at required on 17 tables: refuses when one is empty, inserts still get the time, nothing else changes, rollback restores', verifier: 'require-created-at.verify.mjs', mutations: REQUIRE_CREATED_AT, requires: 'supabase/schema.sql' },
   { name: 'storage buckets: a size limit on both, images only for progress-photos', verifier: 'storage-bucket-limits.verify.mjs', mutations: STORAGE_BUCKET_LIMITS },
   { name: 'anon access: no table privilege and no function execute for the signed-out role', verifier: 'harden-anon-access.verify.mjs', mutations: HARDEN_ANON_ACCESS },
   { name: 'trigger functions: the Advisor\'s search_path warning is closed without changing what they do', verifier: 'pin-trigger-search-path.verify.mjs', mutations: PIN_TRIGGER_SEARCH_PATH },

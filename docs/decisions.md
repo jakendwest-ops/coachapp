@@ -14,6 +14,8 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 **2026-12-21** — Unused empty tables are dropped (guarded, rollback kept), not left sealed. Kept: the 69-row backup.
 
+**2026-12-21** — `created_at` is NOT NULL (it already defaults to `now()`); new tables follow.
+
 **2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp` (audit I1/G6): copied. Rejected: a fresh clone.
 
 **2026-12-12** — A superset's two rests are stored in its members' own set rests (all but the last: between; the last: round), where the
