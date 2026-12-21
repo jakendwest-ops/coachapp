@@ -23,11 +23,14 @@
 // REAL-SESSION TEST, repeatable: from the Vault folder run `claude -p "<question about the guard notice>" --tools "" --no-session-persistence` - the model quotes the
 // notice back and the log gains a `fired: true` line (done 2026-10-05).
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const VAULT_ROOT  = 'C:/Users/jaken/Claude'              // LINT-OK: the guard has to name the folder it refuses
-const REPO_ROOT   = 'C:/Users/jaken/OneDrive/coachapp'
-const REPO_MEMORY = 'C:/Users/jaken/.claude/projects/c--Users-jaken-OneDrive-coachapp/memory'
+// The repo is wherever this script sits (.claude/hooks/ is two levels down), so moving the repo needs no edit here (it left OneDrive 2026-12-21).
+const REPO_ROOT   = resolve(dirname(fileURLToPath(import.meta.url)), '../..').replace(/\\/g, '/')
+// The harness names a project's memory folder after its path: every character that is not a letter or digit becomes '-'.
+const REPO_MEMORY = `C:/Users/jaken/.claude/projects/${REPO_ROOT.replace(/[^A-Za-z0-9]/g, '-')}/memory`
 const LOG = process.env.SESSION_ROOT_GUARD_LOG || 'C:/Users/jaken/.claude/state/session-root-guard.log'
 
 // Windows paths arrive as C:\x, c:\x, C:/x or /c/x depending on who built them; compare in one shape.

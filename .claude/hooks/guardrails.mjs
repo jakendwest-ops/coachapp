@@ -16,13 +16,14 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, rmSync, statSync, realpathSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { dirname as dirnameP, join as joinP, resolve as resolveP } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // Every input is env-overridable. A check whose inputs cannot be substituted cannot be shown to
 // FAIL, and an untestable check is indistinguishable from a dead one — the dominant defect class
 // in this OS (see feedback-reports-success-doing-nothing).
 const STATE = process.env.GUARDRAILS_STATE || 'C:/Users/jaken/.claude/state'
 const REVIEW_MARKER = process.env.GUARDRAILS_MARKER || `${STATE}/review-ran`
-const REPO = process.env.GUARDRAILS_REPO || 'c:/Users/jaken/OneDrive/coachapp'
+const REPO = process.env.GUARDRAILS_REPO || resolveP(dirnameP(fileURLToPath(import.meta.url)), '../..').replace(/\\/g, '/')   // the checkout this hook sits in (it left OneDrive 2026-12-21)
 
 // ─── input ────────────────────────────────────────────────────────────────────
 let raw = ''

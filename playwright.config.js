@@ -33,7 +33,7 @@ module.exports = defineConfig({
   testDir: './tests',
   // Throwaway probes can NEVER be collected into a run, even if they reappear.
   //
-  // zz-*.spec.js is gitignored, so git cannot restore one — but this repo lives inside OneDrive, and
+  // zz-*.spec.js is gitignored, so git cannot restore one — but this repo lived inside OneDrive until 2026-12-21, and
   // on 2026-09-06 two probe files came back three times after being deleted and verified gone. That is
   // not a tidiness problem: `tests/zz-cleanup-e2e.spec.js` was a DESTRUCTIVE one-off that reaped every
   // [E2E] row, and it returned the same way once before. checks.sh already fails on a stray probe, but

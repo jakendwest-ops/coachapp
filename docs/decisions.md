@@ -6,6 +6,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp` (Jake approved; audit I1/G6): copied, not moved in place, because OneDrive's
+online-only placeholders timed out on 11 old side worktrees, which stayed behind (rejected: a fresh clone, which loses 23 local-only branches and 3 stashes).
+
 **2026-12-12** — A superset's two rests are stored in its members' own set rests (all but the last: between; the last: round), where the
 logger already reads a rest (rejected: a superset-rest column or table, which needs SQL, a migration and every copy path to carry it).
 

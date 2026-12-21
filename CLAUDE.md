@@ -10,11 +10,11 @@ technical debt and the bug ledger (`docs/bugs/`). Conversational memory is never
 | Thing | Lives in |
 |---|---|
 | Docs, bug ledger, all 9 skills, `os-lint.mjs`, `guardrails.mjs`, `session-root-guard.mjs` | this repo (the root guard is registered in `~/.claude/settings.json` so it fires anywhere; `os-lint`'s `hooks` check goes RED if that is lost) |
-| `claim-check.mjs`, this project's memory | `~/.claude` (private `claude-config` repo). Memory has ONE home: `~/.claude/projects/c--Users-jaken-OneDrive-coachapp/memory/` |
+| `claim-check.mjs`, this project's memory | `~/.claude` (private `claude-config` repo). Memory has ONE home: `~/.claude/projects/C--Users-jaken-coachapp/memory/` |
 | The Vault, the old LLM wiki | nothing. Never read or write them; `os-lint`'s `no-vault-pointers` and `memory-split` enforce it |
 
 **The session's ROOT must be this repo.** CLAUDE.md, skills, hooks and memory load only in a session rooted here. If the first
-command shows a cwd other than `C:\Users\jaken\OneDrive\coachapp`, or `/hello-claude` answers "Unknown skill", STOP: start a new
+command shows a cwd other than `C:\Users\jaken\coachapp`, or `/hello-claude` answers "Unknown skill", STOP: start a new
 session on the repo folder, or move this one with `mcp__ccd_directory__change_directory` (then Read this file and `MEMORY.md`
 yourself). Never `cd` past it. Enforced by `session-root-guard.mjs` and `os-lint`.
 

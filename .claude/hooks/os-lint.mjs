@@ -43,7 +43,7 @@ const STATE    = `${HOME}/.claude/state`
 // else — another repo, not a repo, git unavailable — falls back to MAIN_REPO, the old behaviour: this hook never
 // refuses to run over a failure to find out where it is. OSLINT_REPO forces a root; '' means "resolve from the cwd".
 // tests: .claude/hooks/os-lint.selftest.mjs. The same class in guardrails.mjs: scripts/check-guardrails-worktree.selftest.mjs.
-const MAIN_REPO = process.env.OSLINT_MAIN_REPO || `${HOME}/OneDrive/coachapp`
+const MAIN_REPO = process.env.OSLINT_MAIN_REPO || join(dirname(fileURLToPath(import.meta.url)), '..', '..').replace(/\\/g, '/')   // wherever this hook sits (it left OneDrive 2026-12-21)
 const normTree = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 const gitOut = (args, cwd) => {
   try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() }
@@ -339,7 +339,7 @@ function checkSelfTestFresh () {
 //
 //     Truth of a memory's CLAIM is not checkable here — that needs a human or a probe. Structure is.
 // ---------------------------------------------------------------------------
-const MEM_DIR   = env('OSLINT_MEM_DIR', `${HOME}/.claude/projects/c--Users-jaken-OneDrive-coachapp/memory`)
+const MEM_DIR   = env('OSLINT_MEM_DIR', `${HOME}/.claude/projects/${MAIN_REPO.replace(/[^A-Za-z0-9]/g, '-')}/memory`)   // the harness names a project's memory folder after its path
 // REMOVED 2026-09-18: this used to also validate Vault/memory/lessons.jsonl and beliefs.jsonl —
 // Jake was explicit that nothing CoachApp-side should read the Vault at all any more, not even a
 // structural JSON-parseability check. lessons.jsonl's "past mistakes" job is already covered by this
@@ -1220,7 +1220,7 @@ function tailOf (path, bytes) {
     return buf.toString('utf8')
   } finally { closeSync(fd) }
 }
-const REPO_PATH = /OneDrive[\\/]+coachapp/i                        // matched against a tool call's input serialised as JSON, where a Windows path carries doubled backslashes: [\\/]+ takes any run
+const REPO_PATH = /jaken[\\/]+(?:OneDrive[\\/]+)?coachapp(?![\w-])/i                      // matched against a tool call's input serialised as JSON, where a Windows path carries doubled backslashes: [\\/]+ takes any run
 const VAULT_CWD = /^c:\/users\/jaken\/claude(\/|$)/                // a normalised working folder inside the Vault (or one of its worktrees)
 // COUNTED: tool calls whose INPUT names the repo's path - not mentions. Mentions (this check's first version) include the guard's own text, which names the repo
 // about three times per firing, so a Vision OS session the guard had fired in twice would have read as CoachApp work. Measured 2026-10-05 on the real 16-day

@@ -12,7 +12,7 @@ Do not skip items — these categories were chosen because they have caused real
 
 ## 1. Cache bust
 
-Check `C:\Users\jaken\OneDrive\coachapp\index.html` — find **every** `<script src="js/*.js?v=N">` line. There are **9 modules** (app-core, app-dashboard, app-programs, app-clients, app-calendar-goals, app-workouts, app-runner, app-progress, **starter-content**). Do NOT glob `app-*.js` — `starter-content.js` doesn't match it. There is no single `app.js`; each module has its own independent `?v=N`.
+Check `C:\Users\jaken\coachapp\index.html` — find **every** `<script src="js/*.js?v=N">` line. There are **9 modules** (app-core, app-dashboard, app-programs, app-clients, app-calendar-goals, app-workouts, app-runner, app-progress, **starter-content**). Do NOT glob `app-*.js` — `starter-content.js` doesn't match it. There is no single `app.js`; each module has its own independent `?v=N`.
 Cross-reference each module changed in this deploy against its own version tag.
 
 - ✅ PASS if every module changed since the last deploy had its own `?v=N` bumped in the same commit
@@ -24,7 +24,7 @@ Cross-reference each module changed in this deploy against its own version tag.
 
 ## 2. Code review
 
-Run the multi-agent review skill at `C:\Users\jaken\OneDrive\coachapp\.claude\skills\multi-agent-review\SKILL.md` (3 review angles + verifier pass). This full read catches logic errors, race conditions, missing error handling, and semantic issues the session-start grep scan misses. (`/code-review ultra` does exist in the VSCode extension but is user-triggered and billed — you cannot launch it. Offer it; don't depend on it.)
+Run the multi-agent review skill at `C:\Users\jaken\coachapp\.claude\skills\multi-agent-review\SKILL.md` (3 review angles + verifier pass). This full read catches logic errors, race conditions, missing error handling, and semantic issues the session-start grep scan misses. (`/code-review ultra` does exist in the VSCode extension but is user-triggered and billed — you cannot launch it. Offer it; don't depend on it.)
 
 - ✅ PASS if no issues flagged, or only minor suggestions
 - ⚠️ NEEDS ATTENTION if suggestions worth addressing before users see the code
@@ -36,7 +36,7 @@ Do not skip because "the grep scan was clean" — they check different things.
 
 ## 3. Playwright suite
 
-Run `/playwright` (or `npm test` in `C:\Users\jaken\OneDrive\coachapp`).
+Run `/playwright` (or `npm test` in `C:\Users\jaken\coachapp`).
 
 - ✅ PASS if the whole suite passes with no console error annotations — read the actual total from the run output, do not assume a fixed count (the suite grows; it was 56 as of 2026-07-03)
 - ⚠️ NEEDS ATTENTION if flaky tests (passed on retry) — note which ones
@@ -61,7 +61,7 @@ Go to: Supabase dashboard → project `avilxuiacmtgeoxxhfhc` → Authentication 
 ## 5. RLS — run the behavioural audit (NOT a pg_policies grep)
 
 ```
-cd C:\Users\jaken\OneDrive\coachapp && npx playwright test rls-audit.spec.js
+cd C:\Users\jaken\coachapp && npx playwright test rls-audit.spec.js
 ```
 
 - ✅ PASS if all probes green **including the SELF-TEST** (see below)
@@ -93,7 +93,7 @@ So the audit is **behavioural**: it logs in as each tenant and actually attempts
 ## 5b. Storage — run the behavioural probe (NOT a `buckets.public` read)
 
 ```
-cd C:\Users\jaken\OneDrive\coachapp && npx playwright test storage-privacy.spec.js
+cd C:\Users\jaken\coachapp && npx playwright test storage-privacy.spec.js
 ```
 
 - ✅ PASS if both tests green

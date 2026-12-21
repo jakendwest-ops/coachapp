@@ -14,7 +14,7 @@
 // Run: node .claude/hooks/session-root-guard.selftest.mjs     (exit 1 if any case misbehaves)
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
@@ -24,8 +24,8 @@ const dir = mkdtempSync(join(tmpdir(), 'session-root-guard-'))
 const LOG = join(dir, 'guard.log')
 
 const VAULT = 'C:/Users/jaken/Claude'                    // LINT-OK: the fixture has to name the folder the guard refuses
-const REPO = 'C:/Users/jaken/OneDrive/coachapp'
-const REPO_MEMORY = 'C:/Users/jaken/.claude/projects/c--Users-jaken-OneDrive-coachapp/memory'
+const REPO = resolve(HERE, '../..').replace(/\\/g, '/')   // derived exactly as the hook derives it: the repo is wherever these files sit
+const REPO_MEMORY = `C:/Users/jaken/.claude/projects/${REPO.replace(/[^A-Za-z0-9]/g, '-')}/memory`
 
 // --- the one slow case, started now so its wait overlaps everything below: a host that leaves stdin open and never closes it would stall EVERY session start
 // on the machine with a blocking read; the hook must give up after ~1.5 s, exit 0 and fall back to its own folder (a neutral one here, so it stays silent).

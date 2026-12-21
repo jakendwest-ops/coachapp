@@ -22,7 +22,7 @@
 #      colon -- `font-size : 13px` and `FONT-SIZE:13px` are both legal CSS.
 #
 # Usage: sh scripts/style-count.sh <path>   -- prints one integer to stdout, nothing
-# else. Not marked executable on purpose: this tree is on Windows/OneDrive where
+# else. Not marked executable on purpose: this tree is on Windows, where
 # mode bits are unreliable, so every caller invokes it as `sh scripts/style-count.sh`.
 
 f="$1"

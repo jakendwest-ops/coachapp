@@ -20,7 +20,7 @@ false investigation on 2026-07-08.)
 ## Step 2 — Run the suite
 
 ```
-cd C:\Users\jaken\OneDrive\coachapp
+cd C:\Users\jaken\coachapp
 npm test
 ```
 

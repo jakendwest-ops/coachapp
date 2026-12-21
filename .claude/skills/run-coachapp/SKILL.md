@@ -22,7 +22,7 @@ curl -s http://localhost:3001/ | grep -o '<title>[^<]*</title>'
 
 - `<title>CoachApp</title>` → done, it's up. Use it.
 - Empty / connection refused → start it: run the **exact** `runtimeArgs` command from
-  `C:/Users/jaken/OneDrive/coachapp/.claude/launch.json` (a PowerShell `HttpListener` on port 3001)
+  `C:/Users/jaken/coachapp/.claude/launch.json` (a PowerShell `HttpListener` on port 3001)
   via Bash or PowerShell with `run_in_background: true`, then re-run the curl above. **The root it serves is the
   shell's cwd**, so from a git worktree start it with the worktree as the cwd — or use
   `node scripts/preview-server.mjs . <port>` there (loopback only, refuses dotfiles). Never write a throwaway server: the one
@@ -56,8 +56,8 @@ test('adhoc', async ({ page }) => {
 npx playwright test -c playwright.probe.config.js tests/_debug-adhoc.spec.js --reporter=list
 ```
 
-Then `Read` the PNG to actually look at it. **Delete the spec afterwards** — OneDrive can bring a deleted
-probe back (`ls tests | grep -E '^(_|zz-)'` before any commit).
+Then `Read` the PNG to actually look at it. **Delete the spec afterwards** — while the repo sat in OneDrive (until 2026-12-21) a deleted
+probe could come back; still `ls tests | grep -E '^(_|zz-)'` before any commit.
 
 **The probe rule (2026-12-10):** any `tests/_*.spec.js` is a probe. It is gitignored, `npm test` never runs it,
 and the normal config finds **0 tests** in it even when named by path, so `-c playwright.probe.config.js` is required.

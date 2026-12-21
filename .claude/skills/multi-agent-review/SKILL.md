@@ -20,7 +20,7 @@ Two modes:
 
 **Diff mode:** capture the exact diff under review.
 ```
-cd C:\Users\jaken\OneDrive\coachapp && git diff HEAD   # or git diff <last-pushed>..HEAD
+cd C:\Users\jaken\coachapp && git diff HEAD   # or git diff <last-pushed>..HEAD
 ```
 List the changed files and hand the *diff* (plus enough surrounding context to reason about callers) to each agent.
 
@@ -99,7 +99,7 @@ Do not fix in this skill — report. Fixing happens after, under the normal buil
 
 ```bash
 cp "C:/Users/jaken/.claude/state/session-current" "C:/Users/jaken/.claude/state/review-ran"
-cd "C:/Users/jaken/OneDrive/coachapp" && node scripts/lib/review-fingerprint.mjs --record   # DIFF MODE ONLY
+cd "C:/Users/jaken/coachapp" && node scripts/lib/review-fingerprint.mjs --record   # DIFF MODE ONLY
 ```
 
 The second command records **what code the review saw** (a git tree hash per code path, taken from the

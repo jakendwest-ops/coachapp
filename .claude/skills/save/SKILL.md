@@ -52,7 +52,7 @@ pushed but unconfirmed gets a bug file. Otherwise write nothing.
 
 ## Step 6 — Memory and skills
 
-Memory lives in `~/.claude/projects/C--Users-jaken-OneDrive-coachapp/memory/`. Add or update a note for a new bug
+Memory lives in `~/.claude/projects/C--Users-jaken-coachapp/memory/`. Add or update a note for a new bug
 pattern, a correction or confirmation from Jake, or a project fact; update `MEMORY.md`; after any memory edit check
 that `enforced_by:` is still there (top level or under `metadata:`; the memory writer moves it, and os-lint reads both). Update a skill found wrong. Repo skills (`hello-claude`, `save`,
 `run-coachapp` and the rest under `.claude/skills/`) back up with the repo push; global skills live only in

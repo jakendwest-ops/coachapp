@@ -8,8 +8,8 @@ description: Short session-start orientation for CoachApp - checks the session i
 Slimmed 2026-10-29 from a 270-line ritual (the full old text: `docs/archive/hello-claude-2026-10-29.md`). This card only orients. The rules a session must follow
 live in `CLAUDE.md` (loaded every session), the hooks and the memory notes; see "Where the rules live" at the bottom.
 
-**Step 0a — the session's ROOT must be the repo, `C:\Users\jaken\OneDrive\coachapp`** (or a worktree of it): the first command's "Shell cwd was reset to …"
-line, and the memory path in your system prompt (`…\c--Users-jaken-OneDrive-coachapp\memory`). A miss (the Vision OS folder, say): STOP and tell Jake - a NEW session
+**Step 0a — the session's ROOT must be the repo, `C:\Users\jaken\coachapp`** (or a worktree of it): the first command's "Shell cwd was reset to …"
+line, and the memory path in your system prompt (`…\C--Users-jaken-coachapp\memory`). A miss (the Vision OS folder, say): STOP and tell Jake - a NEW session
 on the repo is the clean fix. A `mcp__ccd_directory__change_directory` move keeps hooks and skills at once, CLAUDE.md only after a later compaction and the memory path never: Read the repo's `CLAUDE.md`
 and its `MEMORY.md` yourself, and never `cd` past it (`docs/decisions.md`, 2026-10-05).
 
