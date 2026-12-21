@@ -16,7 +16,8 @@ import { MUTATIONS } from './add-fk-indexes.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const blueprint = loadBlueprint(blueprintPath(process.argv[2]))
-let SCRIPT = fs.readFileSync(path.join(here, '..', 'add-fk-indexes-2026-12-21.sql'), 'utf8').replace(/\r\n/g, '\n')
+const ORIGINAL = fs.readFileSync(path.join(here, '..', 'add-fk-indexes-2026-12-21.sql'), 'utf8').replace(/\r\n/g, '\n')
+let SCRIPT = ORIGINAL
 if (process.env.MUTATE) {
   const m = MUTATIONS[process.env.MUTATE]
   if (!m) { console.log('unknown mutation', process.env.MUTATE); process.exit(2) }
@@ -48,6 +49,10 @@ const snapshot = async () => ({
   columns: (await rowsOf(`select count(*)::int n from information_schema.columns where table_schema='public'`))[0].n,
 })
 const indexNames = async () => new Set((await rowsOf(`select indexname from pg_indexes where schemaname='public'`)).map(r => r.indexname))
+
+// The local blueprint may have been captured BEFORE or AFTER the script went live. Either way, put the fixture back to its pre-script state by dropping the
+// indexes this script creates (named from the unmutated script text), so the CONTROL below always proves the gap and the script is always tested creating.
+for (const [, n] of ORIGINAL.matchAll(/create index if not exists (\w+)/gi)) await db.exec(`drop index if exists public.${n}`)
 
 const before = await fkCover(), snapBefore = await snapshot(), idxBefore = await indexNames()
 const gap = [...before.values()].filter(r => r.idx === 0)
