@@ -44,6 +44,11 @@ test('finds sealed tables, extra grants, public functions, uncapped buckets, ema
   assert.deepEqual(r['bucket-cap'].names, ['photos'])
   assert.deepEqual(r['email-literal'].names, ['kids: mail'])
 })
+test('a function that is public on purpose (mock_openapi) is not reported, another one still is', () => {
+  const f = fixture()
+  f.functions_triggers_storage.functions.push({ name: 'mock_openapi', grants: [{ grantee: 'PUBLIC', privilege: 'EXECUTE' }], default_execute_for_public: false })
+  assert.deepEqual(by(review(f))['public-fn'].names, ['open_fn'])
+})
 test('tier B and C: duplicated CHECK, empty-able created_at, reserved column', () => {
   const r = by(review(fixture()))
   assert.equal(r['dup-check'].count, 2); assert.equal(r['null-created'].count, 1); assert.deepEqual(r['reserved-col'].names, ['kids'])

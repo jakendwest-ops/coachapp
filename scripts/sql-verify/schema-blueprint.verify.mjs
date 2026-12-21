@@ -23,7 +23,7 @@
 import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
 import { MUTATIONS } from './schema-blueprint.mutations.mjs'
-import { loadWrapScript, policyList, unwrapFixture } from './wrap-auth-fixture.mjs'
+import { loadWrapScript, policyList, unwrapFixture, loadRevokeScript } from './wrap-auth-fixture.mjs'
 import { MUTATIONS as WRAP_MUTATIONS } from './wrap-auth-calls.mutations.mjs'
 
 let sql = loadBlueprint(blueprintPath(process.argv[2]))
@@ -47,6 +47,14 @@ const { db, ok, as, done } = await startHarness()
 const { applied, why } = await replayBlueprint(db, sql)
 ok(applied, 'the whole blueprint applies without an error', why)
 if (!applied) { done(); await new Promise(() => {}) }
+// REVOKE_PRIV=1: the same behaviour checks with scripts/revoke-table-privileges-2026-12-21.sql applied after the replay (proves removing the four permissions broke no access).
+const revokeScript = process.env.REVOKE_PRIV ? loadRevokeScript() : null
+if (revokeScript) {
+  let ran = true
+  try { await db.exec(revokeScript) } catch (e) { ran = false; ok(false, 'the revoke-privileges script applies on top of the blueprint', String(e.message).slice(0, 200)) }
+  if (!ran) { done(); await new Promise(() => {}) }
+  ok(true, 'REVOKE_PRIV: the revoke-privileges script was applied; every check below runs without the four permissions')
+}
 if (wrapScript) {
   let ran = true
   try { await db.exec(wrapScript) } catch (e) { ran = false; ok(false, 'the wrap-auth script applies on top of the blueprint', String(e.message).slice(0, 200)) }

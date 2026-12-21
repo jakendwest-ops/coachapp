@@ -917,6 +917,14 @@ if [ -f supabase/schema.sql ]; then
     WRAP_AUTH=1 node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed|^Error" | cut -c1-200 | sed "s/^/    /"
     fail "with scripts/wrap-auth-calls-2026-12-21.sql applied, the tenant walls no longer hold -- see the lines above."
   fi
+  if ! node scripts/sql-verify/revoke-table-privileges.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/revoke-table-privileges.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+    fail "scripts/revoke-table-privileges-2026-12-21.sql no longer passes its local verification on the live schema -- see the lines above."
+  fi
+  if ! REVOKE_PRIV=1 node scripts/sql-verify/schema-blueprint.verify.mjs > /dev/null 2>&1; then
+    REVOKE_PRIV=1 node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed|^Error" | cut -c1-200 | sed "s/^/    /"
+    fail "with scripts/revoke-table-privileges-2026-12-21.sql applied, the tenant walls no longer hold -- see the lines above."
+  fi
 fi
 
 # -- Result --

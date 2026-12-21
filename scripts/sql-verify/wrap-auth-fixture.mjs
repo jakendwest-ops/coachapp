@@ -26,3 +26,7 @@ export function unwrapFixture(sql, list) {
   }
   return out
 }
+
+// scripts/revoke-table-privileges-2026-12-21.sql, for revoke-table-privileges.verify.mjs and schema-blueprint.verify.mjs (REVOKE_PRIV=1).
+export const revokeScriptPath = path.join(here, '..', 'revoke-table-privileges-2026-12-21.sql')
+export const loadRevokeScript = () => fs.readFileSync(revokeScriptPath, 'utf8').replace(/\r\n/g, '\n')

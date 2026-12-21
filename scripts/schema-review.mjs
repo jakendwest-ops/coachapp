@@ -44,7 +44,9 @@ export function review({ tables: T, policies_and_grants: P, functions_triggers_s
   add('A', 'extra-grants', 'tables where signed-in users hold TRUNCATE/TRIGGER/REFERENCES/MAINTAIN', Object.keys(heavy).length, base.length, Object.keys(heavy), 'row security does not cover TRUNCATE; the web API cannot send it, so low risk; revoking is standard hardening')
 
   // A: functions anyone (even signed-out) may run
-  const pubFns = F.functions.filter(f => f.grants.some(g => g.grantee === 'PUBLIC') || f.default_execute_for_public).map(f => f.name)
+  // mock_openapi() is deliberate (2026-10-18, harden-anon-access): it makes the API's public description an empty stub, so it must stay callable by all
+  const EXPECTED_PUBLIC_FNS = new Set(['mock_openapi'])
+  const pubFns = F.functions.filter(f => !EXPECTED_PUBLIC_FNS.has(f.name) && (f.grants.some(g => g.grantee === 'PUBLIC') || f.default_execute_for_public)).map(f => f.name)
   add('A', 'public-fn', 'functions executable by everyone', pubFns.length, F.functions.length, pubFns, 'check each is meant to be public')
 
   // A: storage buckets with no size cap

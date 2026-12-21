@@ -16,6 +16,7 @@ node scripts/sql-verify/assign-program-today.verify.mjs   # the 2026-10-17 follo
 node scripts/sql-verify/merge-lift-names.verify.mjs       # merge_lift_names()/unmerge_lift_names(): who may merge whose lift names, reversibly (live-schema-lifts.mjs: client_1rms, performance_logs); exit 0 = all passed
 node scripts/sql-verify/schema-blueprint.verify.mjs       # the WHOLE live schema replayed (local-only supabase/schema.sql; quiet skip where absent): who may read and write what, refused cases read back; header lists what it does NOT cover
 node scripts/sql-verify/wrap-auth-calls.verify.mjs        # the 2026-12-21 auth.uid() wrapping in 40 policies: only the wrapper added, nothing else changed (local-only supabase/schema.sql; WRAP_AUTH=1 on schema-blueprint.verify.mjs re-runs the behaviour checks with it applied)
+node scripts/sql-verify/revoke-table-privileges.verify.mjs # the 2026-12-21 removal of four unused table permissions from signed-in users (local-only supabase/schema.sql; REVOKE_PRIV=1 on schema-blueprint.verify.mjs re-runs the behaviour checks with it applied)
 node scripts/sql-verify/add-fk-indexes.verify.mjs         # the 2026-12-21 foreign-key indexes, run on the WHOLE live schema (local-only supabase/schema.sql; quiet skip where absent)
 node scripts/sql-verify/storage-bucket-limits.verify.mjs  # the 2026-12-21 size limits on the logos and progress-photos buckets; exit 0 = all passed
 node scripts/sql-verify/run-mutations.mjs                 # deliberate breakages, every suite; exit 0 = every one was caught
