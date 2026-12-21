@@ -27,6 +27,7 @@ import { MUTATIONS as MERGE_LIFT_NAMES } from './merge-lift-names.mutations.mjs'
 import { MUTATIONS as EVENT_WORKOUT_LINK } from './event-workout-link.mutations.mjs'
 import { MUTATIONS as STORAGE_BUCKET_LIMITS } from './storage-bucket-limits.mutations.mjs'
 import { MUTATIONS as SCHEMA_BLUEPRINT } from './schema-blueprint.mutations.mjs'
+import { MUTATIONS as ADD_FK_INDEXES } from './add-fk-indexes.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -40,6 +41,7 @@ const SUITES = [
   { name: 'client_id guard: an event, template or goal cannot be linked to another user\'s client', verifier: 'client-link-guard.verify.mjs', mutations: CLIENT_LINK_GUARD },
   // `requires`: a suite that tests a LOCAL file (git-ignored, so absent on GitHub and in a fresh clone) is skipped, loudly, where the file is not there
   { name: 'database blueprint replay (the real policies and guards)', verifier: 'schema-blueprint.verify.mjs', mutations: SCHEMA_BLUEPRINT, requires: 'supabase/schema.sql' },
+  { name: 'foreign-key indexes: every foreign key indexed, nothing else changed', verifier: 'add-fk-indexes.verify.mjs', mutations: ADD_FK_INDEXES, requires: 'supabase/schema.sql' },
   { name: 'storage buckets: a size limit on both, images only for progress-photos', verifier: 'storage-bucket-limits.verify.mjs', mutations: STORAGE_BUCKET_LIMITS },
   { name: 'anon access: no table privilege and no function execute for the signed-out role', verifier: 'harden-anon-access.verify.mjs', mutations: HARDEN_ANON_ACCESS },
   { name: 'trigger functions: the Advisor\'s search_path warning is closed without changing what they do', verifier: 'pin-trigger-search-path.verify.mjs', mutations: PIN_TRIGGER_SEARCH_PATH },

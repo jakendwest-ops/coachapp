@@ -18,16 +18,13 @@
 // is NOT exercised), the lock_created_at triggers, the table-level privileges signed-in users hold beyond what is asserted here (the blueprint grants TRUNCATE and others on most tables; whether the API exposes them is unchecked), pg_cron jobs (never captured), the Supabase Auth service, PostgREST, and storage's real
 // enforcement beyond the policies. PGlite is not the live engine; a pass here proves the policies as written, not the running service.
 //
-// WHAT IT STUBS (Supabase supplies these on the real project): the roles anon/authenticated/service_role, auth.users, auth.uid(), auth.email(),
-// storage.buckets/objects/foldername(), and extensions.uuid_generate_v4(). The CREATE EXTENSION lines are skipped (platform-managed).
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+// WHAT IT STUBS (Supabase supplies these on the real project; see blueprint-replay.mjs): the roles anon/authenticated/service_role, auth.users,
+// auth.uid(), auth.email(), storage.buckets/objects/foldername(), and extensions.uuid_generate_v4(). The CREATE EXTENSION lines are skipped.
 import { startHarness } from './harness.mjs'
+import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
 import { MUTATIONS } from './schema-blueprint.mutations.mjs'
 
-const file = resolve(process.argv[2] || 'supabase/schema.sql')
-if (!existsSync(file)) { console.log(`  (skipped: ${file} not present in this checkout)`); process.exit(0) }
-let sql = readFileSync(file, 'utf8')
+let sql = loadBlueprint(blueprintPath(process.argv[2]))
 if (process.env.MUTATE) {
   const m = MUTATIONS[process.env.MUTATE]
   if (!m) { console.log('unknown mutation', process.env.MUTATE); process.exit(2) }
@@ -36,27 +33,8 @@ if (process.env.MUTATE) {
 }
 const { db, ok, as, done } = await startHarness()
 
-await db.exec(`
-  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
-  create schema auth; create schema extensions; create schema storage;
-  create table auth.users (id uuid primary key default gen_random_uuid(), email text);
-  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  create function auth.email() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claim.email', true), '') $$;
-  create function extensions.uuid_generate_v4() returns uuid language sql as $$ select gen_random_uuid() $$;
-  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
-  alter table storage.objects enable row level security;
-  create function storage.foldername(name text) returns text[] language sql as $$ select (string_to_array(name, '/'))[1:greatest(array_length(string_to_array(name, '/'), 1) - 1, 0)] $$;
-  grant usage on schema public, auth, extensions, storage to anon, authenticated, service_role;
-  grant execute on all functions in schema auth, extensions, storage to anon, authenticated, service_role;
-  grant select on auth.users to authenticated;
-  grant select, insert, update, delete on storage.objects to authenticated;
-`)
-
-// 1. it applies
-const body = sql.split('\n').filter(l => !/^CREATE EXTENSION /.test(l)).join('\n')
-let applied = true, why = ''
-try { await db.exec(body) } catch (e) { applied = false; why = String(e.message).slice(0, 300) }
+// 1. it applies (the stubs Supabase supplies on the real project come with the replay: see blueprint-replay.mjs)
+const { applied, why } = await replayBlueprint(db, sql)
 ok(applied, 'the whole blueprint applies without an error', why)
 if (!applied) { done(); await new Promise(() => {}) }
 
