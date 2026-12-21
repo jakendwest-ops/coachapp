@@ -20,9 +20,11 @@
 //
 // WHAT IT STUBS (Supabase supplies these on the real project; see blueprint-replay.mjs): the roles anon/authenticated/service_role, auth.users,
 // auth.uid(), auth.email(), storage.buckets/objects/foldername(), and extensions.uuid_generate_v4(). The CREATE EXTENSION lines are skipped.
-import { startHarness } from './harness.mjs'
+import { startHarness, applyMutation } from './harness.mjs'
 import { blueprintPath, loadBlueprint, replayBlueprint } from './blueprint-replay.mjs'
 import { MUTATIONS } from './schema-blueprint.mutations.mjs'
+import { loadWrapScript, policyList, unwrapFixture } from './wrap-auth-fixture.mjs'
+import { MUTATIONS as WRAP_MUTATIONS } from './wrap-auth-calls.mutations.mjs'
 
 let sql = loadBlueprint(blueprintPath(process.argv[2]))
 if (process.env.MUTATE) {
@@ -31,12 +33,26 @@ if (process.env.MUTATE) {
   sql = m.apply(sql)
   console.log('MUTATION', process.env.MUTATE, 'applied:', m.why)
 }
+// WRAP_AUTH=1: the same behaviour checks, but on the blueprint put back to its state BEFORE scripts/wrap-auth-calls-2026-12-21.sql, with that script applied after
+// the replay: proves wrapping auth.uid() changed no one's access. WRAP_MUTATE=m1..m8 breaks the script first (wrap-auth-calls.mutations.mjs) to prove these checks notice.
+let wrapScript = null
+if (process.env.WRAP_AUTH) {
+  wrapScript = loadWrapScript()
+  sql = unwrapFixture(sql, policyList(wrapScript))
+  if (process.env.WRAP_MUTATE) { wrapScript = applyMutation(wrapScript, WRAP_MUTATIONS[process.env.WRAP_MUTATE].pairs); console.log('WRAP MUTATION', process.env.WRAP_MUTATE) }
+}
 const { db, ok, as, done } = await startHarness()
 
 // 1. it applies (the stubs Supabase supplies on the real project come with the replay: see blueprint-replay.mjs)
 const { applied, why } = await replayBlueprint(db, sql)
 ok(applied, 'the whole blueprint applies without an error', why)
 if (!applied) { done(); await new Promise(() => {}) }
+if (wrapScript) {
+  let ran = true
+  try { await db.exec(wrapScript) } catch (e) { ran = false; ok(false, 'the wrap-auth script applies on top of the blueprint', String(e.message).slice(0, 200)) }
+  if (!ran) { done(); await new Promise(() => {}) }
+  ok(true, 'WRAP_AUTH: the wrap-auth script was applied; every check below runs on the wrapped policies')
+}
 
 // 2. counts match what the file says it holds (the file's own statement counts, read independently of the replay)
 const count = re => (sql.match(re) || []).length

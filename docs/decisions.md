@@ -8,7 +8,9 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 **2026-12-21** — The live database is written down as a generated, LOCAL `supabase/schema.sql` (public repo), checked by `checks.sh` 9x (audit A5/S4). Rejected: committing it.
 
-**2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp` (audit I1/G6): copied, not moved (online-only files stalled 11 side worktrees, left behind). Rejected: a fresh clone.
+**2026-12-21** — Policies use `(select auth.uid())`, not bare `auth.uid()`: same access, run once per query.
+
+**2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp` (audit I1/G6): copied, not moved. Rejected: a fresh clone.
 
 **2026-12-12** — A superset's two rests are stored in its members' own set rests (all but the last: between; the last: round), where the
 logger already reads a rest (rejected: a superset-rest column or table, which needs SQL, a migration and every copy path to carry it).

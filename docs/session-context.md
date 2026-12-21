@@ -14,11 +14,11 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker plan-session Save. See [current-sprint.md](current-sprint.md).
 
-**Test-harness fact:** a spec that clicks Sign out revokes the shared saved login for the rest of the run.
+Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
 ## Current Priorities
 
-- **What only Jake can unblock:** the open questions listed under "Current priorities" in [roadmap.md](roadmap.md); the read-only `pg_policies` query that unblocks the solo-milestones fix.
+- **What only Jake can unblock:** the open questions under "Current priorities" in [roadmap.md](roadmap.md).
 
 ## Active Risks
 
@@ -37,7 +37,7 @@ Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker p
 
 ## Important Reference Documents
 
-`CLAUDE.md` (rules), [handover.md](handover.md) (how the live `docs/*.md` relate), `docs/releases/`, `docs/superpowers/plans/`, `docs/archive/` (history).
+`CLAUDE.md` (rules), [handover.md](handover.md) (how the live docs relate), `docs/releases/`, `docs/superpowers/plans/`, `docs/archive/`.
 
 ## Requires Validation
 

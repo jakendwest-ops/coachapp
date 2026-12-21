@@ -31,6 +31,7 @@ the repo. Only the live database knows its security rules. If Supabase lost the 
    tables after Jake confirms. **B** (small app changes): one source for the exercise-type list; stop storing derived values (`sets_completed`,
    a second copy of the sets). **C** (not recommended now): renaming existing columns, because each rename touches nearly every module,
    policy and spec; a naming guide for new tables instead (`order` is the one worth renaming). Each tier is its own plan and its own approval.
+   Tier A so far: indexes (`add-fk-indexes-2026-12-21.sql`, live), the `auth.uid()` wrapper (`wrap-auth-calls-2026-12-21.sql`, written and verified, run pending).
 
 ## Not included
 
