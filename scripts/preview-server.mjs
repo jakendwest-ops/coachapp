@@ -22,6 +22,12 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import target from './lib/supabase-target.cjs'
+
+// E2E_TARGET=test: serve js/app-core.js pointed at the TEST Supabase project (see scripts/lib/supabase-target.cjs). The files on
+// disk are untouched. A bad target stops the server at start, not on the first request.
+if (target.targetIsTest()) target.loadEnv()
+const TARGET = target.parseTarget()
 
 const ROOT = path.resolve(process.argv[2] || process.cwd())
 const PORT = Number(process.argv[3] || process.env.PORT || 3001)
@@ -67,6 +73,11 @@ http.createServer((req, res) => {
       res.setHeader('Content-Type', MIME[ext])
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
+      if (TARGET && rel === 'js/app-core.js') {
+        // A throw here (the constants moved) is a 500 by the catch below: never fall back to serving the live project.
+        const body = target.retarget(fs.readFileSync(file, 'utf8'), TARGET)
+        return req.method === 'HEAD' ? send(res, 200) : send(res, 200, body)
+      }
       return req.method === 'HEAD' ? send(res, 200) : send(res, 200, fs.readFileSync(file))
     }
     return send(res, 404)

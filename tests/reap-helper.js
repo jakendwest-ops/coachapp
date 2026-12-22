@@ -17,11 +17,12 @@ const NL = String.fromCharCode(10)
 //   verdict — the last line, which the script always makes its summary
 // Never throws. Both callers are non-fatal by design: refusing to run the tests because a cleanup
 // helper could not reach the database would be a far worse bug than the debris it prevents.
-async function runReaper ({ del = false, ageHours = null } = {}) {
+async function runReaper ({ del = false, ageHours = null, worker = 0 } = {}) {
   const args = ['scripts/reap-e2e-debris.mjs']
   if (del) args.push('--delete')
   const env = { ...process.env }
   if (ageHours !== null) env.REAP_AGE_HOURS = String(ageHours)
+  env.REAP_WORKER = String(worker)
 
   try {
     const { stdout } = await run('node', args, { timeout: TIMEOUT_MS, env })

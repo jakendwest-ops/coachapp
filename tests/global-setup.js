@@ -16,7 +16,8 @@
 // Without this the credentials are undefined here, captureSession returns false for all three roles,
 // and every spec quietly falls back to the form login -- the speed-up would be claimed and not
 // delivered. Caught on the first probe run, which reported "captured 0/3" rather than staying silent.
-require('dotenv').config()
+const supabaseTarget = require('../scripts/lib/supabase-target.cjs')
+supabaseTarget.loadEnv()   // .env, or .env.test when E2E_TARGET=test
 
 const DEFAULT_BASE = 'http://localhost:3001'
 
@@ -131,6 +132,10 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
   // index.html yields the nine modules and the stylesheet, so a pattern that has gone blind fails there.
   if (!refs.length) console.log('  [preview-server] WARNING: no js/ or css/ references found in index.html — the module comparison compared NOTHING.')
   const different = []
+  // E2E_TARGET=test: the server rewrites js/app-core.js to the TEST project, so this checkout's copy is rewritten the same way before
+  // comparing. A server still pointed at the live project (a reused one on this port) then differs and is refused -- the guard that stops a
+  // "test" run from quietly driving the live database. Computed OUTSIDE the read's try/catch below: a bad target must stop the run, not be skipped as "unreadable".
+  const testTarget = supabaseTarget.parseTarget()
   await Promise.all(refs.map(async rel => {
     let mine
     try {
@@ -139,6 +144,7 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
       console.log(`  [preview-server] could not read ${rel} (${err.code}) — not compared.`)
       return
     }
+    if (rel === 'js/app-core.js') mine = supabaseTarget.retarget(mine, testTarget)
     try {
       const r = await fetch(`${base}/${rel}`)
       if (!r.ok) { different.push(`${rel} (server answered HTTP ${r.status})`); return }
@@ -238,11 +244,14 @@ async function captureSessions (base) {
   const { chromium } = require('@playwright/test')
   const { captureSession, DIR } = require('./session-store')
 
-  const roles = [
-    ['pt', process.env.PT_EMAIL, process.env.PT_PASSWORD],
-    ['client', process.env.CLIENT_EMAIL, process.env.CLIENT_PASSWORD],
-    ['pt2', process.env.PT2_EMAIL, process.env.PT2_PASSWORD]
-  ]
+  // One session per role AND parallel worker (each worker has its own account set; see scripts/lib/supabase-target.cjs).
+  const roles = []
+  for (const w of supabaseTarget.workerIds()) {
+    for (const [role, prefix] of [['pt', 'PT'], ['client', 'CLIENT'], ['pt2', 'PT2']]) {
+      const who = supabaseTarget.account(prefix, w)   // throws for a worker whose accounts are missing: stop here, not mid-run
+      roles.push([role, who.email, who.password, w])
+    }
+  }
 
   // Clear first, so "a file exists" means "captured on THIS run" and can never mean "left over from
   // a run last week". Without this, a capture that failed would leave the previous run's tokens in
@@ -253,8 +262,8 @@ async function captureSessions (base) {
   const browser = await chromium.launch()
   try {
     const got = []
-    for (const [role, email, password] of roles) {
-      if (await captureSession(browser, base, role, email, password)) got.push(role)
+    for (const [role, email, password, w] of roles) {
+      if (await captureSession(browser, base, role, email, password, w)) got.push(w > 0 ? `${role}-w${w}` : role)
     }
     // Said out loud on every run. A capture that silently produced nothing would restore the old
     // per-spec cost while the commit message claimed a speed-up.
@@ -285,11 +294,18 @@ async function captureSessions (base) {
 // FAILS OPEN. Refusing to run the tests because a cleanup helper could not reach the database would
 // be a far worse bug than the debris it prevents. It says so on the line, every run.
 async function reapDebris () {
-  if (process.env.CI || process.env.NO_REAP) return
+  // CI still skips it on the LIVE project (above). On the test project each shard owns its account set, so reaping its own set's
+  // leftovers cannot reach anything another run is using.
+  if ((process.env.CI && !supabaseTarget.targetIsTest()) || process.env.NO_REAP) return
   const { runReaper } = require('./reap-helper')
-  const r = await runReaper({ del: true })
-  if (r.ok) console.log(`  [reap] ${r.verdict}`)
-  else console.log(`  [reap] SKIPPED — ${r.error}`)
+  // Every parallel worker's coach account is cleaned (one account set per worker).
+  const ids = supabaseTarget.workerIds()
+  for (const w of ids) {
+    const r = await runReaper({ del: true, worker: w })
+    const tag = w > 0 ? `[reap w${w}]` : '[reap]'
+    if (r.ok) console.log(`  ${tag} ${r.verdict}`)
+    else console.log(`  ${tag} SKIPPED — ${r.error}`)
+  }
 }
 
 module.exports = async () => {
@@ -298,6 +314,9 @@ module.exports = async () => {
   // survive into a later run whose setup fails, and the teardown would scan anyway.
   delete process.env.COACHAPP_SETUP_COMPLETE
   const base = process.env.BASE_URL || DEFAULT_BASE
+  // Said out loud on every run, so a transcript always shows which database it drove and with how many workers.
+  const testTarget = supabaseTarget.parseTarget()
+  console.log(`  [e2e] target: ${testTarget ? `TEST project ${testTarget.ref}` : 'LIVE project'} · ${supabaseTarget.workerCount()} worker(s)`)
   // assertNoOverlappingCiRun() used to run here — retired 2026-09-27, see its definition above.
   await assertPreviewServer(base)
   // Before any fixture exists.

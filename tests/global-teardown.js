@@ -33,17 +33,22 @@ module.exports = async () => {
     console.log(`  [duration] unavailable — ${String(e.message).split(String.fromCharCode(10))[0].slice(0, 80)}`)
   }
 
+  // One report per parallel worker: each worker has its own coach account, so a leak in worker 3's account is invisible to worker 0's scan.
   const { runReaper } = require('./reap-helper')
-  const r = await runReaper({ ageHours: 0 })
+  const { workerIds } = require('../scripts/lib/supabase-target.cjs')
+  for (const w of workerIds()) {
+    const tag = w > 0 ? `[debris w${w}]` : '[debris]'
+    const r = await runReaper({ ageHours: 0, worker: w })
 
-  if (!r.ok && !r.lines.length) {
-    console.log(`  [debris] report unavailable — ${r.error}`)
-    return
+    if (!r.ok && !r.lines.length) {
+      console.log(`  ${tag} report unavailable — ${r.error}`)
+      continue
+    }
+    // Name the tables, not just the total — "13 rows" sends you hunting, "5 in workout_logs" does not.
+    const verdict = r.verdict || '(no output)'
+    const perTable = r.lines.filter(l => /row\(s\)/.test(l) && !l.startsWith('e.g.') && l !== verdict)
+    console.log(`  ${tag} ${verdict}`)
+    for (const t of perTable) console.log(`  ${tag}   ${t}`)
+    if (!r.ok) console.log(`  ${tag}   (report incomplete — ${r.error})`)
   }
-  // Name the tables, not just the total — "13 rows" sends you hunting, "5 in workout_logs" does not.
-  const verdict = r.verdict || '(no output)'
-  const perTable = r.lines.filter(l => /row\(s\)/.test(l) && !l.startsWith('e.g.') && l !== verdict)
-  console.log(`  [debris] ${verdict}`)
-  for (const t of perTable) console.log(`  [debris]   ${t}`)
-  if (!r.ok) console.log(`  [debris]   (report incomplete — ${r.error})`)
 }

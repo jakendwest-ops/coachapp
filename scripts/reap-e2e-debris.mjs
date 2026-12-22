@@ -38,10 +38,10 @@
 
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
-import dotenv from 'dotenv'
+import target from './lib/supabase-target.cjs'
 import { TAG_PREFIXES, prefixesFor, likePattern, isDebrisName } from './lib/debris-patterns.mjs'
 
-dotenv.config()
+target.loadEnv()   // E2E_TARGET=test reads .env.test instead of .env
 
 const DELETE = process.argv.includes('--delete')
 const AGE_HOURS = Number(process.env.REAP_AGE_HOURS ?? 2)
@@ -93,16 +93,15 @@ const CASCADES_FROM_CLIENT = ['workout_logs', 'weight_logs', 'performance_logs',
 // The URL and anon key are read out of the shipped client source rather than duplicated here. They
 // are public by construction — the app is a static site and every visitor has them — and a second
 // copy is one more thing to drift.
-const core = readFileSync('js/app-core.js', 'utf8')
-const url = core.match(/const SUPABASE_URL\s*=\s*'([^']+)'/)?.[1]
-const key = core.match(/const SUPABASE_KEY\s*=\s*'([^']+)'/)?.[1]
+// E2E_TARGET=test swaps in the test project's pair, exactly as scripts/preview-server.mjs does for the app.
+const { url, key } = target.constantsOf(target.retarget(readFileSync('js/app-core.js', 'utf8'), target.parseTarget()))
 if (!url || !key) {
   console.error('Could not read SUPABASE_URL/SUPABASE_KEY out of js/app-core.js — has it been restructured?')
   process.exit(1)
 }
 
-const email = process.env.PT_EMAIL
-const password = process.env.PT_PASSWORD
+// REAP_WORKER picks which parallel worker's coach account to clean (0 = the plain PT_EMAIL, as before).
+const { email, password } = target.account('PT', Number(process.env.REAP_WORKER || 0))
 if (!email || !password) {
   console.error('PT_EMAIL / PT_PASSWORD are not set (.env). Refusing to run — with no session, RLS')
   console.error('would not scope anything and guard 2 would be absent.')

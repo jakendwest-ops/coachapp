@@ -2,15 +2,29 @@
 const { defineConfig, devices } = require('@playwright/test')
 const fs = require('fs')
 const path = require('path')
+const supabaseTarget = require('./scripts/lib/supabase-target.cjs')
+
+// E2E_TARGET=test points the whole run at the separate test Supabase project and reads .env.test instead of .env; E2E_WORKERS=N runs N
+// parallel workers, each with its own account set. Both are opt-in (nothing set = the live project, one worker, exactly as before). Loaded
+// FIRST so the webServer command and every worker process inherit the right environment. See scripts/lib/supabase-target.cjs.
+supabaseTarget.loadEnv()
+supabaseTarget.parseTarget()                 // a bad or half-set target stops the run here, before anything starts
+const WORKERS = supabaseTarget.workerCount() // more than 1 outside the test project is refused here
 
 // The preview-server command lives in ONE place: .claude/launch.json. Copying it in here would be
 // two fields carrying one fact, and they would drift the first time either is edited.
+// BASE_URL moves the whole run to another port (e.g. when :3001 is held by the plain preview server, which has the LIVE address in it; global-setup refuses
+// that one for a test-project run). Default unchanged.
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3001'
+
 function previewServerCommand () {
   // CI runs on Linux, where launch.json's PowerShell HttpListener cannot start at all. The override
   // keeps .claude/launch.json as the single source of truth for the LOCAL command -- which is the
   // point of reading it rather than hardcoding one -- while letting the workflow supply a portable
   // equivalent (python3 -m http.server). Without this the e2e job cannot boot the app under test.
   if (process.env.PREVIEW_SERVER_CMD) return process.env.PREVIEW_SERVER_CMD
+  // The test project needs the server that rewrites js/app-core.js (launch.json's PowerShell server cannot): scripts/preview-server.mjs.
+  if (supabaseTarget.targetIsTest()) return `node scripts/preview-server.mjs . ${new URL(BASE_URL).port || 3001}`
 
   const p = path.join(__dirname, '.claude', 'launch.json')
   let cfg
@@ -51,7 +65,7 @@ module.exports = defineConfig({
   // session that already booted it.
   webServer: {
     command: previewServerCommand(),
-    url: 'http://localhost:3001',
+    url: BASE_URL,
     reuseExistingServer: true,
     timeout: 30000,
   },
@@ -63,15 +77,16 @@ module.exports = defineConfig({
   // does not fail the run yet.
   globalTeardown: require.resolve('./tests/global-teardown.js'),
 
-  fullyParallel: false,      // auth state must be sequential
-  workers: 1,                // one worker — prevents Supabase contention between test files
+  fullyParallel: false,      // tests inside ONE spec file stay in order; whole files are spread across workers
+  // One worker by default — prevents Supabase contention between test files on the live project. E2E_WORKERS=N (test project only) gives each worker its own accounts.
+  workers: WORKERS,
   retries: 1,
   timeout: 60000,
   use: {
     // No action timeout used to mean a click on an element that never appears waited out the WHOLE 60-120 s test, with no name on the failure. 30 s fails the stuck step by name
     // (2026-10-17: a 2-minute hang in the Workouts spec; an aborted release the day before).
     actionTimeout: 30000,
-    baseURL: process.env.BASE_URL || 'http://localhost:3001',
+    baseURL: BASE_URL,
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',

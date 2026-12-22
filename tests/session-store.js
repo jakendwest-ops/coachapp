@@ -18,10 +18,12 @@ const fs = require('fs')
 const path = require('path')
 
 const DIR = path.join(__dirname, '.sessions')
+const { account, workerIndex } = require('../scripts/lib/supabase-target.cjs')
 
 // Written by capture, read by inject. Deliberately NOT in git: these are real access tokens for the
 // test accounts. tests/.sessions/ is in .gitignore.
-const fileFor = (role) => path.join(DIR, `${role}.json`)
+// One file per role AND parallel worker: worker 0 keeps the plain name (pt.json), worker i > 0 is pt-w<i>.json.
+const fileFor = (role, worker = workerIndex()) => path.join(DIR, worker > 0 ? `${role}-w${worker}.json` : `${role}.json`)
 
 // How old a saved session may get before the next test that wants it takes a fresh one. The access token inside lives exactly 60
 // minutes (exp - iat, measured 2026-10-03) and the snapshot is taken once, in globalSetup, while the full suite now runs 47-59
@@ -29,7 +31,7 @@ const fileFor = (role) => path.join(DIR, `${role}.json`)
 // already revoked (docs/bugs/2026-09-30-pb-consolidation-...), so every late login would wait out its 15 s readiness timeout and
 // then fall back to a form login. SESSION_MAX_AGE_MS overrides the limit so a short run can exercise the refresh.
 const MAX_SNAPSHOT_AGE_MS = Number(process.env.SESSION_MAX_AGE_MS) || 25 * 60 * 1000
-const CREDENTIALS = { pt: ['PT_EMAIL', 'PT_PASSWORD'], client: ['CLIENT_EMAIL', 'CLIENT_PASSWORD'], pt2: ['PT2_EMAIL', 'PT2_PASSWORD'] }
+const ENV_ROLE = { pt: 'PT', client: 'CLIENT', pt2: 'PT2' }   // session role -> env-name prefix; the worker's own account comes from account()
 
 // role -> when a re-capture was last ATTEMPTED. A capture that fails must not be retried by every later login (each attempt can burn
 // ~25 s of a 60 s test): after an attempt, wait out another MAX_SNAPSHOT_AGE_MS whether or not it worked.
@@ -42,11 +44,11 @@ async function refreshIfOld (page, role, saved) {
     if (now - (saved.capturedAt || 0) <= MAX_SNAPSHOT_AGE_MS) return saved
     if (refreshTriedAt[role] && now - refreshTriedAt[role] <= MAX_SNAPSHOT_AGE_MS) return saved
     refreshTriedAt[role] = now
-    const [emailVar, passwordVar] = CREDENTIALS[role] || []
+    const who = ENV_ROLE[role] ? account(ENV_ROLE[role]) : null
     const browser = page.context().browser()
-    if (!emailVar || !browser || !process.env[emailVar] || !process.env[passwordVar]) return saved
+    if (!who || !browser || !who.email || !who.password) return saved
     const base = process.env.BASE_URL || 'http://localhost:3001' // same default as tests/global-setup.js
-    if (!(await captureSession(browser, base, role, process.env[emailVar], process.env[passwordVar]))) return saved
+    if (!(await captureSession(browser, base, role, who.email, who.password))) return saved
     return JSON.parse(fs.readFileSync(fileFor(role), 'utf8'))
   } catch {
     return saved
@@ -58,7 +60,7 @@ async function refreshIfOld (page, role, saved) {
  * Returns true if a session was captured, false if it could not be (never throws to the caller —
  * a capture failure must degrade to per-spec form logins, not fail the whole run).
  */
-async function captureSession (browser, base, role, email, password) {
+async function captureSession (browser, base, role, email, password, worker = workerIndex()) {
   if (!email || !password) return false
   let context
   try {
@@ -97,7 +99,7 @@ async function captureSession (browser, base, role, email, password) {
     const authOnly = Object.fromEntries(authKeys.map(k => [k, entries[k]]))
 
     fs.mkdirSync(DIR, { recursive: true })
-    fs.writeFileSync(fileFor(role), JSON.stringify({ capturedAt: Date.now(), entries: authOnly }, null, 2))
+    fs.writeFileSync(fileFor(role, worker), JSON.stringify({ capturedAt: Date.now(), entries: authOnly }, null, 2))
     return true
   } catch (err) {
     console.log(`  [session-store] ${role}: capture failed (${err.message}). Specs will form-login.`)

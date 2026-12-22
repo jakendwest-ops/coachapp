@@ -15,7 +15,7 @@ const { test, expect } = require('./fixtures')
 
 // The auth screen renders before login, so these drive the signed-OUT app.
 const gotoApp = async (page, hash = '') => {
-  await page.goto('http://localhost:3001/' + hash)
+  await page.goto('/' + hash)   // the configured baseURL (BASE_URL, default :3001), so a run on another port or the test project drives ITS server
   await page.waitForFunction(() => typeof showLoginForm === 'function', { timeout: 15000 })
 }
 

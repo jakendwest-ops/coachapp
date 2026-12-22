@@ -789,6 +789,12 @@ if ! selftest_out=$(node scripts/check-preview-server.selftest.mjs 2>&1); then
   printf '%s\n' "$selftest_out" | sed "s/^/    /"
   fail "check-preview-server self-test FAILED -- the suite's server precondition can no longer be trusted: a worktree could run against another checkout's code and report green."
 fi
+# -- 9s2. The test-project switch (E2E_TARGET / E2E_WORKERS, scripts/lib/supabase-target.cjs): each of its safeguards must fail tests when removed --
+# Without this a run meant for the test project could silently drive the live database, or two parallel workers could share one set of accounts.
+if ! mutation_out=$(node scripts/supabase-target.mutations.mjs 2>&1); then
+  printf '%s\n' "$mutation_out" | sed "s/^/    /"
+  fail "the test-project switch's safeguards are no longer all covered by tests-node/supabase-target.test.mjs -- see the lines above."
+fi
 # -- 9t. The "is the release live?" script (scripts/verify-live.mjs) can still tell live from not-live --
 # Until 2026-10-05 this was a by-hand comparison after every release. A checker that passes whatever it is shown is worse than none,
 # so its self-test (a throwaway git repo + a local web server, ~4 s; six deliberate breakages each turn it red) runs on every push.
@@ -936,6 +942,10 @@ if [ -f supabase/schema.sql ]; then
   if ! REQUIRE_CREATED=1 node scripts/sql-verify/schema-blueprint.verify.mjs > /dev/null 2>&1; then
     REQUIRE_CREATED=1 node scripts/sql-verify/schema-blueprint.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed|^Error" | cut -c1-200 | sed "s/^/    /"
     fail "with scripts/require-created-at-2026-12-21.sql applied, the tenant walls no longer hold -- see the lines above."
+  fi
+  if ! node scripts/sql-verify/test-project-load.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/test-project-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+    fail "the script that loads the database structure into the test project no longer passes its local verification -- see the lines above."
   fi
 fi
 

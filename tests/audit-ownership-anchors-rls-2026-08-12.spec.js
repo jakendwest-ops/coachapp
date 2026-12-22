@@ -43,7 +43,7 @@ test.describe('ownership-anchor findings — does RLS backstop them? (2026-08-12
           .select('id, user_id, coach_id, email').eq('coach_id', currentUser.id).order('id')
         const rows = (data || []).filter(c => (c.email || '').toLowerCase() !== clientEmail)
         return rows.length ? rows[rows.length - 1].id : null
-      }, (process.env.CLIENT_EMAIL || '').toLowerCase())
+      }, (require('../scripts/lib/supabase-target.cjs').account('CLIENT').email || '').toLowerCase())   // this worker's own client account
       if (!victim) test.skip(true, 'PT has no client to use as a victim')
 
       victimBefore = await ptPage.evaluate(async (v) => ({

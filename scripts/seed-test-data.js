@@ -4,20 +4,26 @@
  * Safe to re-run — skips creation if accounts already exist.
  */
 
-require('dotenv').config()
+// Usage:  node scripts/seed-test-data.js                                   the live project's three test accounts (as before)
+//         E2E_TARGET=test SEED_WORKER=1 node scripts/seed-test-data.js     the TEST project, worker 1's accounts (default worker 0)
+// The logins must already exist (scripts/create-test-logins.mjs makes them in the test project).
+const fs = require('fs')
+const path = require('path')
+const target = require('./lib/supabase-target.cjs')
+target.loadEnv()   // .env, or .env.test when E2E_TARGET=test
 const { createClient } = require('@supabase/supabase-js')
 
-const SUPABASE_URL = 'https://avilxuiacmtgeoxxhfhc.supabase.co'
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2aWx4dWlhY210Z2VveHhoZmhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NjExNzcsImV4cCI6MjA5NzQzNzE3N30.SpVc5ZX_yf6gMrCJLxY9CxDki7PhBj2vbENha7tWBrc'
+// The project's URL and anon key are read out of the shipped app (the test project's pair when E2E_TARGET=test), not kept as a third hard-coded copy.
+const { url: SUPABASE_URL, key: SUPABASE_KEY } = target.constantsOf(
+  target.retarget(fs.readFileSync(path.join(__dirname, '..', 'js', 'app-core.js'), 'utf8'), target.parseTarget()))
+const WORKER = Number(process.env.SEED_WORKER || 0)   // which parallel worker's account set to seed
 
 // The three test logins come from .env (git-ignored) and nowhere else. They were literals in this file
 // until 2026-10-18, and the repo is PUBLIC: the password of three real accounts in the live project sat in
 // four commits. Deleting the literal does not unpublish it from history, so treat the old value as public and
 // never reuse it. scripts/check-secrets.mjs now refuses a password or a non-anon key in a tracked file.
-const PT_EMAIL       = process.env.PT_EMAIL
-const PT_PASSWORD    = process.env.PT_PASSWORD
-const CLIENT_EMAIL   = process.env.CLIENT_EMAIL
-const CLIENT_PASSWORD = process.env.CLIENT_PASSWORD
+const { email: PT_EMAIL, password: PT_PASSWORD } = target.account('PT', WORKER)
+const { email: CLIENT_EMAIL, password: CLIENT_PASSWORD } = target.account('CLIENT', WORKER)
 
 // A SECOND, entirely unrelated coach. Added 2026-07-12 for the RLS audit harness.
 // Until this existed there was no way to test cross-COACH isolation at all — every RLS test the
@@ -25,8 +31,7 @@ const CLIENT_PASSWORD = process.env.CLIENT_PASSWORD
 // boundary that actually matters once beta puts strangers in the same database) was never once
 // exercised. This account owns NO data of its own here on purpose: the harness creates and destroys
 // its own fixtures at runtime rather than depending on shared seed rows (feedback_test_fixture_isolation).
-const PT2_EMAIL      = process.env.PT2_EMAIL
-const PT2_PASSWORD   = process.env.PT2_PASSWORD
+const { email: PT2_EMAIL, password: PT2_PASSWORD } = target.account('PT2', WORKER)
 
 const MISSING = Object.entries({ PT_EMAIL, PT_PASSWORD, CLIENT_EMAIL, CLIENT_PASSWORD, PT2_EMAIL, PT2_PASSWORD })
   .filter(([, v]) => !v).map(([k]) => k)
@@ -36,6 +41,10 @@ if (MISSING.length) {
 }
 
 async function signUpOrSignIn(db, email, password, fullName) {
+  // Sign in FIRST. With email confirmation on, signUp for an address that already exists returns a made-up user and no error (so it can't be used to probe
+  // for accounts), and this script would carry on with an id that is nobody's. A real login (create-test-logins.mjs makes them) always signs in.
+  const first = await db.auth.signInWithPassword({ email, password })
+  if (!first.error && first.data?.user) { console.log(`  Exists, signed in: ${email}`); return first.data }
   const { data: signUpData, error: signUpErr } = await db.auth.signUp({
     email, password,
     options: { data: { full_name: fullName } }
@@ -51,8 +60,35 @@ async function signUpOrSignIn(db, email, password, fullName) {
   return signInData
 }
 
+// The live schema's clients_guard_user_id() refuses any change of clients.user_id from the signed-in roles (only a privileged database role may set it), and
+// the profile role is set at account creation. So on the TEST project the seed does those writes with the service key (TEST_SUPABASE_SERVICE_KEY in .env.test,
+// the same key create-test-logins.mjs uses). It must belong to the project the URL points at, else this refuses.
+function serviceClientForTest() {
+  if (!target.targetIsTest()) return null
+  const key = process.env.TEST_SUPABASE_SERVICE_KEY
+  if (!key) throw new Error('E2E_TARGET=test needs TEST_SUPABASE_SERVICE_KEY in .env.test (the seed links clients to logins, which only the service role may do).')
+  let claims
+  try { claims = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')) } catch (e) { throw new Error('TEST_SUPABASE_SERVICE_KEY is not a readable token.') }
+  const urlRef = new URL(SUPABASE_URL).hostname.split('.')[0]
+  if (claims.role !== 'service_role' || claims.ref !== urlRef) throw new Error('TEST_SUPABASE_SERVICE_KEY is not the service_role key of the project this run points at; refusing.')
+  return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } })
+}
+
+// The app shows a consent screen until profiles.consented_at is set AND consent_policy_version equals the version it ships (PRIVACY_POLICY_VERSION in js/app-core.js),
+// so a login without both stalls there and every spec fails at sign-in. The live test accounts were stamped by hand. On the TEST project the seed stamps all three
+// logins, with the version READ from the app so a new policy version cannot leave it stale. Live: unchanged (nothing added).
+function consentFields() {
+  if (!target.targetIsTest()) return {}
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app-core.js'), 'utf8')
+  const m = src.match(/^const PRIVACY_POLICY_VERSION = '([^']+)'/m)
+  if (!m) throw new Error('PRIVACY_POLICY_VERSION not found in js/app-core.js; the seed cannot stamp consent.')
+  return { consented_at: new Date().toISOString(), consent_policy_version: m[1] }
+}
+
 async function run() {
   const db = createClient(SUPABASE_URL, SUPABASE_KEY)
+  const admin = serviceClientForTest()   // null on the live project
+  const writer = admin || db             // who writes the rows the guard protects
 
   // ── 1. Create PT account ────────────────────────────────────────────────────
   console.log('\n[1] PT account')
@@ -61,23 +97,35 @@ async function run() {
 
   // Sign in as PT and set role
   await db.auth.signInWithPassword({ email: PT_EMAIL, password: PT_PASSWORD })
-  await db.from('profiles').update({ full_name: 'Test Coach', role: 'coach' }).eq('id', ptId)
+  // starter_seeded: true like the live test accounts, so the app does not drop its ~40-exercise starter library into a fresh coach on first login.
+  const { error: ptProfErr } = await writer.from('profiles').update({ full_name: 'Test Coach', role: 'coach', starter_seeded: true, ...consentFields() }).eq('id', ptId)
+  if (admin && ptProfErr) throw new Error(`coach profile update failed: ${ptProfErr.message}`)
   console.log(`  PT user id: ${ptId}`)
 
   // ── 2. Exercise library ─────────────────────────────────────────────────────
   console.log('\n[2] Exercise library')
   const exercises = [
-    { name: 'Bench Press',    category: 'chest',     equipment: 'barbell', muscle_groups: ['chest', 'triceps'] },
-    { name: 'Squat',          category: 'legs',      equipment: 'barbell', muscle_groups: ['quads', 'glutes'] },
-    { name: 'Deadlift',       category: 'back',      equipment: 'barbell', muscle_groups: ['hamstrings', 'back'] },
-    { name: 'Pull-up',        category: 'back',      equipment: 'bodyweight', muscle_groups: ['lats', 'biceps'] },
-    { name: 'Overhead Press', category: 'shoulders', equipment: 'barbell', muscle_groups: ['shoulders', 'triceps'] },
-    { name: 'Row 500m',       category: 'cardio',    equipment: 'rower',   muscle_groups: ['back', 'legs'], exercise_type: 'cardio' },
+    // Columns as the live table has them (no `equipment`; the exercise kind is `metric_type`, default weight_reps).
+    // metric_type is given on EVERY row: a multi-row insert sends null for a key some rows lack, which beats the column default and breaks NOT NULL.
+    { name: 'Bench Press',    category: 'chest',     muscle_groups: ['chest', 'triceps'],     metric_type: 'weight_reps' },
+    { name: 'Squat',          category: 'legs',      muscle_groups: ['quads', 'glutes'],      metric_type: 'weight_reps' },
+    { name: 'Deadlift',       category: 'back',      muscle_groups: ['hamstrings', 'back'],   metric_type: 'weight_reps' },
+    { name: 'Pull-up',        category: 'back',      muscle_groups: ['lats', 'biceps'],       metric_type: 'weight_reps' },
+    { name: 'Overhead Press', category: 'shoulders', muscle_groups: ['shoulders', 'triceps'], metric_type: 'weight_reps' },
+    { name: 'Row 500m',       category: 'cardio',    muscle_groups: ['back', 'legs'], metric_type: 'cardio' },
+    // Added 2026-12-21 for the test project: 5 specs pick "Back Squat" by name (start-saves-draft, train-now-blank) and the live account has it.
+    { name: 'Back Squat',     category: 'legs',      muscle_groups: ['quads', 'glutes'],      metric_type: 'weight_reps' },
+    { name: 'Romanian Deadlift', category: 'legs',   muscle_groups: ['hamstrings', 'glutes'], metric_type: 'weight_reps' },
+    { name: 'Lat Pulldown',   category: 'back',      muscle_groups: ['lats', 'biceps'],       metric_type: 'weight_reps' },
+    { name: 'Plank',          category: 'core',      muscle_groups: ['core'],                 metric_type: 'timed_hold' },
   ]
   const { data: existingEx } = await db.from('exercises').select('name').eq('coach_id', ptId)
   const existingNames = new Set((existingEx || []).map(e => e.name))
   const toInsert = exercises.filter(e => !existingNames.has(e.name)).map(e => ({ ...e, coach_id: ptId }))
-  if (toInsert.length) await db.from('exercises').insert(toInsert)
+  if (toInsert.length) {
+    const { error: exErr } = await db.from('exercises').insert(toInsert)
+    if (exErr) throw new Error(`exercise insert failed: ${exErr.message}`)
+  }
   console.log(`  ${toInsert.length} exercises added (${existingNames.size} already existed)`)
 
   // ── 3. Workout template ─────────────────────────────────────────────────────
@@ -151,27 +199,114 @@ async function run() {
   const clientAuth = await signUpOrSignIn(db, CLIENT_EMAIL, CLIENT_PASSWORD, 'Test Client')
   const clientUserId = clientAuth.user.id
   await db.auth.signInWithPassword({ email: CLIENT_EMAIL, password: CLIENT_PASSWORD })
-  await db.from('profiles').update({ full_name: 'Test Client', role: 'client' }).eq('id', clientUserId)
+  const { error: clProfErr } = await writer.from('profiles').update({ full_name: 'Test Client', role: 'client', ...consentFields() }).eq('id', clientUserId)
+  if (admin && clProfErr) throw new Error(`client profile update failed: ${clProfErr.message}`)
   console.log(`  Client user id: ${clientUserId}`)
 
   // ── 5. Client record (as PT) ────────────────────────────────────────────────
   console.log('\n[5] Client record')
   await db.auth.signInWithPassword({ email: PT_EMAIL, password: PT_PASSWORD })
   let clientId
-  const { data: existingC } = await db.from('clients').select('id').eq('coach_id', ptId).eq('email', CLIENT_EMAIL).single()
+  const { data: existingC } = await writer.from('clients').select('id').eq('coach_id', ptId).eq('email', CLIENT_EMAIL).maybeSingle()
   if (existingC) {
     clientId = existingC.id
     // Make sure user_id is linked
-    await db.from('clients').update({ user_id: clientUserId }).eq('id', clientId)
+    const { error: linkErr } = await writer.from('clients').update({ user_id: clientUserId }).eq('id', clientId)
+    if (admin && linkErr) throw new Error(`client link failed: ${linkErr.message}`)
     console.log('  Client record exists, user_id linked')
   } else {
-    const { data: c } = await db.from('clients').insert({
+    const { data: c, error: cErr } = await writer.from('clients').insert({
       coach_id: ptId, user_id: clientUserId,
       full_name: 'Test Client', email: CLIENT_EMAIL,
       status: 'active', phone: '+44 7700 000001'
     }).select('id').single()
+    if (cErr || !c) throw new Error(`client record insert failed: ${cErr ? cErr.message : 'no row returned'}`)
     clientId = c.id
     console.log(`  Client record created: ${clientId}`)
+  }
+
+  // ── 5b. MASTER ACCOUNT rows (the TEST project only) ─────────────────────────
+  // 63 spec files (207 uses) rely on the coach account having a PERSONAL record, window._soloClientId (js/app-core.js loadUserInfo). clients.user_id is UNIQUE
+  // (clients_user_id_idx), so a login has ONE row: the coach's is the personal one (coach_id null), never also a coached self-row. On the live project it was made by
+  // hand, so this runs only for E2E_TARGET=test. Errors are reported, never swallowed.
+  if (target.targetIsTest()) {
+    console.log('\n[5b] Master account row')
+    // A coached self-row (coach_id = own id) would take the login's only slot and leave no personal row: remove one if an earlier run made it.
+    const { data: selfRows, error: selfErr } = await writer.from('clients').select('id').eq('user_id', ptId).eq('coach_id', ptId)
+    if (selfErr) throw new Error(`self-row lookup failed: ${selfErr.message}`)
+    for (const r of selfRows || []) {
+      const { error: delErr } = await writer.from('clients').delete().eq('id', r.id).eq('user_id', ptId).eq('coach_id', ptId)
+      if (delErr) throw new Error(`self-row removal failed: ${delErr.message}`)
+      console.log('  removed a coached self-row (a login has one clients row; the coach\'s is the personal one)')
+    }
+    const { data: found, error: findErr } = await writer.from('clients').select('id').eq('user_id', ptId).is('coach_id', null).limit(1)
+    if (findErr) throw new Error(`personal record lookup failed: ${findErr.message}`)
+    let personalId = found?.[0]?.id
+    if (found?.length) console.log('  personal record exists')
+    else {
+      const { data: made, error: insErr } = await writer.from('clients').insert({ coach_id: null, user_id: ptId, full_name: 'Test Coach', email: PT_EMAIL, status: 'active' }).select('id').single()
+      if (insErr || !made) throw new Error(`personal record insert failed: ${insErr ? insErr.message : 'no row returned'}`)
+      personalId = made.id
+      console.log('  personal record created')
+    }
+
+    // ── 5c. The personal library (the TEST project only) ──────────────────────
+    // Made to look like the live E2E coach, which was read 2026-12-21 (counts only): about a dozen personal workouts, a few personal exercises, ONE coached client,
+    // NO running plan, NO weigh-ins. Specs that skip on those gaps skip on live too, so the seed must not fill them: a plan on the test client switched on two
+    // client-workout specs whose accordion clicks are stale (the first phase is already open), which live never runs. Errors are thrown, and a re-run adds nothing twice.
+    console.log('\n[5c] Personal library')
+
+    // Remove what an earlier version of this step added that live does not have: a second client, seeded plans (with their client copies) and the personal weigh-ins.
+    const cleanup = async (label, q) => { const { error } = await q; if (error) throw new Error(`cleanup (${label}) failed: ${error.message}`) }
+    await cleanup('plan assignments', db.from('client_programs').delete().in('client_id', [clientId, personalId]))
+    await cleanup('client copies', db.from('workout_templates').delete().eq('coach_id', ptId).in('client_id', [clientId, personalId]))
+    await cleanup('seeded plans', db.from('programs').delete().eq('coach_id', ptId).like('name', 'Seeded % Block'))
+    await cleanup('personal weigh-ins', db.from('weight_logs').delete().eq('client_id', personalId))
+    await cleanup('second client', writer.from('clients').delete().eq('coach_id', ptId).eq('full_name', 'Test Client Extra').is('user_id', null))
+
+    // The personal view lists and offers only is_personal rows (Your workouts, the exercise picker); 5 specs pick "Back Squat" by name from that picker.
+    const personalEx = [['Back Squat', 'legs', ['quads', 'glutes'], 'weight_reps'], ['Bench Press', 'chest', ['chest', 'triceps'], 'weight_reps'], ['Deadlift', 'back', ['hamstrings', 'back'], 'weight_reps'],
+      ['Overhead Press', 'shoulders', ['shoulders', 'triceps'], 'weight_reps'], ['Pull-up', 'back', ['lats', 'biceps'], 'weight_reps'], ['Romanian Deadlift', 'legs', ['hamstrings', 'glutes'], 'weight_reps'], ['Plank', 'core', ['core'], 'timed_hold']]
+    const { data: havePx, error: havePxErr } = await db.from('exercises').select('name').eq('coach_id', ptId).eq('is_personal', true)
+    if (havePxErr) throw new Error(`personal exercise lookup failed: ${havePxErr.message}`)
+    const havePxNames = new Set((havePx || []).map(e => e.name))
+    const newPx = personalEx.filter(([n]) => !havePxNames.has(n)).map(([name, category, muscle_groups, metric_type]) => ({ coach_id: ptId, is_personal: true, name, category, muscle_groups, metric_type }))
+    if (newPx.length) {
+      const { error: pxErr } = await db.from('exercises').insert(newPx)
+      if (pxErr) throw new Error(`personal exercises insert failed: ${pxErr.message}`)
+    }
+    console.log(`  ${newPx.length} personal exercises added`)
+
+    // About a dozen personal workouts, so the Workouts page is long enough to scroll (audit-back-and-address:92 scrolls it).
+    const { data: libEx, error: libExErr } = await db.from('exercises').select('id, name').eq('coach_id', ptId).eq('is_personal', false)
+    if (libExErr) throw new Error(`exercise lookup failed: ${libExErr.message}`)
+    const lib = Object.fromEntries((libEx || []).map(e => [e.name, e.id]))
+    const extraTemplates = [
+      ['Pull Day A', ['Deadlift', 'Pull-up']], ['Legs Day A', ['Back Squat', 'Romanian Deadlift']], ['Upper Body B', ['Bench Press', 'Lat Pulldown']],
+      ['Lower Body B', ['Squat', 'Romanian Deadlift']], ['Full Body A', ['Back Squat', 'Overhead Press']], ['Full Body B', ['Deadlift', 'Bench Press']],
+      ['Push Day B', ['Overhead Press', 'Bench Press']], ['Pull Day B', ['Lat Pulldown', 'Pull-up']], ['Core and Conditioning', ['Plank', 'Row 500m']],
+      ['Strength Test Day', ['Back Squat', 'Deadlift']],
+    ]
+    // An earlier run made some of these as coach-library rows; the personal list reads only is_personal ones.
+    const { error: fixErr } = await db.from('workout_templates').update({ is_personal: true }).eq('coach_id', ptId).is('client_id', null).in('name', extraTemplates.map(t => t[0])).eq('is_personal', false)
+    if (fixErr) throw new Error(`personal flag update failed: ${fixErr.message}`)
+    const { data: haveT, error: haveTErr } = await db.from('workout_templates').select('name').eq('coach_id', ptId).is('client_id', null)
+    if (haveTErr) throw new Error(`template lookup failed: ${haveTErr.message}`)
+    const haveNames = new Set((haveT || []).map(t => t.name))
+    let madeT = 0
+    for (const [tName, exNames] of extraTemplates) {
+      if (haveNames.has(tName)) continue
+      const { data: t, error: tErr } = await db.from('workout_templates').insert({ coach_id: ptId, name: tName, description: 'Seeded for the test project', is_personal: true }).select('id').single()
+      if (tErr || !t) throw new Error(`template "${tName}" insert failed: ${tErr ? tErr.message : 'no row'}`)
+      const rows = exNames.map((n, i) => ({
+        template_id: t.id, exercise_id: lib[n] || null, exercise_name: n, exercise_type: 'strength', metric_type: n === 'Plank' ? 'timed_hold' : n === 'Row 500m' ? 'cardio' : 'weight_reps',
+        order_index: i, sets_json: [{ repsMin: '8', repsMax: '8', weight: '60', restMin: '90' }, { repsMin: '8', repsMax: '8', weight: '60', restMin: '90' }],
+      }))
+      const { error: teErr } = await db.from('workout_template_exercises').insert(rows)
+      if (teErr) throw new Error(`template "${tName}" exercises insert failed: ${teErr.message}`)
+      madeT++
+    }
+    console.log(`  ${madeT} personal workouts added (${extraTemplates.length - madeT} already existed)`)
   }
 
   // ── 6. Goals ────────────────────────────────────────────────────────────────
@@ -307,7 +442,7 @@ async function run() {
   const pt2Auth = await signUpOrSignIn(db, PT2_EMAIL, PT2_PASSWORD, 'Test Coach Two')
   const pt2Id = pt2Auth.user.id
   await db.auth.signInWithPassword({ email: PT2_EMAIL, password: PT2_PASSWORD })
-  const { error: p2Err } = await db.from('profiles').update({ full_name: 'Test Coach Two', role: 'coach' }).eq('id', pt2Id)
+  const { error: p2Err } = await writer.from('profiles').update({ full_name: 'Test Coach Two', role: 'coach', starter_seeded: true, ...consentFields() }).eq('id', pt2Id)
   if (p2Err) throw new Error('PT2 profile update failed: ' + p2Err.message)
   console.log(`  PT2 user id: ${pt2Id}`)
 

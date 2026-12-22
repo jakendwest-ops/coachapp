@@ -1,12 +1,8 @@
-require('dotenv').config()
-
-const PT_EMAIL     = process.env.PT_EMAIL
-const PT_PASSWORD  = process.env.PT_PASSWORD
-const CLIENT_EMAIL = process.env.CLIENT_EMAIL
-const CLIENT_PASSWORD = process.env.CLIENT_PASSWORD
-// A second, entirely unrelated coach — the other tenant. Added 2026-07-12 for the RLS audit.
-const PT2_EMAIL    = process.env.PT2_EMAIL
-const PT2_PASSWORD = process.env.PT2_PASSWORD
+// .env, or .env.test when E2E_TARGET=test (scripts/lib/supabase-target.cjs). The accounts are looked up per login, by parallel worker:
+// worker 0 keeps PT_EMAIL / PT_PASSWORD and friends, worker i > 0 reads the same names with _i appended.
+const { loadEnv, account } = require('../scripts/lib/supabase-target.cjs')
+loadEnv()
+// A second, entirely unrelated coach (PT2) — the other tenant. Added 2026-07-12 for the RLS audit.
 
 async function loginAs(page, email, password) {
   await page.goto('/')
@@ -54,7 +50,8 @@ async function loginAsPT(page) {
 
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('_activeView', 'coach'))
-  await loginAs(page, PT_EMAIL, PT_PASSWORD)
+  const pt = account('PT')
+  await loginAs(page, pt.email, pt.password)
   // #app-shell is visible before loadUserInfo finishes rendering the dashboard.
   // Wait for the PT dashboard h1 — only renders after loadUserInfo completes.
   await ptReady(page)
@@ -65,7 +62,8 @@ const clientReady = (page) => page.waitForSelector('h1:has-text("Hi,")', { timeo
 async function loginAsClient(page) {
   if (await injectSession(page, 'client', clientReady)) return
 
-  await loginAs(page, CLIENT_EMAIL, CLIENT_PASSWORD)
+  const cl = account('CLIENT')
+  await loginAs(page, cl.email, cl.password)
   // #app-shell is visible before renderClientDashboard finishes (it shows a "Loading…"
   // placeholder first, then swaps in the real dashboard once several parallel Supabase
   // fetches resolve) — same race loginAsPT already guards against below. Without this,
@@ -92,7 +90,8 @@ async function loginAsPT2(page) {
 
   await page.goto('/')
   await page.evaluate(() => localStorage.setItem('_activeView', 'coach'))
-  await loginAs(page, PT2_EMAIL, PT2_PASSWORD)
+  const pt2 = account('PT2')
+  await loginAs(page, pt2.email, pt2.password)
   await pt2Ready(page)
 }
 

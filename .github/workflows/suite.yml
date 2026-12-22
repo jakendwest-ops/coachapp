@@ -1,0 +1,81 @@
+name: Full suite on the test project
+
+# The whole Playwright suite, split four ways, each part on its own GitHub computer, against the SEPARATE test Supabase project
+# (never the live one). Started by hand only (2026-12-22, release-speed plan: docs/superpowers/plans/2026-12-21-release-speed-test-project.md).
+#
+# WHY. On Jake's 4-core laptop the suite takes about 1.7 h and two parallel workers barely help (1.5 h, with load timeouts): the
+# machine, not the database, is the limit. This public repo gets GitHub's computers free, and the test project already has one
+# account set per part (set 0-3), so four parts can run at once without touching each other or the live database.
+#
+# This replaces the 2026-09-27 "no browser tests in CI" rule only for this workflow: that rule existed because CI shared ONE live
+# account with local runs. Here nothing is shared with live. Do NOT run the suite locally against the test project while this
+# workflow is running: a local run uses account set 0 as well.
+#
+# The workflow reads ONE secret, TEST_ENV_FILE: the content of .env.test WITHOUT the service key (the test project's address and
+# anon key, which the app itself ships, plus the throwaway test logins). It is written to .env.test inside the job.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, on the whole test project: two runs would both use account sets 0-3.
+concurrency:
+  group: test-project
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    name: Part ${{ matrix.shard }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, offset: 0 }
+          - { shard: 2, offset: 1 }
+          - { shard: 3, offset: 2 }
+          - { shard: 4, offset: 3 }
+    env:
+      E2E_TARGET: test
+      E2E_WORKERS: '1'
+      # This part logs in as account set <offset> (PT_EMAIL_<offset> ...), so no two parts share a login.
+      E2E_WORKER_OFFSET: ${{ matrix.offset }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Write .env.test from the secret
+        env:
+          TEST_ENV_FILE: ${{ secrets.TEST_ENV_FILE }}
+        run: |
+          if [ -z "$TEST_ENV_FILE" ]; then echo "::error::The TEST_ENV_FILE secret is not set."; exit 1; fi
+          printf '%s\n' "$TEST_ENV_FILE" > .env.test
+          # Belt and braces: the service key must never be in this file.
+          if grep -q '^TEST_SUPABASE_SERVICE_KEY=' .env.test; then echo "::error::TEST_ENV_FILE contains the service key. Remove it."; exit 1; fi
+
+      - name: Run this part of the suite
+        run: npx playwright test --shard=${{ matrix.shard }}/4
+
+      # Screenshots and the failure notes only. Traces and videos are left out on purpose: a trace carries request headers, and this
+      # repo is public.
+      - name: Keep failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures-part-${{ matrix.shard }}
+          path: |
+            test-results/**/*.png
+            test-results/**/error-context.md
+          retention-days: 7
+          if-no-files-found: ignore
