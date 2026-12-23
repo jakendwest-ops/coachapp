@@ -22,6 +22,10 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// No inherited GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE: in a pre-push hook run from a LINKED worktree they point at the real repo, and `git init` below then
+// re-initialised it and set core.bare=true in the shared config (2026-12-23; the same fault scripts/check-secrets.selftest.mjs had on 2026-10-29).
+for (const k of Object.keys(process.env)) if (k.startsWith('GIT_')) delete process.env[k]
+
 const CHECK = join(dirname(fileURLToPath(import.meta.url)), 'check-spec-hygiene.mjs')
 
 function makeRepo (specs, { noTestsDir = false, gitignore = null } = {}) {
