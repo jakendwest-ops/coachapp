@@ -25,6 +25,11 @@
 // commit being released, so that commit has to be on GitHub first: --push pushes master before the suite (that never deploys); without it,
 // push master yourself. Those tests never touch the live database, so scripts/check-live-database.mjs checks it here meanwhile.
 // --laptop runs the suite on this computer against the live project instead, as before: for when GitHub cannot.
+//
+// ORDER WITH --push (2026-12-23: v2026.12.9 took 67 minutes, most of it the same checks again). The quick code checks run once, here, before
+// anything is pushed. Then, side by side: GitHub's full code checks and the full suite, and here the live database and what only this computer can check
+// (scripts/check-laptop-only.mjs). All must be green before the tag exists. Every push after the checks carries the same code, so it and
+// its GitHub run only scan for secrets, once scripts/already-checked.mjs has proved that.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 import { execFileSync, execSync, spawn } from 'node:child_process'
@@ -66,7 +71,7 @@ const doPush = process.argv.includes('--push')
 // runs at tag time — so writing honest notes means either guessing the numbers or throwing away a
 // 30-minute run. With --record you verify first, read the real numbers, write the notes (docs/ does
 // not change the code fingerprint), then tag reusing the receipt. It is not a bypass: it runs
-// exactly the same checks.sh and full suite, and writes exactly the same receipt.
+// checks.sh in FULL mode here and the same full suite, and writes the same receipt.
 const recordOnly = process.argv.includes('--record')
 const onLaptop = process.argv.includes('--laptop')
 
@@ -109,9 +114,8 @@ const said = (e) => String(e?.stderr || e?.message || e).split('\n').map(l => l.
 // Starts the four parts on GitHub for `sha`, which must be the tip of master there. -> { runId } or { why }.
 const startGithubSuite = (sha, layout) => {
   try {
-    if (doPush) execFileSync('git', ['push', 'origin', `${sha}:refs/heads/master`], { stdio: 'inherit' })
     const there = git('ls-remote', 'origin', 'refs/heads/master').split(/\s/)[0]
-    if (there !== sha) return { why: `GitHub's master is at ${there.slice(0, 7)}, not ${sha.slice(0, 7)}: push master first (that does not deploy), or add --push` }
+    if (there !== sha) return { why: `GitHub's master is at ${there.slice(0, 7)}, not ${sha.slice(0, 7)}: push master first (that does not deploy)${recordOnly ? '' : ', or add --push'}` }
     const runId = runIdFrom(gh('workflow', 'run', 'suite.yml', '--ref', 'master', '-f', `layout=${layout}`))
     return runId ? { runId } : { why: 'GitHub did not say which run it started' }
   } catch (e) { return { why: said(e) } }
@@ -140,9 +144,19 @@ const finishGithubSuite = async (runId, sha, expected) => {
 }
 
 // The live database: every function the app calls is there, and two short spec files pass on it as the test accounts.
-const checkLiveDatabase = () => {
-  try { execFileSync(process.execPath, ['scripts/check-live-database.mjs'], { stdio: 'inherit', timeout: 15 * 60 * 1000 }); return true } catch { return false }
+const passesHere = (script) => {
+  try { execFileSync(process.execPath, [script], { stdio: 'inherit', timeout: 15 * 60 * 1000 }); return true } catch { return false }
 }
+const checkLiveDatabase = () => passesHere('scripts/check-live-database.mjs')
+
+// GitHub's own full code checks on `head`. Asked once; the answer is kept.
+const askGithubForCheck = (sha) => async () => JSON.parse(execFileSync('gh',
+  ['run', 'list', '--workflow', 'deploy.yml', '--commit', sha, '--branch', 'master', '--event', 'push',
+    '--json', 'databaseId,status,conclusion', '--limit', '10'],
+  { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }))
+let githubCheckAnswer = null
+const githubCheck = async () => (githubCheckAnswer ??= await waitForGreenCheck({ ask: askGithubForCheck(head), sleep: pause, log: console.log, timeoutMs: 30 * 60 * 1000, maxAskFailures: 30 }))
+const RERUN = (id) => `gh run view ${id || '<run id>'} --log-failed   (only a hiccup? gh run rerun ${id || '<run id>'} --failed, wait for green, run this again)`
 
 // One line per path: its git tree/blob hash at HEAD, or 'absent'. Compared verbatim.
 // suite.yml too: it decides how the suite runs. (Not in CODE_PATHS: REVIEW_PATHS already has all of .github.)
@@ -306,11 +320,22 @@ if (failed) {
 }
 
 // 6. checks.sh ----------------------------------------------------------------------------------
+// With --push it runs in FAST mode here and in FULL mode on GitHub, on this commit (githubCheck() below waits for that). It is run by name, not left to
+// the pre-push hook: the hook is not in the repo, so a fresh clone has none. A push of code that has just passed here is a repeat, which checks.sh
+// proves for itself (scripts/already-checked.mjs) before it does only the secrets scan.
+const checksOnGithub = doPush && !onLaptop
+const CHECKED_PUSH = { stdio: 'inherit', env: { ...process.env, CHECKED_PUSH: '1' } }
+const pushCode = () => {
+  try { execFileSync('git', ['push', 'origin', `${head}:refs/heads/master`], CHECKED_PUSH) } catch {
+    console.log(`\n  ✗ the push of the code was refused (see above) — ${version} NOT tagged. Fix it, then run this again.\n`)
+    process.exit(1)
+  }
+}
 try {
-  // CI=true puts checks.sh in FULL mode (the SQL mutation self-test runs) and keeps its browser smoke run
+  // Without --push (or with --laptop) CI=true puts checks.sh in FULL mode (the SQL mutation self-test runs) and keeps its browser smoke run
   // off — this script runs the FULL suite immediately below, of which the smoke run is a strict subset.
-  execSync('sh scripts/checks.sh', { stdio: 'pipe', env: { ...process.env, CI: 'true' } })
-  pass('checks.sh green (its smoke gate skipped — the full suite below supersedes it)')
+  execSync('sh scripts/checks.sh', { stdio: 'pipe', env: { ...process.env, CI: checksOnGithub ? '' : 'true', CHECKED_PUSH: '' } })
+  pass(checksOnGithub ? 'quick code checks green; GitHub runs the full ones next' : 'checks.sh green (its smoke gate skipped — the full suite below supersedes it)')
 } catch (e) {
   fail('checks.sh failed', 'the static gate does not pass.', 'sh scripts/checks.sh')
   // STOP HERE too (Jake, 2026-12-08). This used to fall through to the ~1.7 h suite and only report the
@@ -327,6 +352,8 @@ try {
 `)
   process.exit(1)
 }
+
+if (checksOnGithub) pushCode()
 
 // 7. The FULL suite, on this exact commit -------------------------------------------------------
 // Not the 2-spec smoke run (off on a push since 2026-09-27). That run was always insufficient — a spec
@@ -355,6 +382,15 @@ if (existsSync(RECEIPT)) {
     }
   } catch { /* a corrupt receipt is simply no receipt */ }
 }
+// What GitHub cannot check, when it is GitHub that runs the full code checks. (Otherwise checks.sh ran in FULL mode here, which includes it.)
+const checkHere = () => {
+  if (!checkLiveDatabase()) { fail('the live-database check failed', LIVE_WHY, 'node scripts/check-live-database.mjs'); return false }
+  pass('the live database has what this code needs')
+  if (!checksOnGithub) return true
+  if (!passesHere('scripts/check-laptop-only.mjs')) { fail('a check only this computer can run failed', 'see the lines above.', 'node scripts/check-laptop-only.mjs'); return false }
+  pass('the checks only this computer can run are green')
+  return true
+}
 const LIVE_WHY = 'a release does not ship to a database that is missing something it needs.'
 const recordGreen = (summary) => {
   // The receipt describes HEAD's code; if HEAD moved, that is not what was tested. (On GitHub the run is of `head`.)
@@ -366,9 +402,7 @@ const recordGreen = (summary) => {
 }
 if (suiteOk || onLaptop) {
   // Never part of the receipt: the live database can change while the code does not.
-  if (checkLiveDatabase()) pass('the live database has what this code needs')
-  else fail('the live-database check failed', LIVE_WHY, 'node scripts/check-live-database.mjs')
-  if (!suiteOk && !failed) {
+  if (checkHere() && !suiteOk) {
     console.log('  … running the full suite on this computer (about 1.6 hours)')
     const { code, out } = await runSuite()
     if (code === 0) recordGreen(summariseSuite(out))
@@ -383,12 +417,16 @@ if (suiteOk || onLaptop) {
   const started = failed ? null : startGithubSuite(head, layout)
   if (started?.why) fail('the full suite did not start on GitHub', started.why, 'fix that; if GitHub itself is down, --laptop runs it here (about 1.6 hours)')
   if (started?.runId) {
-    console.log(`  … full suite started on GitHub (run ${started.runId}, about 15 minutes); checking the live database meanwhile`)
-    if (!checkLiveDatabase()) {
-      fail('the live-database check failed', LIVE_WHY, 'node scripts/check-live-database.mjs')
+    console.log(`  … full suite started on GitHub (run ${started.runId}, about 15 minutes); checking here meanwhile`)
+    let ok = checkHere()
+    if (ok && checksOnGithub) {
+      const check = await githubCheck()
+      ok = mayPushTag(check)
+      if (!ok) fail("GitHub's code checks are not green", `${check.why}.`, RERUN(check.runId))
+    }
+    if (!ok) {
       try { gh('run', 'cancel', started.runId) } catch { /* it ends by itself */ }
     } else {
-      pass('the live database has what this code needs')
       const verdict = await finishGithubSuite(started.runId, head, expected)
       if (verdict.ok) recordGreen(verdict.summary)
       else fail('no green full suite', `${verdict.why}.`, `gh run view ${started.runId} --web   (a failed test: gh run view ${started.runId} --log-failed)`)
@@ -414,16 +452,13 @@ if (recordOnly) {
   process.exit(0)
 }
 
-// The first push started GitHub's own check on this code. Read it BEFORE tagging: a red one means the tag could never deploy, and its number would be spent.
-const askGithubForCheck = (sha) => async () => JSON.parse(execFileSync('gh',
-  ['run', 'list', '--workflow', 'deploy.yml', '--commit', sha, '--branch', 'master', '--event', 'push',
-    '--json', 'databaseId,status,conclusion', '--limit', '10'],
-  { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }))
+// With --push, GitHub's own check on this code must be green BEFORE tagging, on every path: it is the full code check, and a red one means the tag could
+// never deploy, so its number would be spent.
 if (doPush) {
-  execFileSync('git', ['push', 'origin', `${head}:refs/heads/master`], { stdio: 'inherit' })   // already there after a GitHub suite; not after a receipt or --laptop
-  const early = await waitForGreenCheck({ ask: askGithubForCheck(head), sleep: pause, log: console.log })
+  if (!checksOnGithub) pushCode()   // --laptop: not there yet
+  const early = await githubCheck()
   if (!mayPushTag(early)) {
-    console.log(`\n  ✗ GitHub's check on ${head.slice(0, 7)} is not green (${early.why}) — ${version} NOT tagged.\n    Look:  gh run view ${early.runId || '<run id>'} --log-failed\n`)
+    console.log(`\n  ✗ GitHub's check on ${head.slice(0, 7)} is not green (${early.why}) — ${version} NOT tagged.\n    Look:  ${RERUN(early.runId)}\n`)
     process.exit(1)
   }
   pass("GitHub's code-quality check is green on this code")
@@ -452,7 +487,7 @@ if (notesWantAuto) {
     `  release gate's own run, ${suite.at.slice(0, 10)}, on \`${String(suite.sha).slice(0, 7)}\` (filled in by \`release.mjs\`).`,
     `- **Flaky** (failed once, passed on retry): ${s.flakyTests.length ? '\n' + s.flakyTests.map(t => `  - \`${t}\``).join('\n') : 'none.'}`,
     `- **Live database:** every function the app calls is there, and two spec files passed on it with nothing skipped (\`scripts/check-live-database.mjs\`).`,
-    `- **checks.sh:** green in FULL mode (mutation self-test included; the smoke run is superseded by the full suite).`,
+    `- **checks.sh:** green in FULL mode (mutation self-tests included)${checksOnGithub ? ', on GitHub, with its laptop-only part run here' : ''}.`,
     `- **Commits:** \`${range}\` (${commits}), plus this notes commit.`,
   ].join('\n')
   writeFileSync(notesPath, readFileSync(notesPath, 'utf8').replace(AUTO, filled))
@@ -470,7 +505,7 @@ console.log(`\n  Tagged ${version} at ${tagAt.slice(0, 7)}.`)
 
 // The deploy job has `needs: check` (deploy.yml), so a tag whose GitHub check is red is pushed, announced, and never deploys --
 // v2026.09.12 (2026-10-03): the whole local gate passed, the tag went up, a Node-22-only failure kept GitHub's check red, nothing
-// shipped and nothing said so. So push master FIRST (a branch push runs the same checks and cannot deploy), wait for that run, and
+// shipped and nothing said so. So push master FIRST (a branch push cannot deploy, and its check is the full one or proves this code already passed it), wait for that run, and
 // push the tag only if it passed. `gh` missing, signed out, or silent for 20 minutes means "could not confirm": the tag stays LOCAL
 // and the script says how to finish -- never "push anyway". The wait loop, the verdict and the can-push decision live in
 // scripts/lib/ci-verdict.mjs, where tests-node drives every path with a fake GitHub; tests-node/ci-verdict.test.mjs also pins the
@@ -478,7 +513,7 @@ console.log(`\n  Tagged ${version} at ${tagAt.slice(0, 7)}.`)
 // `tagAt` is a full 40-character sha: `gh run list --commit` finds nothing for an abbreviated one. --workflow keeps another
 // push-triggered workflow, if one is ever added, from masking a red check.
 if (doPush) {
-  try { execFileSync('git', ['push', 'origin', 'master'], { stdio: 'inherit' }) } catch {
+  try { execFileSync('git', ['push', 'origin', 'master'], CHECKED_PUSH) } catch {
     console.log(`\n  ✗ The push of master was refused. ${version} is tagged HERE only, at ${tagAt.slice(0, 7)}. Nothing is live. To finish:`)
     console.log(`    git push origin master   # then wait until  gh run list --limit 2  shows the check green`)
     console.log(`    git push origin ${version}\n`)
@@ -495,7 +530,7 @@ if (doPush) {
     console.log(`    filled in and pushed for the old commit, so running this script again under the same number would keep stale numbers.\n`)
     process.exit(1)
   }
-  execFileSync('git', ['push', 'origin', version], { stdio: 'inherit' })
+  execFileSync('git', ['push', 'origin', version], CHECKED_PUSH)
   console.log(`\n  Pushed. GitHub's check was green; the tag now triggers the deploy job — confirm it went out:  gh run watch\n`)
 } else {
   console.log(`\n  NOT pushed. Deploying is deliberate. To ship it:\n`)

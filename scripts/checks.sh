@@ -5,14 +5,26 @@
 #
 # TWO MODES (2026-09-27, Jake: "make the commit and push cycle easy again").
 #   FAST (a local `git push`, the default): every static check, but NOT the browser smoke run (5.0 min) and NOT the
-#     SQL mutation self-test (45 s). Measured the same day: ~7 min per push -> 51 s. A push no longer deploys (only a
+#     SQL mutation self-test (45 s). Measured the same day: ~7 min per push -> 51 s (about 4.5 min by 2026-12-23). A push no longer deploys (only a
 #     release tag does), and both skipped steps still run before anything ships.
-#   FULL (CI=true, i.e. GitHub Actions and scripts/release.mjs, or CHECKS_FULL=1 by hand): everything, including the
-#     mutation self-test. The browser tests then run as the FULL suite inside release.mjs.
+#   FULL (CI=true, i.e. GitHub Actions, and scripts/release.mjs without --push or with --laptop; or CHECKS_FULL=1 by hand): everything, including the
+#     mutation self-tests. `release.mjs --push` runs FAST here, FULL on GitHub, and here what GitHub cannot (scripts/check-laptop-only.mjs). The browser tests then run as the FULL suite inside release.mjs.
 #   CHECKS_SMOKE=1 puts the 2-spec browser smoke run back into a local push, for a push you want browser-checked.
 # Git's hook variables (GIT_DIR and friends) are dropped for everything below. Pushing from a linked worktree, they point at the REAL repo, and a
 # self-test's `git init` in a temp folder re-initialised that instead: core.bare=true, git unusable in the main folder (2026-10-29, 2026-12-23).
 unset $(git rev-parse --local-env-vars 2>/dev/null)
+
+# A REPEAT OF CODE THAT JUST PASSED (2026-12-23). release.mjs sets CHECKED_PUSH=1 on its pushes, after running this script. If it passed on
+# this very commit, or on the one under it and only one release-notes file differs, only the secrets scan runs. Anything else runs everything.
+if [ "${CHECKED_PUSH}" = "1" ] && [ "${CI}" != "true" ]; then
+  if checked=$(node scripts/already-checked.mjs --local); then
+    echo "=== Same code as $(printf '%.7s' "$checked"), which passed: scanning for secrets only ==="
+    node scripts/check-secrets.mjs && node scripts/check-secrets.mjs --since "$checked"
+    exit $?
+  fi
+fi
+# What this run will have checked, if nothing is uncommitted (recorded at the end, only on a pass).
+CHECKED_SHA=$(node scripts/already-checked.mjs --begin 2>/dev/null)
 
 if [ "${CI}" = "true" ] || [ "${CHECKS_FULL}" = "1" ]; then FULL=1; else FULL=0; fi
 
@@ -766,12 +778,10 @@ fi
 if [ "$FULL" = "1" ]; then
   if [ -d "$HOME/.claude/state" ]; then
     echo "Running the session hooks' self-tests..."
-    for t in .claude/hooks/guardrails.selftest.mjs scripts/check-guardrails-worktree.selftest.mjs .claude/hooks/os-lint.selftest.mjs; do
-      if ! node "$t" > /dev/null 2>&1; then
-        node "$t" 2>&1 | grep -E "FAIL|misbehaved|Error" | sed "s/^/    /"
-        fail "$t FAILED -- a hook no longer behaves as its own test says it must. See the lines above."
-      fi
-    done
+    # The list is in scripts/check-laptop-only.mjs, which a release runs here while GitHub does the rest.
+    if ! node scripts/check-laptop-only.mjs --hooks; then
+      fail "a hook no longer behaves as its own test says it must. See the lines above."
+    fi
   else
     echo "  [skip] session hooks' self-tests -- this machine has no ~/.claude/state (they are anchored to the developer's machine)"
   fi
@@ -968,6 +978,7 @@ if [ "$ERRORS" -gt 0 ]; then
   echo ""
   exit 1
 else
+  [ -n "$CHECKED_SHA" ] && node scripts/already-checked.mjs --record "$CHECKED_SHA" 2>/dev/null
   echo "=== All checks passed. ==="
   echo ""
   exit 0

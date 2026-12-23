@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read      # to look up this workflow's own earlier result ("Did this code already pass?")
   pages: write
   id-token: write
 
@@ -49,8 +50,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
+          # No npm cache: with the install skipped (below) and nothing cached, setup-node's own clean-up step can fail the job.
+
+      # A release pushes the code, then its notes, then the tag: the same code three times. The full checks run on the first; the others are let through
+      # only if that run was green and nothing but one release-notes file differs (scripts/lib/already-checked.mjs). Any doubt runs everything.
+      - name: Did this code already pass?
+        id: passed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if base=$(node scripts/already-checked.mjs --github); then
+            echo "Same code as $base, which passed. Only the release notes differ."
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install dependencies
+        if: steps.passed.outputs.base == ''
         run: npm ci
 
       # A tag can be pushed at any commit, and the deploy job trusts it. The full-suite, review-marker
@@ -69,7 +85,14 @@ jobs:
           fi
           echo "$f present."
 
+      - name: Scan the release notes for secrets
+        if: steps.passed.outputs.base != ''
+        env:
+          BASE: ${{ steps.passed.outputs.base }}
+        run: node scripts/check-secrets.mjs && node scripts/check-secrets.mjs --since "$BASE"
+
       - name: Run checks
+        if: steps.passed.outputs.base == ''
         env:
           # On a push-triggered run, origin/master IS the commit just pushed, so diffing against it is
           # always empty and rule 3 would report a pass on every push. github.event.before is the true

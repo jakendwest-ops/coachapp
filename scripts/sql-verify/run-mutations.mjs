@@ -78,7 +78,10 @@ const run = (verifier, key) => new Promise((resolve) => {
 
 const skipped = SUITES.filter(s => s.requires && !existsSync(s.requires))
 for (const s of skipped) console.log(`SKIPPED suite "${s.name}": ${s.requires} is not present in this checkout`)
-const ACTIVE = SUITES.filter(s => !skipped.includes(s))
+// --needs-local-file: only the suites GitHub has to skip (scripts/check-laptop-only.mjs). None left to run is a failure, not a pass.
+const ACTIVE = SUITES.filter(s => !skipped.includes(s) && (s.requires || !process.argv.includes('--needs-local-file')))
+if (skipped.length && process.argv.includes('--needs-local-file')) { console.log('ERROR: a suite that only this computer can run was SKIPPED'); process.exit(1) }
+if (!ACTIVE.length) { console.log('ERROR: no mutation suite to run'); process.exit(1) }
 const jobs = ACTIVE.flatMap(s => Object.keys(s.mutations).map(key => ({ verifier: s.verifier, key })))
 const results = []
 const queue = [...jobs]

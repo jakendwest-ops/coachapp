@@ -81,8 +81,9 @@ describe('release.mjs and the GitHub suite', () => {
   test('the suite starts only after checks.sh has had its chance to stop the release', () => {
     assert.ok(src.indexOf("fail('checks.sh failed'") < src.indexOf('startGithubSuite(head, layout)'))
   })
-  test('master is pushed without a tag, only with --push, and the run must be of the tip of master', () => {
-    assert.match(src, /if \(doPush\) execFileSync\('git', \['push', 'origin', `\$\{sha\}:refs\/heads\/master`\]/)
+  test('with --push the code is pushed, through the quick checks, before the suite starts; the run must be of the tip of master', () => {
+    const push = src.search(/^if \(checksOnGithub\) pushCode\(\)$/m)
+    assert.ok(push > 0 && push < src.indexOf('startGithubSuite(head, layout)'))
     assert.match(src, /if \(there !== sha\) return \{ why:/)
   })
   test('a receipt never describes code that landed after the tested commit, nor another database layout', () => {
@@ -93,8 +94,13 @@ describe('release.mjs and the GitHub suite', () => {
   test("GitHub's own check on the code is read before the tag is made", () => {
     assert.ok(src.indexOf('if (!mayPushTag(early))') > 0 && src.indexOf('if (!mayPushTag(early))') < src.indexOf("git('tag', '-a', version"))
   })
-  test('the live database is checked on every path to a tag', () => {
-    assert.equal(src.split('checkLiveDatabase()').length - 1, 2, 'once with a receipt or --laptop, once beside the GitHub run')
-    assert.equal(src.split("fail('the live-database check failed'").length - 1, 2)
+  test('the live database, and what only this computer can check, are checked on every path to a tag', () => {
+    assert.equal(src.split('checkHere()').length - 1, 2, 'once with a receipt or --laptop, once beside the GitHub run')
+    assert.match(src, /const checkHere = \(\) => \{\n {2}if \(!checkLiveDatabase\(\)\) \{ fail\(/)
+    assert.match(src, /if \(!checksOnGithub\) return true\n {2}if \(!passesHere\('scripts\/check-laptop-only\.mjs'\)\) \{ fail\(/)
+  })
+  test('the full code checks run somewhere on every path: here, or on GitHub with the tag waiting for them', () => {
+    assert.match(src, /const checksOnGithub = doPush && !onLaptop\n/)
+    assert.match(src, /if \(doPush\) \{\n.*\n {2}const early = await githubCheck\(\)\n {2}if \(!mayPushTag\(early\)\) \{/)
   })
 })

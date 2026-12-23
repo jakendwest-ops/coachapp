@@ -67,18 +67,20 @@ reps x RPE -> %1RM chart instead of Epley, which assumes every set went to failu
 is covered by `tests-node/pure.test.mjs`, not a browser spec.
 
 **A push runs no browser tests (since 2026-09-27).** The pre-push hook runs `checks.sh` in FAST mode
-(static checks only, about two minutes); `CHECKS_SMOKE=1` adds a 2-spec smoke run. The full suite runs before any tag, below.
+(static checks only, about 4.5 minutes); `CHECKS_SMOKE=1` adds a 2-spec smoke run. The full suite runs before any tag, below.
 
 ## CI/CD (`.github/workflows/`)
 
 `deploy.yml`, "Check & Deploy":
 - **`check`** job — runs on every push/PR to `master`: `npm ci`, then `scripts/checks.sh`. On a tag
-  push, also verifies `docs/releases/<tag>.md` exists before allowing deploy.
+  push, also verifies `docs/releases/<tag>.md` exists before allowing deploy. A commit that differs from one that already passed by one
+  release-notes file (a release's notes commit, and its tag) only gets the secrets scan (`scripts/already-checked.mjs`).
 - **`deploy`** job — needs `check`; fires **only** on a `v*` tag push, so a push to `master` never deploys.
 - It runs no browser tests, and `checks.sh` in FULL mode (with the SQL mutation self-test a local push skips).
 
-`suite.yml`: the full suite in four parts, a temporary database each, started by `scripts/release.mjs`. The live database is checked
-from the laptop meanwhile (`scripts/check-live-database.mjs`).
+`suite.yml`: the full suite in four parts, a temporary database each, started by `scripts/release.mjs`. Meanwhile the laptop checks the live
+database (`scripts/check-live-database.mjs`) and what GitHub cannot: the private database layout's mutation tests and the session hooks'
+self-tests (`scripts/check-laptop-only.mjs`).
 
 ## Homegrown quality tooling
 

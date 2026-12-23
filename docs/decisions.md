@@ -6,6 +6,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-23** — A release checks each piece of code once: full checks on GitHub beside the suite; the notes commit and the tag skip only when proven the same code. Rejected: `--no-verify`; dropping checks.
 **2026-12-23** — Releases run the suite on GitHub (`suite.yml`): four parts, a temporary database each. Rejected: one shared test database (no gain), two local workers (13%).
 
 **2026-12-21** — The live database is written down as a generated, LOCAL `supabase/schema.sql` (public repo; `checks.sh` 9x). Rejected: committing it.
