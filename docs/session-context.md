@@ -11,7 +11,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.9`** (2026-12-23). See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.10`** (2026-12-23). See [current-sprint.md](current-sprint.md).
 
 Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
