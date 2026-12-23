@@ -6,8 +6,7 @@ Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
 ## Last shipped
 
-- **`v2026.12.10`** (2026-12-23): release steps only, no app change; start to live in 18 min (was 67). [releases/v2026.12.10.md](releases/v2026.12.10.md)
-- **`v2026.12.9`** (2026-12-23): Save workout is one all-or-nothing request; releases test on GitHub. [releases/v2026.12.9.md](releases/v2026.12.9.md)
+- **`v2026.12.10`** (2026-12-23): release steps only, no app change. [releases/v2026.12.10.md](releases/v2026.12.10.md)
 - Earlier: [releases/](releases/).
 
 ## In flight
