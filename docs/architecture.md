@@ -67,19 +67,18 @@ reps x RPE -> %1RM chart instead of Epley, which assumes every set went to failu
 is covered by `tests-node/pure.test.mjs`, not a browser spec.
 
 **A push runs no browser tests (since 2026-09-27).** The pre-push hook runs `checks.sh` in FAST mode
-(static checks only, about two minutes). The full suite runs in `scripts/release.mjs` before any tag. The old
-2-spec smoke run (`runner.spec.js` + `solo-account.spec.js`) is still available per push with
-`CHECKS_SMOKE=1` (see [the decisions archive](archive/decisions-2026-09-26-to-2026-10-04.md)).
+(static checks only, about two minutes); `CHECKS_SMOKE=1` adds a 2-spec smoke run. The full suite runs before any tag, below.
 
-## CI/CD (evidenced from `.github/workflows/deploy.yml`)
+## CI/CD (`.github/workflows/`)
 
-One workflow, "Check & Deploy":
+`deploy.yml`, "Check & Deploy":
 - **`check`** job — runs on every push/PR to `master`: `npm ci`, then `scripts/checks.sh`. On a tag
   push, also verifies `docs/releases/<tag>.md` exists before allowing deploy.
 - **`deploy`** job — needs `check`; fires **only** on a `v*` tag push, so a push to `master` never deploys.
-- No browser tests in CI since 2026-09-27 (see [the decisions archive](archive/decisions-2026-09-26-to-2026-10-04.md)): `scripts/release.mjs`
-  runs the full suite locally. CI runs `checks.sh` in FULL mode (it includes the SQL mutation self-test
-  that a local push skips).
+- It runs no browser tests, and `checks.sh` in FULL mode (with the SQL mutation self-test a local push skips).
+
+`suite.yml`: the full suite in four parts, a temporary database each, started by `scripts/release.mjs`. The live database is checked
+from the laptop meanwhile (`scripts/check-live-database.mjs`).
 
 ## Homegrown quality tooling
 

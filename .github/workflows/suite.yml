@@ -1,7 +1,8 @@
 name: Full suite on temporary databases
 
 # The whole Playwright suite, split four ways, each part on its own GitHub computer with its OWN temporary database, made at the start of the
-# job and gone at the end. Never the live project. Started by hand only (release-speed plan: docs/superpowers/plans/2026-12-21-release-speed-test-project.md).
+# job and gone at the end. Never the live project. Started by scripts/release.mjs, or by hand (docs/superpowers/plans/2026-12-21-release-speed-test-project.md).
+# release.mjs reads the job names ("Part 1 of 4") and Playwright's own lines ("Running N tests", "N passed"): scripts/lib/github-suite.mjs.
 #
 # WHY A DATABASE EACH (2026-12-23). The parts used to share the hosted test project, whose free database could not serve two at once: every
 # test took about twice as long, so more computers added no speed. This repo is public, so these computers are free.
@@ -21,6 +22,9 @@ on:
         default: '[1,2,3,4]'
       specs:
         description: 'Spec files to run instead of a quarter of the suite (space separated). Empty runs the quarter.'
+        default: ''
+      layout:
+        description: 'The id the stored database layout must have (node scripts/make-temp-db-load.mjs --id). Empty skips the check.'
         default: ''
 
 permissions:
@@ -66,9 +70,13 @@ jobs:
       - name: Load the database structure
         env:
           TEST_DB_LAYOUT: ${{ secrets.TEST_DB_LAYOUT }}
+          WANT: ${{ inputs.layout }}
         run: |
           if [ -z "$TEST_DB_LAYOUT" ]; then echo "::error::The TEST_DB_LAYOUT secret is not set."; exit 1; fi
           printf '%s' "$TEST_DB_LAYOUT" | base64 -d | gunzip > "$RUNNER_TEMP/load.sql"
+          if [ -n "$WANT" ] && [ "$(sha256sum "$RUNNER_TEMP/load.sql" | cut -c1-16)" != "$WANT" ]; then
+            echo "::error::The stored database layout (TEST_DB_LAYOUT) is out of date. Update it: scripts/make-temp-db-load.mjs."; exit 1
+          fi
           . "$RUNNER_TEMP/status.env"
           if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -v VERBOSITY=terse -1 -q -f "$RUNNER_TEMP/load.sql" > "$RUNNER_TEMP/load.log" 2>&1; then
             grep -m1 -E 'ERROR|FATAL|error:' "$RUNNER_TEMP/load.log" | cut -c1-300
@@ -101,7 +109,7 @@ jobs:
       # Screenshots and the failure notes only. Traces and videos are left out on purpose: a trace carries request headers, and this
       # repo is public.
       - name: Keep failure screenshots
-        if: failure()
+        if: ${{ !cancelled() }}   # also when a test failed once and passed on its second try: the only evidence there is
         uses: actions/upload-artifact@v4
         with:
           name: failures-part-${{ matrix.shard }}

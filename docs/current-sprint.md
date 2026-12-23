@@ -11,7 +11,7 @@ Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
 ## In flight
 
-Live in v2026.12.8, waiting on Jake's phone: superset rests (pieces 2-3 need their own plans, [row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)) and the faster Save ([row](bugs/2026-12-12-saving-a-workout-and-opening-workouts-feel-slow.md)). Unmerged on `claude/speed-save-workouts-page-0b2cd6`: a failed Save must not change the other day's workout.
+Live in v2026.12.8, waiting on Jake's phone: superset rests (pieces 2-3 need their own plans, [row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)). Next release: Save as one request ([row](bugs/2026-12-12-saving-a-workout-and-opening-workouts-feel-slow.md)).
 Waiting on Jake: the calories-on-Progress phone check ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md)), v2026.12.4-5 (the logger), his Sound check log, the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
 
 ## Requires Validation

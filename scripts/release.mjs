@@ -20,11 +20,18 @@
 // then pushes the tag (scripts/lib/ci-verdict.mjs): the deploy needs that check, so a red one means no deploy (v2026.09.12). (Until 2026-09-27 a
 // push first started a CI browser run on the shared test account and the suite refused to start
 // alongside it; CI no longer runs browser tests, so the order no longer matters for that.)
+//
+// THE FULL SUITE RUNS ON GITHUB since 2026-12-23 (.github/workflows/suite.yml: 10 to 14 minutes against about 1.6 h here), on exactly the
+// commit being released, so that commit has to be on GitHub first: --push pushes master before the suite (that never deploys); without it,
+// push master yourself. Those tests never touch the live database, so scripts/check-live-database.mjs checks it here meanwhile.
+// --laptop runs the suite on this computer against the live project instead, as before: for when GitHub cannot.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 import { execFileSync, execSync, spawn } from 'node:child_process'
 import { headFingerprint, readRecorded, REVIEW_PATHS as FINGERPRINT_PATHS } from './lib/review-fingerprint.mjs'
 import { waitForGreenCheck, mayPushTag } from './lib/ci-verdict.mjs'
+import { judgeSuite, listedTotal, runIdFrom, summariseSuite } from './lib/github-suite.mjs'
+import { currentLayout, layoutId } from './make-temp-db-load.mjs'
 import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -61,6 +68,12 @@ const doPush = process.argv.includes('--push')
 // not change the code fingerprint), then tag reusing the receipt. It is not a bypass: it runs
 // exactly the same checks.sh and full suite, and writes exactly the same receipt.
 const recordOnly = process.argv.includes('--record')
+const onLaptop = process.argv.includes('--laptop')
+
+if (recordOnly && doPush) {
+  console.log('\n  --record and --push do not go together: --record skips the review and notes gates, and --push would put that code on master.\n')
+  process.exit(1)
+}
 
 let failed = 0
 const fail = (what, why, how) => {
@@ -80,28 +93,60 @@ const AUTO = '{{AUTO:VERIFICATION}}'
 
 // Runs the full suite, streaming it live AND keeping the output, so its result lines can go into the notes.
 const runSuite = () => new Promise((resolve) => {
-  const child = spawn('npm test', { shell: true, stdio: ['inherit', 'pipe', 'pipe'] })
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^E2E_/.test(k)))   // the live project, whatever the shell says
+  const child = spawn('npm test', { shell: true, stdio: ['inherit', 'pipe', 'pipe'], env })
   let out = ''
   const on = (d) => { process.stdout.write(d); out += d }
   child.stdout.on('data', on)
   child.stderr.on('data', on)
   child.on('close', (code) => resolve({ code, out }))
 })
-// Playwright's own end-of-run lines: "841 passed (41.5m)", "3 flaky" + one indented line per flaky test, "4 skipped".
-const summariseSuite = (raw) => {
-  // Strip colour codes, and read the LAST occurrence of each line: Playwright prints its summary at the very end, and a
-  // spec that happens to log "2 passed" earlier must not become the release's evidence (review 2026-09-27).
-  const out = raw.replace(/\x1b\[[0-9;]*m/g, '')
-  const n = (w) => Number([...out.matchAll(new RegExp(`^\\s*(\\d+) ${w}\\b`, 'gm'))].pop()?.[1] ?? 0)
-  const flakyBlock = out.match(/^\s*\d+ flaky\s*\n((?:[ \t]+\[[^\n]+\n?)+)/m)?.[1] || ''
-  const flakyTests = flakyBlock.split('\n').map(l => l.match(/tests[\\/]([^:\s]+):\d+:\d+ › (.+)/))
-    .filter(Boolean).map(m => `${m[1]} — ${m[2].trim().slice(0, 90)}`)
-  return { passed: n('passed'), failed: n('failed'), flaky: n('flaky'), skipped: n('skipped'),
-    duration: [...out.matchAll(/^\s*\d+ passed \(([^)]+)\)/gm)].pop()?.[1] || '?', flakyTests }
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+const said = (e) => String(e?.stderr || e?.message || e).split('\n').map(l => l.trim()).find(Boolean)?.slice(0, 400) || 'no detail'
+
+// Starts the four parts on GitHub for `sha`, which must be the tip of master there. -> { runId } or { why }.
+const startGithubSuite = (sha, layout) => {
+  try {
+    if (doPush) execFileSync('git', ['push', 'origin', `${sha}:refs/heads/master`], { stdio: 'inherit' })
+    const there = git('ls-remote', 'origin', 'refs/heads/master').split(/\s/)[0]
+    if (there !== sha) return { why: `GitHub's master is at ${there.slice(0, 7)}, not ${sha.slice(0, 7)}: push master first (that does not deploy), or add --push` }
+    const runId = runIdFrom(gh('workflow', 'run', 'suite.yml', '--ref', 'master', '-f', `layout=${layout}`))
+    return runId ? { runId } : { why: 'GitHub did not say which run it started' }
+  } catch (e) { return { why: said(e) } }
+}
+
+// Waits for that run and judges it. -> judgeSuite()'s answer.
+const finishGithubSuite = async (runId, sha, expected) => {
+  let wrong = ''
+  const ask = async () => {
+    const run = JSON.parse(gh('run', 'view', runId, '--json', 'databaseId,status,conclusion,headSha'))
+    if (run.headSha !== sha) { wrong = `GitHub started on ${String(run.headSha).slice(0, 7)}, not ${sha.slice(0, 7)}: master moved`; return [{ ...run, status: 'completed', conclusion: 'wrong commit' }] }
+    return [run]
+  }
+  // 30 failed asks in a row: about ten minutes offline.
+  const end = await waitForGreenCheck({ ask, sleep: pause, log: console.log, timeoutMs: 80 * 60 * 1000, pollMs: 20000, maxAskFailures: 30 })
+  if (end.state !== 'green') return { ok: false, why: wrong || end.why }
+  let verdict = { ok: false, why: 'the results could not be read' }
+  for (let i = 0; i < 4 && !verdict.ok; i++) {   // GitHub can take a moment to publish a finished run's log
+    if (i) await pause(15000)
+    try {
+      const run = JSON.parse(gh('run', 'view', runId, '--json', 'headSha,event,status,conclusion,createdAt,updatedAt,jobs'))
+      verdict = judgeSuite({ run, log: gh('run', 'view', runId, '--log'), sha, expected })
+    } catch (e) { verdict = { ok: false, why: said(e) } }
+  }
+  return verdict
+}
+
+// The live database: every function the app calls is there, and two short spec files pass on it as the test accounts.
+const checkLiveDatabase = () => {
+  try { execFileSync(process.execPath, ['scripts/check-live-database.mjs'], { stdio: 'inherit', timeout: 15 * 60 * 1000 }); return true } catch { return false }
 }
 
 // One line per path: its git tree/blob hash at HEAD, or 'absent'. Compared verbatim.
-const codeFingerprint = () => CODE_PATHS.map(p => {
+// suite.yml too: it decides how the suite runs. (Not in CODE_PATHS: REVIEW_PATHS already has all of .github.)
+const codeFingerprint = () => [...CODE_PATHS, '.github/workflows/suite.yml'].map(p => {
   try { return `${p}:${git('rev-parse', `HEAD:${p}`)}` } catch { return `${p}:absent` }
 }).join('|')
 
@@ -248,7 +293,7 @@ if (recordOnly) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// STOP HERE if any cheap gate failed. The two gates below cost ~30 minutes between them, and running
+// STOP HERE if any cheap gate failed. The gates below cost ~20 minutes between them, and running
 // them to tell you something you already know — that the tree is dirty, or the notes are missing —
 // is how a gate becomes something people route around.
 if (failed) {
@@ -288,33 +333,66 @@ try {
 // outside it sat red for three days across four deploys and nothing noticed. A release runs all of
 // it. The receipt exists so that a suite run you did five minutes ago is not repeated; it is keyed
 // to the exact sha, so it cannot vouch for code that has changed since.
+const headMoved = () => git('rev-parse', 'HEAD') !== head
+if (headMoved()) { console.log(`\n  ✗ a commit landed while the gates ran — ${version} NOT tagged. Run the release again.\n`); process.exit(1) }
 const fingerprint = codeFingerprint()
 const notesWantAuto = !recordOnly && existsSync(notesPath) && readFileSync(notesPath, 'utf8').includes(AUTO)
 let suiteOk = false
 let suite = null   // { summary, sha, at } — what AUTO is filled from
+let layout = ''    // which database structure the GitHub suite must run on; a receipt from another one does not count
+if (!onLaptop) {
+  try { layout = layoutId(await currentLayout()) } catch (e) { fail('the database layout for the GitHub suite could not be worked out', said(e)) }
+}
 if (existsSync(RECEIPT)) {
   try {
     const r = JSON.parse(readFileSync(RECEIPT, 'utf8'))
     // A receipt without a summary (written before 2026-09-27) cannot fill AUTO, so it only counts when AUTO is unused.
     if (r.ok && r.fingerprint === fingerprint && (Date.now() - new Date(r.at).getTime()) < RECEIPT_MAX_AGE_MS
-        && (r.summary || !notesWantAuto)) {
+        && (onLaptop || r.layout === layout) && (r.summary || !notesWantAuto)) {
       suiteOk = true
       suite = r.summary ? { summary: r.summary, sha: r.sha, at: r.at } : null
       pass(`full suite green on this code (receipt from ${r.at}, commit ${String(r.sha).slice(0, 7)})`)
     }
   } catch { /* a corrupt receipt is simply no receipt */ }
 }
-if (!suiteOk) {
-  console.log('  … running the full suite (this takes ~30 minutes)')
-  const { code, out } = await runSuite()
-  if (code === 0) {
-    const summary = summariseSuite(out)
-    const at = new Date().toISOString()
-    writeFileSync(RECEIPT, JSON.stringify({ sha: head, fingerprint, ok: true, at, summary }, null, 2))
-    suite = { summary, sha: head, at }
-    pass(`full suite green (${summary.passed} passed, ${summary.flaky} flaky, ${summary.skipped} skipped, ${summary.duration})`)
-  } else {
-    fail('full suite failed', 'a release does not ship over a red suite.', 'npm test')
+const LIVE_WHY = 'a release does not ship to a database that is missing something it needs.'
+const recordGreen = (summary) => {
+  // The receipt describes HEAD's code; if HEAD moved, that is not what was tested. (On GitHub the run is of `head`.)
+  if (headMoved()) { fail('a commit landed while the suite ran', 'the result is for the commit before it.', 'run the release again'); return }
+  const at = new Date().toISOString()
+  writeFileSync(RECEIPT, JSON.stringify({ sha: head, fingerprint, layout, ok: true, at, summary }, null, 2))
+  suite = { summary, sha: head, at }
+  pass(`full suite green (${summary.passed} passed, ${summary.flaky} flaky, ${summary.skipped} skipped, ${summary.duration})`)
+}
+if (suiteOk || onLaptop) {
+  // Never part of the receipt: the live database can change while the code does not.
+  if (checkLiveDatabase()) pass('the live database has what this code needs')
+  else fail('the live-database check failed', LIVE_WHY, 'node scripts/check-live-database.mjs')
+  if (!suiteOk && !failed) {
+    console.log('  … running the full suite on this computer (about 1.6 hours)')
+    const { code, out } = await runSuite()
+    if (code === 0) recordGreen(summariseSuite(out))
+    else fail('full suite failed', 'a release does not ship over a red suite.', 'npm test')
+  }
+} else {
+  let expected = 0
+  try {
+    expected = listedTotal(execSync('npx playwright test --list', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }))
+    if (!expected) throw new Error('Playwright did not say how many tests there are')
+  } catch (e) { fail('the GitHub suite could not be prepared', said(e)) }
+  const started = failed ? null : startGithubSuite(head, layout)
+  if (started?.why) fail('the full suite did not start on GitHub', started.why, 'fix that; if GitHub itself is down, --laptop runs it here (about 1.6 hours)')
+  if (started?.runId) {
+    console.log(`  … full suite started on GitHub (run ${started.runId}, about 15 minutes); checking the live database meanwhile`)
+    if (!checkLiveDatabase()) {
+      fail('the live-database check failed', LIVE_WHY, 'node scripts/check-live-database.mjs')
+      try { gh('run', 'cancel', started.runId) } catch { /* it ends by itself */ }
+    } else {
+      pass('the live database has what this code needs')
+      const verdict = await finishGithubSuite(started.runId, head, expected)
+      if (verdict.ok) recordGreen(verdict.summary)
+      else fail('no green full suite', `${verdict.why}.`, `gh run view ${started.runId} --web   (a failed test: gh run view ${started.runId} --log-failed)`)
+    }
   }
 }
 
@@ -334,6 +412,21 @@ if (recordOnly) {
   console.log(`    node scripts/release.mjs ${version} [--push]
 `)
   process.exit(0)
+}
+
+// The first push started GitHub's own check on this code. Read it BEFORE tagging: a red one means the tag could never deploy, and its number would be spent.
+const askGithubForCheck = (sha) => async () => JSON.parse(execFileSync('gh',
+  ['run', 'list', '--workflow', 'deploy.yml', '--commit', sha, '--branch', 'master', '--event', 'push',
+    '--json', 'databaseId,status,conclusion', '--limit', '10'],
+  { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }))
+if (doPush) {
+  execFileSync('git', ['push', 'origin', `${head}:refs/heads/master`], { stdio: 'inherit' })   // already there after a GitHub suite; not after a receipt or --laptop
+  const early = await waitForGreenCheck({ ask: askGithubForCheck(head), sleep: pause, log: console.log })
+  if (!mayPushTag(early)) {
+    console.log(`\n  ✗ GitHub's check on ${head.slice(0, 7)} is not green (${early.why}) — ${version} NOT tagged.\n    Look:  gh run view ${early.runId || '<run id>'} --log-failed\n`)
+    process.exit(1)
+  }
+  pass("GitHub's code-quality check is green on this code")
 }
 
 // 8. Fill AUTO in the notes from the verified run, and commit it ---------------------------------------------------
@@ -358,6 +451,7 @@ if (notesWantAuto) {
     `- **Full suite:** ${s.passed} passed / ${s.failed} failed / ${s.skipped} skipped / ${s.flaky} flaky in ${s.duration} — the`,
     `  release gate's own run, ${suite.at.slice(0, 10)}, on \`${String(suite.sha).slice(0, 7)}\` (filled in by \`release.mjs\`).`,
     `- **Flaky** (failed once, passed on retry): ${s.flakyTests.length ? '\n' + s.flakyTests.map(t => `  - \`${t}\``).join('\n') : 'none.'}`,
+    `- **Live database:** every function the app calls is there, and two spec files passed on it with nothing skipped (\`scripts/check-live-database.mjs\`).`,
     `- **checks.sh:** green in FULL mode (mutation self-test included; the smoke run is superseded by the full suite).`,
     `- **Commits:** \`${range}\` (${commits}), plus this notes commit.`,
   ].join('\n')
@@ -383,15 +477,15 @@ console.log(`\n  Tagged ${version} at ${tagAt.slice(0, 7)}.`)
 // shape of the call site below (the tag push directly behind the guard).
 // `tagAt` is a full 40-character sha: `gh run list --commit` finds nothing for an abbreviated one. --workflow keeps another
 // push-triggered workflow, if one is ever added, from masking a red check.
-const askGithubForCheck = (sha) => async () => JSON.parse(execFileSync('gh',
-  ['run', 'list', '--workflow', 'deploy.yml', '--commit', sha, '--branch', 'master', '--event', 'push',
-    '--json', 'databaseId,status,conclusion', '--limit', '10'],
-  { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }))
-
 if (doPush) {
-  execFileSync('git', ['push', 'origin', 'master'], { stdio: 'inherit' })
+  try { execFileSync('git', ['push', 'origin', 'master'], { stdio: 'inherit' }) } catch {
+    console.log(`\n  ✗ The push of master was refused. ${version} is tagged HERE only, at ${tagAt.slice(0, 7)}. Nothing is live. To finish:`)
+    console.log(`    git push origin master   # then wait until  gh run list --limit 2  shows the check green`)
+    console.log(`    git push origin ${version}\n`)
+    process.exit(1)
+  }
   console.log(`\n  Master pushed. Waiting for GitHub's code-quality check on ${tagAt.slice(0, 7)} before pushing the tag...`)
-  const ci = await waitForGreenCheck({ ask: askGithubForCheck(tagAt), sleep: ms => new Promise(r => setTimeout(r, ms)), log: console.log })
+  const ci = await waitForGreenCheck({ ask: askGithubForCheck(tagAt), sleep: pause, log: console.log })
   if (!mayPushTag(ci)) {
     console.log(`\n  ✗ NOT pushing the tag: ${ci.state === 'red' ? "GitHub's check is RED" : "could not confirm GitHub's check"} — ${ci.why}.`)
     console.log(`    ${version} exists LOCALLY at ${tagAt.slice(0, 7)} only, and a tag that fails this check never deploys.`)

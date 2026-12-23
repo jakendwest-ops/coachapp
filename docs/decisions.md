@@ -6,6 +6,8 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-23** — Releases run the suite on GitHub (`suite.yml`): four parts, a temporary database each. Rejected: one shared test database (no gain), two local workers (13%).
+
 **2026-12-21** — The live database is written down as a generated, LOCAL `supabase/schema.sql` (public repo; `checks.sh` 9x). Rejected: committing it.
 
 **2026-12-21** — Policies use `(select auth.uid())`, not bare `auth.uid()`.
@@ -15,8 +17,6 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 **2026-12-21** — Unused empty tables are dropped (guarded, rollback kept), not left sealed. Kept: the 69-row backup.
 
 **2026-12-21** — `created_at` is NOT NULL on 17 tables; new tables follow.
-
-**2026-12-22** — Release speed: the suite split four ways on GitHub (`suite.yml`), a temporary database each since 12-23; two local workers gained only 13%.
 
 **2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp`: copied. Rejected: a fresh clone.
 

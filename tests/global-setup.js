@@ -294,8 +294,8 @@ async function captureSessions (base) {
 // FAILS OPEN. Refusing to run the tests because a cleanup helper could not reach the database would
 // be a far worse bug than the debris it prevents. It says so on the line, every run.
 async function reapDebris () {
-  // CI still skips it on the LIVE project (above). On the test project each shard owns its account set, so reaping its own set's
-  // leftovers cannot reach anything another run is using.
+  // CI still skips it on the LIVE project (above). On a test database each process owns its account set (each GitHub part a whole
+  // database), so reaping its own set's leftovers cannot reach anything another run is using.
   if ((process.env.CI && !supabaseTarget.targetIsTest()) || process.env.NO_REAP) return
   const { runReaper } = require('./reap-helper')
   // Every parallel worker's coach account is cleaned (one account set per worker).

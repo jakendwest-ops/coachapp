@@ -3,7 +3,7 @@ id: 2026-12-12-saving-a-workout-and-opening-workouts-feel-slow
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-12
-status_detail: "Fix built and merged 2026-12-17 (v2026.12.8). Plan-session Save 1.24 s to 1.05 s on a desktop (5.6 s to 4.0 s on a slowed link); Workouts reacts at once but loads no faster. 2026-12-23: Save is now one request (save_workout_template; test: save-and-workouts-speed, red on the old code). NOT LIVE: needs the SQL on live, then a release. Waiting for Jake to try it on his phone."
+status_detail: "Fix built and merged 2026-12-17 (v2026.12.8). Plan-session Save 1.24 s to 1.05 s on a desktop (5.6 s to 4.0 s on a slowed link); Workouts reacts at once but loads no faster. 2026-12-23: Save is now one request (save_workout_template; test: save-and-workouts-speed, red on the old code). The SQL is live (2026-12-23); the app side ships in v2026.12.9. Waiting for Jake to try it on his phone."
 closing_conditions: "Jake confirms on his phone that Save workout and opening Workouts from the dashboard no longer feel slow; and a test pins the number of database round trips a Save makes, red before the fix and green after."
 ---
 

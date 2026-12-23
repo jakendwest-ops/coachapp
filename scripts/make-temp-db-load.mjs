@@ -2,12 +2,13 @@
 // Turn the local database blueprint (supabase/schema.sql) into the script that fills a TEMPORARY database: the one each part of the GitHub
 // suite makes for itself and throws away (.github/workflows/suite.yml).
 //
-//   node scripts/make-temp-db-load.mjs [--also scripts/<newer>.sql ...] [--pack]
+//   node scripts/make-temp-db-load.mjs [--also scripts/<not live yet>.sql ...] [--pack | --id]
 //
-//   writes supabase/temp-db-load.sql (git-ignored). --also adds SQL that went live after the blueprint was captured.
+//   writes supabase/temp-db-load.sql (git-ignored): the blueprint plus AFTER_BLUEPRINT below. --also adds SQL that is not live yet.
 //   --pack prints it zipped and base64-encoded INSTEAD of writing it: the value of the TEST_DB_LAYOUT secret on GitHub. To update the secret:
 //     node scripts/make-temp-db-load.mjs --pack | gh secret set TEST_DB_LAYOUT
-//   Do that after every change to the live database's structure, or the suite tests against an old one.
+//   Do that after every change to the live database's structure. A release refuses a stored copy that differs from what THIS checkout builds (--id).
+//   What it cannot know: a change made on the live database by hand, or an older script run or edited later. Only a new capture sees those.
 //
 // WHY A SECRET. The repo is public and the blueprint is kept out of it. GitHub hides a secret's value, but not what a job prints from it: the
 // workflow sends the load's output to a file and prints one line.
@@ -17,6 +18,7 @@
 //     project does not give signed-out callers any), so a test that proves "refused" is refused for the right reason.
 //   - LAST it compares what it built with the blueprint, by name (FACTS below), and fails the load on any difference. The TEXT of an access rule is not compared.
 // A new table in --also must carry its own grants: the live project's default for signed-in callers is not copied here.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -26,6 +28,33 @@ import { makeLoadScript } from './make-test-project-load.mjs'
 import { replayBlueprint } from './sql-verify/blueprint-replay.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/** SQL that went live AFTER the blueprint was captured, in the order it ran. A new capture contains it all: empty both lists then. */
+export const AFTER_BLUEPRINT = ['add-save-workout-template-rpc-2026-12-23.sql']
+/** SQL dated on or after the capture day, or undated, that must NOT be added: already in the capture, or never run on the live database. */
+export const NOT_ADDED = ['hyrox_experiment_setup.sql', 'hyrox_lower_b_patch.sql', 'add-fk-indexes-2026-12-21.sql', 'drop-unused-session-tables-2026-12-21.sql', 'harden-storage-buckets-2026-12-21.sql', 'require-created-at-2026-12-21.sql',
+  'revoke-table-privileges-2026-12-21.sql', 'wrap-auth-calls-2026-12-21.sql']
+
+/** The SQL files dated on or after the capture day, or without a date, that nobody has placed in either list: the layout may be missing a live change. */
+export function unplacedSql (blueprint, files, lists = [AFTER_BLUEPRINT, NOT_ADDED]) {
+  const captured = /^-- Captured: (\d{4}-\d\d-\d\d)T/m.exec(blueprint)?.[1]
+  if (!captured) throw new Error('supabase/schema.sql has no "-- Captured:" date.')
+  return files.filter(f => f.endsWith('.sql') && (/\d{4}-\d\d-\d\d/.exec(f)?.[0] ?? '9') >= captured && !lists.flat().includes(f))
+}
+
+/** A short fingerprint of a load script. The suite works out the same one from the secret it unpacks (suite.yml). */
+export const layoutId = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16)
+
+/** The load script for the live database as this checkout knows it. Throws while a script is unplaced. */
+export async function currentLayout (also = []) {
+  const src = path.join(ROOT, 'supabase', 'schema.sql')
+  if (!fs.existsSync(src)) throw new Error('supabase/schema.sql is not here (it is local-only). Regenerate it first: node scripts/schema-from-catalog.mjs <capture-dir>')
+  const blueprint = fs.readFileSync(src, 'utf8')
+  const scripts = path.join(ROOT, 'scripts')
+  const unplaced = unplacedSql(blueprint, fs.readdirSync(scripts))
+  if (unplaced.length) throw new Error(`is this live? ${unplaced.join(', ')}: add it to AFTER_BLUEPRINT or NOT_ADDED in scripts/make-temp-db-load.mjs, then update the TEST_DB_LAYOUT secret`)
+  return makeTempDbScript(blueprint, [...AFTER_BLUEPRINT.map(f => path.join(scripts, f)), ...also].map(f => fs.readFileSync(f, 'utf8')))
+}
 
 export const NO_AUTOMATIC_GRANTS = ['TABLES', 'SEQUENCES', 'FUNCTIONS']
   .map(kind => `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ${kind} FROM anon, authenticated;`)
@@ -88,9 +117,8 @@ export async function makeTempDbScript (blueprint, newer = []) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2)
   const newer = args.flatMap((a, i) => (a === '--also' ? [args[i + 1]] : []))
-  const src = path.join(ROOT, 'supabase', 'schema.sql')
-  if (!fs.existsSync(src)) { console.error('supabase/schema.sql is not here (it is local-only). Regenerate it first: node scripts/schema-from-catalog.mjs <capture-dir>'); process.exit(1) }
-  const text = await makeTempDbScript(fs.readFileSync(src, 'utf8'), newer.map(f => fs.readFileSync(f, 'utf8')))
-  if (args.includes('--pack')) process.stdout.write(zlib.gzipSync(text, { level: 9 }).toString('base64'))
+  const text = await currentLayout(newer).catch(e => { console.error(e.message); process.exit(1) })
+  if (args.includes('--id')) console.log(layoutId(text))
+  else if (args.includes('--pack')) process.stdout.write(zlib.gzipSync(text, { level: 9 }).toString('base64'))
   else { fs.writeFileSync(path.join(ROOT, 'supabase', 'temp-db-load.sql'), text); console.log(`wrote supabase/temp-db-load.sql (${text.length} chars)`) }
 }
