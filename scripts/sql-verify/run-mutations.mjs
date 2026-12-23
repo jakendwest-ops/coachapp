@@ -33,6 +33,7 @@ import { MUTATIONS as REVOKE_TABLE_PRIVILEGES } from './revoke-table-privileges.
 import { MUTATIONS as DROP_UNUSED_SESSION_TABLES } from './drop-unused-session-tables.mutations.mjs'
 import { MUTATIONS as REQUIRE_CREATED_AT } from './require-created-at.mutations.mjs'
 import { MUTATIONS as TEST_PROJECT_LOAD } from './test-project-load.mutations.mjs'
+import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -52,6 +53,7 @@ const SUITES = [
   { name: 'three unused empty tables dropped: refuses when one holds a row, nothing else changes, rollback restores', verifier: 'drop-unused-session-tables.verify.mjs', mutations: DROP_UNUSED_SESSION_TABLES, requires: 'supabase/schema.sql' },
   { name: 'created_at required on 17 tables: refuses when one is empty, inserts still get the time, nothing else changes, rollback restores', verifier: 'require-created-at.verify.mjs', mutations: REQUIRE_CREATED_AT, requires: 'supabase/schema.sql' },
   { name: 'test-project load script: refuses a project that already has tables or a second run, builds the same structure', verifier: 'test-project-load.verify.mjs', mutations: TEST_PROJECT_LOAD, requires: 'supabase/schema.sql' },
+  { name: 'temporary-database load script: no automatic permissions, checks what it built', verifier: 'temp-db-load.verify.mjs', mutations: TEMP_DB_LOAD, requires: 'supabase/schema.sql' },
   { name: 'storage buckets: a size limit on both, images only for progress-photos', verifier: 'storage-bucket-limits.verify.mjs', mutations: STORAGE_BUCKET_LIMITS },
   { name: 'anon access: no table privilege and no function execute for the signed-out role', verifier: 'harden-anon-access.verify.mjs', mutations: HARDEN_ANON_ACCESS },
   { name: 'trigger functions: the Advisor\'s search_path warning is closed without changing what they do', verifier: 'pin-trigger-search-path.verify.mjs', mutations: PIN_TRIGGER_SEARCH_PATH },

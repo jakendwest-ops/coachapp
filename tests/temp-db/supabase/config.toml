@@ -1,0 +1,30 @@
+# Settings of the TEMPORARY database each part of the GitHub suite makes for itself (.github/workflows/suite.yml), and nothing else.
+# It is NOT in supabase/ on purpose: there, a `supabase config push` or `functions deploy` for the live project would pick it up.
+project_id = "coachapp-temp"
+
+[api]
+port = 54321
+schemas = ["public"]
+max_rows = 200           # the live limit (tests/capped-api.js)
+
+[db]
+port = 54322
+major_version = 17        # the live server's
+
+[db.seed]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:3001"
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+# Every login in the suite comes from one address; the default (30 in 5 minutes) would refuse them.
+[auth.rate_limit]
+sign_in_sign_ups = 10000
+token_refresh = 10000

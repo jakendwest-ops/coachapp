@@ -947,6 +947,10 @@ if [ -f supabase/schema.sql ]; then
     node scripts/sql-verify/test-project-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
     fail "the script that loads the database structure into the test project no longer passes its local verification -- see the lines above."
   fi
+  if ! node scripts/sql-verify/temp-db-load.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/temp-db-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+    fail "the script that fills the temporary databases no longer passes its local verification -- see the lines above."
+  fi
 fi
 
 # -- Result --

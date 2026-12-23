@@ -65,12 +65,7 @@ async function signUpOrSignIn(db, email, password, fullName) {
 // the same key create-test-logins.mjs uses). It must belong to the project the URL points at, else this refuses.
 function serviceClientForTest() {
   if (!target.targetIsTest()) return null
-  const key = process.env.TEST_SUPABASE_SERVICE_KEY
-  if (!key) throw new Error('E2E_TARGET=test needs TEST_SUPABASE_SERVICE_KEY in .env.test (the seed links clients to logins, which only the service role may do).')
-  let claims
-  try { claims = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')) } catch (e) { throw new Error('TEST_SUPABASE_SERVICE_KEY is not a readable token.') }
-  const urlRef = new URL(SUPABASE_URL).hostname.split('.')[0]
-  if (claims.role !== 'service_role' || claims.ref !== urlRef) throw new Error('TEST_SUPABASE_SERVICE_KEY is not the service_role key of the project this run points at; refusing.')
+  const key = target.serviceKey(target.parseTarget())
   return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } })
 }
 

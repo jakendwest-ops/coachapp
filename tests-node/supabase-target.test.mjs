@@ -44,6 +44,31 @@ test('every doubtful target is refused', () => {
   bad({ TEST_SUPABASE_ANON_KEY: jwt({ ref: 'zzzzzzzzzzzzzzzzzzzz', role: 'anon' }) }, /different project/)
 })
 
+const LOCAL_URL = 'http://127.0.0.1:54321'
+const LOCAL_KEY = jwt({ iss: 'supabase-demo', role: 'anon' })
+
+test('a temporary database on this computer is accepted, by its loopback address only', () => {
+  const env = { E2E_TARGET: 'test', TEST_SUPABASE_URL: LOCAL_URL, TEST_SUPABASE_ANON_KEY: LOCAL_KEY }
+  assert.deepEqual(T.parseTarget(env), { url: LOCAL_URL, key: LOCAL_KEY, ref: 'local' })
+  const bad = (patch, why) => assert.throws(() => T.parseTarget({ ...env, ...patch }), why)
+  for (const url of ['http://127.0.0.1', 'http://127.0.0.1:54321/', 'http://192.168.0.5:54321', 'http://127.0.0.1.example.com:54321', 'http://127.0.0.1:54321@example.com', 'http://example.com:54321']) bad({ TEST_SUPABASE_URL: url }, /must look like/)
+  bad({ TEST_SUPABASE_ANON_KEY: jwt({ role: 'service_role' }) }, /not "anon"/)
+  bad({ TEST_SUPABASE_ANON_KEY: jwt({ ref: T.LIVE_REF, role: 'anon' }) }, /different project/)   // a hosted key does not belong here
+  bad({ TEST_SUPABASE_URL: GOOD_URL }, /different project/)                                       // and a temporary key does not belong to a hosted project
+})
+
+test('the service key must be the service_role key of the very project the run uses', () => {
+  const hosted = { ref: REF }, local = { ref: 'local' }
+  const env = claims => ({ TEST_SUPABASE_SERVICE_KEY: jwt(claims) })
+  assert.equal(T.serviceKey(hosted, env({ ref: REF, role: 'service_role' })), jwt({ ref: REF, role: 'service_role' }))
+  assert.equal(T.serviceKey(local, env({ role: 'service_role' })), jwt({ role: 'service_role' }))
+  assert.throws(() => T.serviceKey(hosted, {}), /is not in \.env\.test/)
+  assert.throws(() => T.serviceKey(hosted, { TEST_SUPABASE_SERVICE_KEY: 'x' }), /not a service_role key/)
+  assert.throws(() => T.serviceKey(hosted, env({ ref: REF, role: 'anon' })), /not a service_role key/)
+  assert.throws(() => T.serviceKey(hosted, env({ ref: T.LIVE_REF, role: 'service_role' })), /different project/)
+  assert.throws(() => T.serviceKey(local, env({ ref: T.LIVE_REF, role: 'service_role' })), /different project/)
+})
+
 test('retarget rewrites exactly the two constants and nothing else', () => {
   const src = "const a = 1\nconst SUPABASE_URL = 'https://old.supabase.co'\nconst SUPABASE_KEY = 'oldkey'\nconst b = 2\n"
   const out = T.retarget(src, T.parseTarget(GOOD_ENV))
