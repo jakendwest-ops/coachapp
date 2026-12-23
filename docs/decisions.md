@@ -16,7 +16,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 **2026-12-21** — `created_at` is NOT NULL on 17 tables; new tables follow.
 
-**2026-12-22** — Release speed: the suite split four ways on GitHub, on the test project (`suite.yml`); local parallel gain unproven.
+**2026-12-22** — Release speed: the suite split four ways on GitHub (`suite.yml`), a temporary database each since 12-23; two local workers gained only 13%.
 
 **2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp`: copied. Rejected: a fresh clone.
 

@@ -28,8 +28,9 @@ const STUBS = `
 `
 
 // Applies the stubs, then every statement of the blueprint (the CREATE EXTENSION lines are skipped: platform-managed). Returns { applied, why }.
-export async function replayBlueprint(db, sql) {
-  await db.exec(STUBS)
+// `before`: SQL to run between the stubs and the blueprint (a starting point other than a bare project).
+export async function replayBlueprint(db, sql, { before = '' } = {}) {
+  await db.exec(STUBS + before)
   const body = sql.split('\n').filter(l => !/^CREATE EXTENSION /.test(l)).join('\n')
   try { await db.exec(body); return { applied: true, why: '' } } catch (e) { return { applied: false, why: String(e.message).slice(0, 300) } }
 }

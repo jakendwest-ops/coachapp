@@ -1,19 +1,17 @@
-name: Full suite on the test project
+name: Full suite on temporary databases
 
-# The whole Playwright suite, split four ways, each part on its own GitHub computer, against the SEPARATE test Supabase project
-# (never the live one). Started by hand only (2026-12-22, release-speed plan: docs/superpowers/plans/2026-12-21-release-speed-test-project.md).
+# The whole Playwright suite, split four ways, each part on its own GitHub computer with its OWN temporary database, made at the start of the
+# job and gone at the end. Never the live project. Started by hand only (release-speed plan: docs/superpowers/plans/2026-12-21-release-speed-test-project.md).
 #
-# WHY. On Jake's 4-core laptop the suite takes about 1.7 h and two parallel workers barely help (1.5 h, with load timeouts).
-# This public repo gets GitHub's computers free, and the test project already has one account set per part (set 0-3), so parts
-# never share a login or touch the live database. They DO share one small free-plan database: four parts at once timed out on
-# 2026-12-22 (its disk allowance was running out). Results: the plan doc above.
+# WHY A DATABASE EACH (2026-12-23). The parts used to share the hosted test project, whose free database could not serve two at once: every
+# test took about twice as long, so more computers added no speed. This repo is public, so these computers are free.
 #
-# This replaces the 2026-09-27 "no browser tests in CI" rule only for this workflow: that rule existed because CI shared ONE live
-# account with local runs. Here nothing is shared with live. Do NOT run the suite locally against the test project while this
-# workflow is running: a local run uses account set 0 as well.
+# This replaces the 2026-09-27 "no browser tests in CI" rule only for this workflow: that rule existed because CI shared ONE live account with
+# local runs. Here nothing is shared with anything.
 #
-# The workflow reads ONE secret, TEST_ENV_FILE: the content of .env.test WITHOUT the service key (the test project's address and
-# anon key, which the app itself ships, plus the throwaway test logins). It is written to .env.test inside the job.
+# The database's structure comes from ONE secret, TEST_DB_LAYOUT (the repo is public and keeps it out): see scripts/make-temp-db-load.mjs,
+# which also says how to update it after a change to the live database. LOGS ARE PUBLIC TOO: the load writes to a file, and a failure prints
+# its one-line error only.
 on:
   workflow_dispatch:
     # For finding a cause: run one part alone, or a few spec files, without spending four computers on it.
@@ -28,16 +26,11 @@ on:
 permissions:
   contents: read
 
-# One run at a time, on the whole test project: two runs would both use account sets 0-3.
-concurrency:
-  group: test-project
-  cancel-in-progress: false
-
 jobs:
   suite:
     name: Part ${{ matrix.shard }} of 4
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -46,10 +39,6 @@ jobs:
       E2E_TARGET: test
       E2E_WORKERS: '1'
     steps:
-      # Part N logs in as account set N-1 (PT_EMAIL, PT_EMAIL_1, ...), so no two parts share a login.
-      - name: Pick this part's account set
-        run: echo "E2E_WORKER_OFFSET=$(( ${{ matrix.shard }} - 1 ))" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v4
@@ -62,14 +51,40 @@ jobs:
       - name: Install the browser
         run: npx playwright install --with-deps chromium
 
-      - name: Write .env.test from the secret
-        env:
-          TEST_ENV_FILE: ${{ secrets.TEST_ENV_FILE }}
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13   # v3
+        with:
+          version: 3.8.0
+
+      # Only what the app uses: the database, sign-in, the data API, file storage and a mailbox for password-reset emails.
+      - name: Start the temporary database
         run: |
-          if [ -z "$TEST_ENV_FILE" ]; then echo "::error::The TEST_ENV_FILE secret is not set."; exit 1; fi
-          printf '%s\n' "$TEST_ENV_FILE" > .env.test
-          # Belt and braces: the service key must never be in this file.
-          if grep -q '^TEST_SUPABASE_SERVICE_KEY=' .env.test; then echo "::error::TEST_ENV_FILE contains the service key. Remove it."; exit 1; fi
+          supabase start --workdir tests/temp-db -x studio,postgres-meta,realtime,imgproxy,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/start.log" 2>&1 \
+            || { tail -40 "$RUNNER_TEMP/start.log"; echo "::error::The temporary database did not start."; exit 1; }
+          supabase status --workdir tests/temp-db -o env 2> /dev/null | grep -E '^(DB_URL|ANON_KEY|SERVICE_ROLE_KEY)=' > "$RUNNER_TEMP/status.env" || true
+          if [ "$(wc -l < "$RUNNER_TEMP/status.env")" != 3 ]; then echo "::error::The database tool no longer reports DB_URL, ANON_KEY and SERVICE_ROLE_KEY."; exit 1; fi
+
+      - name: Load the database structure
+        env:
+          TEST_DB_LAYOUT: ${{ secrets.TEST_DB_LAYOUT }}
+        run: |
+          if [ -z "$TEST_DB_LAYOUT" ]; then echo "::error::The TEST_DB_LAYOUT secret is not set."; exit 1; fi
+          printf '%s' "$TEST_DB_LAYOUT" | base64 -d | gunzip > "$RUNNER_TEMP/load.sql"
+          . "$RUNNER_TEMP/status.env"
+          if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -v VERBOSITY=terse -1 -q -f "$RUNNER_TEMP/load.sql" > "$RUNNER_TEMP/load.log" 2>&1; then
+            grep -m1 -E 'ERROR|FATAL|error:' "$RUNNER_TEMP/load.log" | cut -c1-300
+            echo "::error::The database structure did not load."; exit 1
+          fi
+          rm "$RUNNER_TEMP/load.sql" "$RUNNER_TEMP/load.log"
+          echo "Loaded, and its closing check passed (tables, access-rule names, triggers, functions and permissions match the blueprint)."
+
+      - name: Make the logins and the starting data
+        run: |
+          . "$RUNNER_TEMP/status.env"
+          printf 'TEST_SUPABASE_URL=http://127.0.0.1:54321\nTEST_SUPABASE_ANON_KEY=%s\nTEST_SUPABASE_SERVICE_KEY=%s\n' "$ANON_KEY" "$SERVICE_ROLE_KEY" > .env.test
+          node scripts/create-test-logins.mjs --workers 1
+          node scripts/seed-test-data.js
+          # The tests never need the service key.
+          sed -i '/^TEST_SUPABASE_SERVICE_KEY=/d' .env.test
 
       # One line per test with its time, and Playwright's own stop at 50 minutes, so a slow run still ends with its failures
       # printed and its screenshots kept (a job cancelled by GitHub's limit keeps neither).

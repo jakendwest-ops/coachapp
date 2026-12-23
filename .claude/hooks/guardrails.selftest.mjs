@@ -10,6 +10,10 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// No inherited GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE: from a linked worktree's hook they point at the real repo, and `git init` below would set
+// core.bare=true in the shared config (2026-12-23; see scripts/check-count-ratchet.selftest.mjs).
+for (const k of Object.keys(process.env)) if (k.startsWith('GIT_')) delete process.env[k]
+
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HOOK = join(HERE, 'guardrails.mjs')
 

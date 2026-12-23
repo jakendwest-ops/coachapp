@@ -10,6 +10,10 @@
 #   FULL (CI=true, i.e. GitHub Actions and scripts/release.mjs, or CHECKS_FULL=1 by hand): everything, including the
 #     mutation self-test. The browser tests then run as the FULL suite inside release.mjs.
 #   CHECKS_SMOKE=1 puts the 2-spec browser smoke run back into a local push, for a push you want browser-checked.
+# Git's hook variables (GIT_DIR and friends) are dropped for everything below. Pushing from a linked worktree, they point at the REAL repo, and a
+# self-test's `git init` in a temp folder re-initialised that instead: core.bare=true, git unusable in the main folder (2026-10-29, 2026-12-23).
+unset $(git rev-parse --local-env-vars 2>/dev/null)
+
 if [ "${CI}" = "true" ] || [ "${CHECKS_FULL}" = "1" ]; then FULL=1; else FULL=0; fi
 
 FILES="js/app-core.js js/app-dashboard.js js/app-programs.js js/app-clients.js js/app-calendar-goals.js js/app-workouts.js js/app-runner.js js/app-progress.js js/starter-content.js"
@@ -950,6 +954,10 @@ if [ -f supabase/schema.sql ]; then
   if ! node scripts/sql-verify/test-project-load.verify.mjs > /dev/null 2>&1; then
     node scripts/sql-verify/test-project-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
     fail "the script that loads the database structure into the test project no longer passes its local verification -- see the lines above."
+  fi
+  if ! node scripts/sql-verify/temp-db-load.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/temp-db-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+    fail "the script that fills the temporary databases no longer passes its local verification -- see the lines above."
   fi
 fi
 

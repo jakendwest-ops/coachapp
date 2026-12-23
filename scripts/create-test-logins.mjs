@@ -33,13 +33,8 @@ const ENV_FILE = process.env.E2E_ENV_FILE ? path.resolve(process.env.E2E_ENV_FIL
 target.loadEnv()
 const t = target.parseTarget()           // throws on the live project, a bad URL, a non-anon app key ...
 
-// The service key: role service_role, and the SAME project as the URL.
-const serviceKey = (process.env.TEST_SUPABASE_SERVICE_KEY || '').trim()
-if (!serviceKey) { console.error('TEST_SUPABASE_SERVICE_KEY is not in .env.test. Paste it there yourself (Supabase dashboard, coachapp-test, Settings, API Keys, Legacy, service_role).'); process.exit(1) }
-let claims = null
-try { claims = JSON.parse(Buffer.from(serviceKey.split('.')[1], 'base64url').toString('utf8')) } catch { /* handled below */ }
-if (!claims || claims.role !== 'service_role') { console.error('TEST_SUPABASE_SERVICE_KEY is not a service_role key.'); process.exit(1) }
-if (claims.ref !== t.ref) { console.error('TEST_SUPABASE_SERVICE_KEY belongs to a different project than TEST_SUPABASE_URL. Refusing.'); process.exit(1) }
+// The service key: role service_role, and the SAME project as the URL (throws otherwise).
+const serviceKey = target.serviceKey(t)
 
 const ROLES = [['PT', 'pt', 'Test Coach'], ['CLIENT', 'client', 'Test Client'], ['PT2', 'pt2', 'Test Coach Two']]
 const suffix = w => (w > 0 ? `_${w}` : '')

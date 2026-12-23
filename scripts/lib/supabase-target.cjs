@@ -12,8 +12,8 @@
 //   E2E_WORKERS=N       N parallel workers. Worker 0 uses PT_EMAIL / PT_PASSWORD / CLIENT_* / PT2_*, worker i > 0 uses
 //                       the same names with _i appended (PT_EMAIL_1, ...). Refused unless E2E_TARGET=test: parallel workers
 //                       on the live project would reap each other's fixtures.
-//   E2E_WORKER_OFFSET=K The first account set this process uses (default 0). One-worker processes that run at the SAME time on
-//                       different machines (the GitHub shards) each take their own set: shard 2 sets K=2 and its one worker
+//   E2E_WORKER_OFFSET=K The first account set this process uses (default 0). For one-worker processes that run at the SAME
+//                       time against ONE database (not the GitHub parts: each has its own database): the third sets K=2 and its one worker
 //                       logs in as PT_EMAIL_2. Refused unless E2E_TARGET=test, for the same reason as E2E_WORKERS.
 //
 // The shipped app is NOT changed. scripts/preview-server.mjs rewrites the two constants in js/app-core.js as it serves it,
@@ -26,6 +26,9 @@ const path = require('path')
 const LIVE_REF = 'avilxuiacmtgeoxxhfhc'      // the live project; a test target must never be it
 const ROOT = path.join(__dirname, '..', '..')
 const URL_RE = /^https:\/\/([a-z0-9]{20})\.supabase\.co$/
+// A temporary database on THIS computer (the Supabase CLI's local stack; the GitHub suite makes one per part). The loopback address only: it
+// cannot name another machine, so it can never be the live project.
+const LOCAL_URL_RE = /^http:\/\/127\.0\.0\.1:\d{2,5}$/
 
 const targetIsTest = (env = process.env) => env.E2E_TARGET === 'test'
 
@@ -44,6 +47,9 @@ function jwtPayload (key) {
   try { return JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')) } catch { return null }
 }
 
+/** Does a key with these claims belong to project `ref`? A hosted key names its project; a temporary database's key names none. */
+const keyIsFor = (claims, ref) => (ref === 'local' ? claims.ref === undefined : claims.ref === ref)
+
 /**
  * The project this run uses: null for the live project (nothing to rewrite), or { url, key, ref } for the test project.
  * Throws on any half-set or doubtful configuration: a wrong guess here points a destructive suite at the wrong database.
@@ -53,15 +59,26 @@ function parseTarget (env = process.env) {
   const url = (env.TEST_SUPABASE_URL || '').trim()
   const key = (env.TEST_SUPABASE_ANON_KEY || '').trim()
   if (!url || !key) throw new Error('E2E_TARGET=test needs both TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY in .env.test.')
+  const local = LOCAL_URL_RE.test(url)
   const m = URL_RE.exec(url)
-  if (!m) throw new Error('TEST_SUPABASE_URL must look like https://<20-character-ref>.supabase.co (no path, no trailing slash).')
-  const ref = m[1]
+  if (!m && !local) throw new Error('TEST_SUPABASE_URL must look like https://<20-character-ref>.supabase.co, or http://127.0.0.1:<port> for a temporary database on this computer (no path, no trailing slash).')
+  const ref = local ? 'local' : m[1]
   if (ref === LIVE_REF) throw new Error('TEST_SUPABASE_URL is the LIVE project. A test target must be a separate project.')
   const claims = jwtPayload(key)
   if (!claims) throw new Error('TEST_SUPABASE_ANON_KEY is not a JWT.')
   if (claims.role !== 'anon') throw new Error(`TEST_SUPABASE_ANON_KEY has role "${claims.role}", not "anon". Never put a service key in the app.`)
-  if (claims.ref !== ref) throw new Error('TEST_SUPABASE_ANON_KEY belongs to a different project than TEST_SUPABASE_URL.')
+  if (!keyIsFor(claims, ref)) throw new Error('TEST_SUPABASE_ANON_KEY belongs to a different project than TEST_SUPABASE_URL.')
   return { url, key, ref }
+}
+
+/** The service key for `target` (the seed and login scripts only; the app never gets it). Throws unless it is that project's own service_role key. */
+function serviceKey (target, env = process.env) {
+  const key = (env.TEST_SUPABASE_SERVICE_KEY || '').trim()
+  if (!key) throw new Error('TEST_SUPABASE_SERVICE_KEY is not in .env.test. Paste it there yourself (Supabase dashboard, coachapp-test, Settings, API Keys, Legacy, service_role).')
+  const claims = jwtPayload(key)
+  if (!claims || claims.role !== 'service_role') throw new Error('TEST_SUPABASE_SERVICE_KEY is not a service_role key.')
+  if (!keyIsFor(claims, target.ref)) throw new Error('TEST_SUPABASE_SERVICE_KEY belongs to a different project than TEST_SUPABASE_URL. Refusing.')
+  return key
 }
 
 const URL_LINE = /const SUPABASE_URL\s*=\s*'[^']*'/g
@@ -117,4 +134,4 @@ function account (role, worker = workerIndex(), env = process.env) {
   return { email, password }
 }
 
-module.exports = { LIVE_REF, loadEnv, targetIsTest, parseTarget, retarget, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }
+module.exports = { LIVE_REF, loadEnv, targetIsTest, parseTarget, serviceKey, retarget, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }
