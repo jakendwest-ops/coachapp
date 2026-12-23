@@ -17,13 +17,8 @@ const { loginAsPT, loginAsPT2 } = require('./helpers')
 // against a template owned by ANOTHER coach and assert the function bails at its own guard, before it
 // ever reaches Supabase.
 //
-// 2026-09-13 (Task 12, template-draft-save): both write paths are now staged (Tasks 3/4), and the
-// ownership check moved from "at every write" to "once, at saveTemplateDraft". saveExerciseToTemplate
-// no longer exists — its test below now drives _stageAddExercise + saveTemplateDraft and asserts the
-// SAME refusal, via saveTemplateDraft's own _verifyTemplateOwnership. moveTemplateExercise's own test
-// is DELETED, not adapted (see the comment above it) — the per-reorder ownership check it pinned no
-// longer exists by design; the general "Save refuses a template the user does not own" guarantee is
-// now Task 8's responsibility (saveTemplateDraft's own dedicated test), not re-tested per op type here.
+// Edits are staged in the editor and written only by Save, so ownership is checked once, by save_workout_template(). The refusal is
+// driven through _stageAddExercise + saveTemplateDraft against the real database.
 test.describe('saveExerciseToTemplate / moveTemplateExercise verify template ownership', () => {
   let foreignTemplateId = null
   const tag = '[E2E] Foreign Anchor Probe ' + Date.now()
@@ -62,16 +57,8 @@ test.describe('saveExerciseToTemplate / moveTemplateExercise verify template own
       const ptPage = await ptCtx.newPage()
       await loginAsPT(ptPage)
       const result = await ptPage.evaluate(async (tid) => {
-        // openTemplate cannot be used to reach this template: it SELECTs the row with `.single()`,
-        // and PT's RLS-scoped read of PT2's row comes back as zero rows (confirmed empirically via a
-        // maybeSingle() probe against this exact fixture — {data: null, error: null}, not a readable
-        // row). So window._templateDraft is built by hand here, standing in for what openTemplate
-        // would have produced had the read succeeded — the same synthetic-state technique the sibling
-        // test above (_resolveEditableTemplateId) already uses via a stubbed db.from. Everything past
-        // that point is the REAL shipped function: _stageAddExercise (a real staged push) and
-        // saveTemplateDraft (real _resolveEditableTemplateId / _resolveTemplateOwnerCoachId /
-        // _verifyTemplateOwnership calls, hitting real Supabase, refused by the same RLS-invisibility
-        // the probe demonstrated).
+        // openTemplate cannot be used to reach this template: PT's read of PT2's row comes back empty. So the draft is built by hand,
+        // standing in for what openTemplate would have produced. Everything past that point is the shipped code and the real database.
         window._templateDraft = {
           templateId: tid, ctx: {},
           meta: { name: '[E2E] Should Never Land Template', description: null },
@@ -88,92 +75,29 @@ test.describe('saveExerciseToTemplate / moveTemplateExercise verify template own
 
         _stageAddExercise() // staging itself has no ownership check by design — see reentry-guard note
         document.getElementById('app-toast')?.remove()
-        await saveTemplateDraft()
+        const realRpc = db.rpc
+        let code = null
+        db.rpc = async (...args) => { const res = await realRpc.apply(db, args); code = res.error?.code; return res }
+        const outcome = await saveTemplateDraft()
+        db.rpc = realRpc
 
-        // Did anything actually land? Asked from PT2's perspective would be ideal, but PT cannot read
-        // PT2's rows; a null/empty read here is therefore consistent with both "refused" and "invisible".
-        // The load-bearing assertion is the app-level toast from saveTemplateDraft's own guard.
-        return { toast: document.getElementById('app-toast')?.textContent || null }
+        return { outcome, code, toast: document.getElementById('app-toast')?.textContent || null }
       }, foreignTemplateId)
 
-      expect(result.toast, 'the app must refuse at its own guard, not rely on RLS to refuse for it')
-        .toContain('permission denied')
+      expect(result.outcome, 'the database must refuse the Save').toBe('refused')
+      expect(result.code, 'as not theirs, not for some other fault').toBe('42501')
+      expect(result.toast, 'and the user must be told').toBeTruthy()
+      const landed = await pt2Page.evaluate(async id => (await db.from('workout_template_exercises').select('id').eq('template_id', id)).data, foreignTemplateId)
+      expect(landed, 'nothing was written, asked as the owner').toEqual([])
     } finally {
       await ptCtx.close().catch(() => {})
       await pt2Ctx.close().catch(() => {})
     }
   })
 
-  // _resolveEditableTemplateId is not a resolver — on the shared-slot path it INSERTS a cloned
-  // workout_templates row plus its exercises and REPOINTS a program_phase_workouts row. Every caller
-  // that verifies ownership does so AFTER calling it, so an unverified templateId could produce a
-  // clone and a repoint before any check ran, and the caller's refusal would leave the clone behind.
-  // Found by pre-push review 2026-08-22; the gate now lives inside the helper because there are SIX
-  // callers, not the four the ledger row listed.
-  //
-  // Stubbed rather than driven live: the fork only triggers when a template is shared across >1 slot
-  // AND _templateCtx carries a phaseWorkoutId, and building that against a FOREIGN coach's template
-  // is not something the E2E PT can legitimately set up. The stub reproduces exactly the state the
-  // helper reads, which is all the gate can see.
-  test('_resolveEditableTemplateId refuses to fork a template owned by another coach', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(async () => {
-      const orig = db.from.bind(db)
-      let cloneAttempted = false
-      db.from = (t) => {
-        if (t === 'program_phase_workouts') return {
-          select: () => ({ eq: () => Promise.resolve({ count: 2, error: null }) }),   // shared → fork path
-          // update() supplied even though the gate should stop us reaching it: without it, a REGRESSION
-          // (gate removed) throws 'update is not a function' and the test fails with a TypeError rather
-          // than the assertion message that explains what broke. Still red either way — but a red test
-          // that misreports the cause costs the next reader the same hour it cost to find this.
-          update: () => { const c = { eq: () => c, select: () => Promise.resolve({ data: [], error: null }) }; return c },
-        }
-        if (t === 'workout_templates') return {
-          // A template belonging to somebody else entirely.
-          select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: 'FOREIGN', coach_id: 'SOMEONE-ELSE' }, error: null }) }) }),
-          // delete() is here only so a REGRESSION reaches the assertion. With the gate removed the code
-          // clones, fails the repoint, then reaps the clone — and an unstubbed delete throws a TypeError
-          // that reports 'delete is not a function' instead of 'it must refuse BEFORE cloning'.
-          delete: () => { const c = { eq: () => c, select: () => Promise.resolve({ data: [{ id: 'CLONE' }], error: null }) }; return c },
-        }
-        if (t === 'workout_template_exercises') return {
-          delete: () => { const c = { eq: () => c, select: () => Promise.resolve({ data: [], error: null }) }; return c },
-        }
-        return orig(t)
-      }
-      const origClone = window._cloneSharedMasterTemplate
-      window._cloneSharedMasterTemplate = async () => { cloneAttempted = true; return { id: 'CLONE' } }
-      const seen = []
-      const origErr = log.error
-      log.error = (fn, msg, meta) => { seen.push(fn + '|' + msg); return origErr(fn, msg, meta) }
-      window._templateCtx = { phaseWorkoutId: 'slot-1', isClientPlan: false }
-      try {
-        const out = await _resolveEditableTemplateId('FOREIGN', 'ex1')
-        return { out, cloneAttempted, seen: seen.join(',') }
-      } finally {
-        db.from = orig; window._cloneSharedMasterTemplate = origClone
-        log.error = origErr; window._templateCtx = {}
-      }
-    })
+  // '_resolveEditableTemplateId refuses to fork a template owned by another coach' DELETED 2026-12-23: the copy is made inside
+  // save_workout_template(), which refuses another coach's workout before it (scripts/sql-verify/save-workout-template.verify.mjs).
 
-    // The load-bearing assertion: nothing was WRITTEN. A refusal that still clones has not prevented
-    // anything — the orphan is the damage.
-    expect(r.cloneAttempted, 'it must refuse BEFORE cloning, not clean up after').toBe(false)
-    expect(r.seen, 'and say why').toContain('_resolveEditableTemplateId|refusing to fork a template we do not own')
-    expect(r.out.templateId, 'the caller gets the original id back, unchanged').toBe('FOREIGN')
-  })
-
-  // 'moveTemplateExercise refuses a template owned by another coach, at the app layer' DELETED
-  // 2026-09-13 (Task 12, template-draft-save), not adapted. It asserted a
-  // log.error('moveTemplateExercise', 'ownership check failed', ...) call that only existed because
-  // the OLD moveTemplateExercise checked ownership on every single reorder tap. Its replacement,
-  // _stageReorderExercise, has no ownership check at all, by design — ownership is now verified
-  // exactly ONCE per Save (saveTemplateDraft's _verifyTemplateOwnership call, Task 8), not per queued
-  // operation, matching how _stageAddExercise/_stageEditExercise/_stageRemoveExercise/
-  // _stageRenameTemplate all work too (see this test file's own remaining test above, which now
-  // exercises that shared Save-time guard for the add case). The general "Save refuses a template the
-  // current user does not own" guarantee is tested once, in Task 8's own coverage for
-  // saveTemplateDraft — confirmed present and passing review — rather than re-invented per op type
-  // here.
+  // 'moveTemplateExercise refuses a template owned by another coach' DELETED 2026-09-13: reordering is staged and written only by Save,
+  // whose refusal the test above covers.
 })

@@ -927,7 +927,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
   test('deleting an un-forked duplicated week never destroys the template a sibling week still points at (2026-07-10, found by multi-agent review)', async ({ page }) => {
     // duplicatePhaseWeek is "cheap by design" -- the new week's row points at the SAME
     // template_id as the source week, only forking into an independent copy once someone edits
-    // one (_resolveEditableTemplateId). deletePhaseWeek's ownership check alone ("does the coach
+    // one (inside save_workout_template()). deletePhaseWeek's ownership check alone ("does the coach
     // own this template") isn't enough here: the template IS owned by this program, but it's
     // still referenced by the surviving week's row. First version of the fix missed this and
     // would have silently emptied the surviving week's session.

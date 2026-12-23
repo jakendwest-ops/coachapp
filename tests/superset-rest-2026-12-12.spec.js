@@ -125,11 +125,11 @@ test('a new superset starts at 0:00 between and 2:00 after the round; the boxes 
 test('release review: the editor takes nothing while its Save is writing, so a rest cannot be typed and then thrown away', async ({ page }) => {
   const tag = await setUp(page)
   await makePair(page, tag)
-  // Hold the first write (the new rows' insert) while the editor is tried.
+  // Hold the Save while the editor is tried.
   let release
   const held = new Promise(resolve => { release = resolve })
-  await page.route('**/rest/v1/workout_template_exercises*', async route => {
-    if (route.request().method() === 'POST') await held
+  await page.route('**/rest/v1/rpc/save_workout_template', async route => {
+    await held
     await route.continue()
   })
   await page.click('#save-template-draft-btn')

@@ -21,7 +21,7 @@ test.describe('Builder metric_type picker — save persistence', () => {
 
       // openTemplate populates window._templateDraft — _stageAddExercise has no templateId argument
       // of its own; it stages onto whatever template is currently open.
-      await openTemplate(t.id, {}) // also sets window._templateCtx so _resolveEditableTemplateId is a no-op passthrough
+      await openTemplate(t.id, {}) // no plan day, so Save makes no copy
       const mk = (id, tag2 = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(tag2); e.id = id; document.body.appendChild(e) } return e }
       mk('att-type'); mk('att-notes'); mk('att-superset'); mk('att-error'); mk('add-to-template-modal', 'div')
 

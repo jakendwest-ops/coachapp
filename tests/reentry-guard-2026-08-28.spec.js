@@ -39,7 +39,7 @@ const FROZEN_UNGUARDED = {
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',
   _propagateExerciseChangeToTemplates:'internal — runs inside _applyToAllSessions after a guarded save',
   _replaceWholeWorkoutInTemplates:    'internal — runs inside _applyToAllSessions, which closes its dialogue synchronously before the first await, so the button is gone before a second tap',
-  _cloneSharedMasterTemplate:         'internal — runs inside _resolveEditableTemplateId and copyWorkout (guarded)',
+  _cloneSharedMasterTemplate:         'internal — runs inside the workout copy paths, whose buttons are guarded',
   _createPersonalWorkout:             'internal — runs inside saveRunnerAsWorkout and createWorkoutFromPastSession, both guarded',
 
   // ── (The confirm-gated category is empty. generatePhasePeriodization lived here as
@@ -102,9 +102,8 @@ const MUST_BE_GUARDED = [
   'saveRunnerOneRM',         // double-tap = two identical client_1rms rows; modal .remove() is after
   '_savePostSessionOneRM',    // same; the psorm-row-N .remove() is after both awaits
 
-  // ── Added by Task 12b (2026-09-13), closing the gap Task 12 correctly left red: the ONE remaining
-  //    database-write path for every staged template change, with no guard of its own.
-  'saveTemplateDraft',        // double-press could double-fork a shared template and double-write every staged change
+  // 'saveTemplateDraft' left this list 2026-12-23: it writes through save_workout_template(), so the insert scan no longer sees it.
+  // It keeps its guard, pinned by the database-function test below.
 
   // ── Left FROZEN_UNGUARDED 2026-12-01. Its exemption ("runs once from loadUserInfo on first login, no button") was
   //    false: accepting an invite started the app twice, and a live user got all 40 starter exercises twice.
@@ -185,6 +184,11 @@ test.describe('A double-pressed write must not insert twice', () => {
     const names = new Set(found.map(f => f.name))
     expect(frozen.filter(n => !names.has(n)),
       'every FROZEN_UNGUARDED entry must still name a real inserter').toEqual([])
+  })
+
+  test('Save workout still refuses a second press while it is writing', async ({ page }) => {
+    await loginAsPT(page)
+    expect(await page.evaluate(() => window.saveTemplateDraft._reentryGuarded)).toBe(true)
   })
 
   // The two assign buttons write through one RPC (assign_program) since 2026-09-27, so the inserter scan above

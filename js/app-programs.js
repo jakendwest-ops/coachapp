@@ -3308,7 +3308,7 @@ function _editPhaseWorkout(templateId, phaseWorkoutId) {
 // Copies a week's day→workout assignments into the next empty week slot (up to the phase's
 // duration_weeks) as real, independent program_phase_workouts rows — not a display-only repeat.
 // Cheap by design: new rows point at the SAME template_id as the source week; they only become
-// independent workouts once someone actually edits one (see _resolveEditableTemplateId in app-workouts.js).
+// independent workouts once someone actually edits one (see save_workout_template(), called from saveTemplateDraft in app-workouts.js).
 // `quiet` suppresses the success toast and the re-render — set by duplicatePhaseWeekTimes for every
 // iteration so an N-copy run shows ONE toast and repaints ONCE at the end, not N times.
 async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {

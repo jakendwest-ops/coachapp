@@ -33,9 +33,11 @@ import { MUTATIONS as REVOKE_TABLE_PRIVILEGES } from './revoke-table-privileges.
 import { MUTATIONS as DROP_UNUSED_SESSION_TABLES } from './drop-unused-session-tables.mutations.mjs'
 import { MUTATIONS as REQUIRE_CREATED_AT } from './require-created-at.mutations.mjs'
 import { MUTATIONS as TEST_PROJECT_LOAD } from './test-project-load.mutations.mjs'
+import { MUTATIONS as SAVE_TEMPLATE } from './save-workout-template.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
+  { name: 'save_workout_template(): Save workout as one transaction', verifier: 'save-workout-template.verify.mjs', mutations: SAVE_TEMPLATE },
   { name: 'coach_client_summary view', verifier: 'coach-client-summary.verify.mjs', mutations: SUMMARY },
   { name: 'clients.coach_id guard', verifier: 'clients-coach-id-guard.verify.mjs', mutations: COACH_ID_GUARD },
   { name: 'assign_program() transaction', verifier: 'assign-program.verify.mjs', mutations: ASSIGN_PROGRAM },

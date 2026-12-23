@@ -7,7 +7,7 @@ const path = require('path')
 //
 // Two findings, two DIFFERENT kinds of test, and the difference is the point:
 //
-//  1. _resolveEditableTemplateId repointed a slot whose id nothing verified. That IS constructible
+//  1. The old fork helper repointed a slot whose id nothing verified (save_workout_template() checks the day now). That IS constructible
 //     behaviourally with my own mismatched ids — RLS permits both rows, so the only thing between the
 //     call and the wrong row being written is the pair anchor. Same design as
 //     program-ownership-anchors-2026-08-22.spec.js, and for the same stated reason: a CROSS-TENANT
@@ -39,7 +39,7 @@ test.describe('review fixes 2026-08-29', () => {
   })
 
   // ── Finding A1 ────────────────────────────────────────────────────────────────
-  test('_resolveEditableTemplateId refuses a slot pointing at a different template of my own', async ({ page }) => {
+  test('Save from a plan day that no longer uses the workout on screen is refused, and writes nothing', async ({ page }) => {
     await loginAsPT(page)
 
     const fx = await page.evaluate(async (t) => {
@@ -61,8 +61,8 @@ test.describe('review fixes 2026-08-29', () => {
         .insert({ phase_id: phase.id, day_of_week: day, day_label: DAYS[day], template_id: templateId, session_order: 0, week_number: 1 })
         .select('id').single()).data
 
-      // TplA must occupy TWO slots, or _resolveEditableTemplateId returns early at its count <= 1
-      // check and the write under test never runs — the test would pass vacuously.
+      // TplA sits in TWO slots, so it is shared: the case where a wrong day used to let the edit into the shared workout.
+      await db.from('workout_template_exercises').insert({ template_id: tA.id, exercise_name: 'Bench', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 0 }).select('id')
       const a1 = await mkSlot(tA.id, 1)
       const a2 = await mkSlot(tA.id, 2)
       const bSlot = await mkSlot(tB.id, 3)    // ← the mismatched slot we will claim
@@ -73,29 +73,18 @@ test.describe('review fixes 2026-08-29', () => {
     expect(fx.tA && fx.tB && fx.a1 && fx.a2 && fx.bSlot,
       'fixtures must exist before the probe means anything').toBeTruthy()
 
-    // Non-zero denominator: prove TplA really does sit in >1 slot, so the fork path is reached.
-    const slotCount = await page.evaluate(async (f) => (await db.from('program_phase_workouts')
-      .select('id', { count: 'exact', head: true }).eq('template_id', f.tA)).count, fx)
-    expect(slotCount, 'TplA must sit in >1 slot or the function returns before the write under test').toBeGreaterThan(1)
-
+    await page.evaluate(f => openTemplate(f.tA, { phaseWorkoutId: f.bSlot }), fx)   // the day now uses TplB
     const result = await page.evaluate(async (f) => {
-      // Claim a slot that points at TplB, while asking to fork TplA.
-      window._templateCtx = { phaseWorkoutId: f.bSlot, isClientPlan: false }
-      const resolved = await _resolveEditableTemplateId(f.tA)
-      const { data: after } = await db.from('program_phase_workouts')
-        .select('template_id').eq('id', f.bSlot).maybeSingle()
-      return { resolvedId: resolved?.templateId, bSlotPointsAt: after?.template_id }
+      window._templateDraft.exercises[0].notes = 'must not land'
+      const outcome = await saveTemplateDraft()
+      const { data: slot } = await db.from('program_phase_workouts').select('template_id').eq('id', f.bSlot).maybeSingle()
+      const { data: rows } = await db.from('workout_template_exercises').select('notes').eq('template_id', f.tA)
+      return { outcome, bSlotPointsAt: slot?.template_id, notes: rows?.map(r => r.notes) }
     }, fx)
 
-    // THE load-bearing assertion. Without .eq('template_id', templateId) on the update, the repoint
-    // keys on the slot id alone, RLS allows it (every row here is mine), and TplB's slot is silently
-    // repointed at a clone of TplA — the user's Tuesday workout becomes a copy of Monday's.
-    expect(result.bSlotPointsAt, "the mismatched slot must NOT be repointed — it points at a different template")
-      .toBe(fx.tB)
-
-    // And the caller must fall back to the original id rather than returning a clone id that is in no
-    // slot at all, which would send every subsequent edit into a template nothing renders.
-    expect(result.resolvedId, 'a refused repoint must fall back to the original template id').toBe(fx.tA)
+    expect(result.outcome, 'the Save must be refused').toBe('refused')
+    expect(result.notes, 'the workout both other days share must be untouched').toEqual([null])
+    expect(result.bSlotPointsAt, 'and the day must not be moved').toBe(fx.tB)
   })
 
   // ── Finding C2 ────────────────────────────────────────────────────────────────

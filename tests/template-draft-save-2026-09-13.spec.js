@@ -387,7 +387,7 @@ test.describe('Template draft: Save workout button visibility', () => {
 })
 
 test.describe('Template draft: Save replay', () => {
-  test('saveTemplateDraft resolves the editable template ID exactly once, then applies every queued change against it', async ({ page }) => {
+  test('saveTemplateDraft applies every queued change in one database call', async ({ page }) => {
     await loginAsPT(page)
     const setup = await page.evaluate(async () => {
       const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: null, client_id: null, name: '[E2E] Save Replay' }).select('id').single()
@@ -421,14 +421,14 @@ test.describe('Template draft: Save replay', () => {
         let propagationCalledWith = null
         window._checkClientPlanPropagation = async (id, ctx, changes) => { propagationCalledWith = changes }
 
-        let resolveCalls = 0
-        const realResolve = window._resolveEditableTemplateId
-        window._resolveEditableTemplateId = async (...args) => { resolveCalls++; return realResolve(...args) }
+        let rpcCalls = 0
+        const realRpc = db.rpc
+        db.rpc = (...args) => { rpcCalls++; return realRpc.apply(db, args) }
 
-        await saveTemplateDraft()
-        return { resolveCalls, propagationCalledWith, dirtyAfter: _templateDraftIsDirty() }
+        try { await saveTemplateDraft() } finally { db.rpc = realRpc }
+        return { rpcCalls, propagationCalledWith, dirtyAfter: _templateDraftIsDirty() }
       })()`)
-      expect(r.resolveCalls, '_resolveEditableTemplateId must run exactly once per Save, never once per queued change').toBe(1)
+      expect(r.rpcCalls, 'one call for the whole Save, never one per queued change').toBe(1)
       expect(r.propagationCalledWith.length, 'the two staged changes (delete + insert) must produce two entries in the combined change list').toBe(2)
       expect(r.dirtyAfter, 'after a successful Save the draft is clean again').toBe(false)
 
@@ -445,7 +445,7 @@ test.describe('Template draft: Save replay', () => {
     }
   })
 
-  test('saveTemplateDraft refuses to save a template the current user does not own, at the app layer', async ({ page, browser }) => {
+  test('saveTemplateDraft refuses to save a template the current user does not own', async ({ page, browser }) => {
     const pt2Ctx = await browser.newContext()
     let foreignTemplateId
     try {
@@ -460,9 +460,7 @@ test.describe('Template draft: Save replay', () => {
       const r = await page.evaluate(async (tid) => {
         // Constructed directly rather than via openTemplate(tid): RLS already refuses the SELECT
         // openTemplate needs to build a real draft for a template we don't own, so it would never
-        // reach this code path in the first place. This test is specifically for the APP-LEVEL gate
-        // saveTemplateDraft itself owns -- defense in depth, same reasoning the pre-existing
-        // ownership-anchors suite already uses for its other (still-passing) tests.
+        // reach this code path in the first place. This test is for the refusal save_workout_template() makes.
         window._templateDraft = {
           templateId: tid,
           ctx: {},
@@ -473,12 +471,18 @@ test.describe('Template draft: Save replay', () => {
         let toast = ''
         const origToast = window.showToast
         window.showToast = (m) => { toast = m }
+        let outcome
+        const realRpc = db.rpc
+        let code = null
+        db.rpc = async (...args) => { const res = await realRpc.apply(db, args); code = res.error?.code; return res }
         try {
-          await saveTemplateDraft()
-        } finally { window.showToast = origToast }
-        return { toast }
+          outcome = await saveTemplateDraft()
+        } finally { window.showToast = origToast; db.rpc = realRpc }
+        return { toast, outcome, code }
       }, foreignTemplateId)
-      expect(r.toast.toLowerCase(), 'must refuse with a permission message, not silently no-op').toContain('permission denied')
+      expect(r.outcome, 'the database must refuse the Save').toBe('refused')
+      expect(r.code, 'as not theirs, not for some other fault').toBe('42501')
+      expect(r.toast, 'and say so, not silently no-op').toBeTruthy()
 
       // "Untouched" is checked from PT2's OWN session, not PT1's: PT1's session cannot SELECT a row it
       // does not own at all (RLS filters it out entirely, returning null) -- verified empirically while
@@ -511,7 +515,7 @@ test.describe('Template draft: combined propagation prompt', () => {
     // "other sessions" prompt has something real to offer.
     //
     // Deliberately NOT the same template_id reused across both phase_workout slots: that shape
-    // exercises a completely different mechanism (_resolveEditableTemplateId's shared-master
+    // exercises a completely different mechanism (the shared-master
     // fork-on-edit, triggered whenever a template_id sits in more than one phase_workout row), which
     // this test is not about and which currently mis-saves when combined with saveTemplateDraft's
     // batch diff (a real, separate, out-of-scope bug found while writing this test -- see task-9
@@ -626,98 +630,48 @@ test.describe('Template draft: Save across a shared-master fork', () => {
   })
 })
 
-test.describe('Template draft: partial-failure recovery', () => {
-  test('when a batch save fails partway through, successful changes are not re-applied and the failed ones remain staged', async ({ page }) => {
+test.describe('Template draft: a refused Save writes nothing', () => {
+  // Until 2026-12-23 a Save was one request per change, so it could be part-saved, and the tests here covered rebuilding the editor
+  // around what had landed (including across a copied workout, and offering the landed part to other copies). It is now one
+  // transaction: all of it lands or none does.
+  test('every change stays staged, nothing is offered to other copies, and Save again applies each once', async ({ page }) => {
     await loginAsPT(page)
     const setup = await page.evaluate(async () => {
-      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: null, client_id: null, name: '[E2E] Partial Failure' }).select('id').single()
+      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: null, client_id: null, name: '[E2E] Refused Save' }).select('id').single()
       await db.from('workout_template_exercises').insert([
         { template_id: t.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 },
         { template_id: t.id, exercise_name: '[E2E] B', exercise_type: 'strength', order_index: 1 },
       ])
       return { templateId: t.id }
     })
+    const read = () => page.evaluate(async (id) => ({
+      name: (await db.from('workout_templates').select('name').eq('id', id).single()).data.name,
+      rows: (await db.from('workout_template_exercises').select('exercise_name').eq('template_id', id).order('order_index')).data.map(r => r.exercise_name),
+    }), setup.templateId)
     try {
       await page.evaluate(async (id) => { await openTemplate(id) }, setup.templateId)
-      const r = await page.evaluate(`(async () => {
-        // Delete A (will succeed), then stage an insert that the stub below makes fail.
-        const aKey = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] A')._draftKey
-        _stageRemoveExercise(aKey)
-        const mk = (id, t = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(t); e.id = id; document.body.appendChild(e) }; return e }
-        mk('att-type', 'select'); mk('att-sets-container', 'div'); mk('att-metric-pills', 'div')
-        mk('att-notes', 'textarea'); mk('att-superset', 'input'); mk('att-error', 'span')
-        window._exerciseDetailPicked = { name: '[E2E] Will Fail', id: null }
-        document.getElementById('att-type').value = 'weight_reps'
-        window._templateSets = [{ effortType: 'rpe' }]
-        _stageAddExercise()
-
-        // Captured BEFORE the save so a post-save comparison can prove a genuine rebuild happened --
-        // B is untouched by anything staged in this test, so it's the ideal "survivor" to track. A
-        // no-op failure branch (the old "log and stop" behavior) would leave this identical; only a
-        // real re-fetch-and-rebuild produces a fresh _draftKey for it (see the assertions below for
-        // why this distinction is the actual point of this test).
-        const bKeyBefore = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] B')._draftKey
-
-        const realFrom = db.from.bind(db)
-        db.from = (tbl) => {
-          if (tbl !== 'workout_template_exercises') return realFrom(tbl)
-          const real = realFrom(tbl)
-          // insert() must stay chainable -- saveTemplateDraft now calls .select('id') on it (to
-          // capture the real inserted id; see the 2026-09-15 review) even on the failure path.
-          return { ...real, insert: () => ({ select: () => Promise.resolve({ data: null, error: { message: 'simulated failure' } }) }), select: real.select.bind(real), update: real.update.bind(real), delete: real.delete.bind(real) }
-        }
-        let toastMsg = null
-        window.showToast = (msg) => { toastMsg = msg }
-        try {
-          await saveTemplateDraft()
-        } finally {
-          db.from = realFrom
-        }
+      const r = await page.evaluate(async () => {
+        const d = window._templateDraft
+        _stageRemoveExercise(d.exercises[0]._draftKey)
+        d.exercises.push(_toDraftRow({ id: null, exercise_id: null, exercise_name: '[E2E] C', exercise_type: 'strength', metric_type: 'weight_reps', sets: 1, sets_json: [{ repsMin: '5' }], notes: null, superset_group: null }))
+        d.meta.name = '[E2E] Refused Save renamed'
+        let offered = 0
+        window._checkClientPlanPropagation = async () => { offered++ }
+        const realRpc = db.rpc
+        db.rpc = async () => ({ data: null, error: { code: '42501', message: 'simulated refusal' } })
+        let outcome
+        try { outcome = await saveTemplateDraft() } finally { db.rpc = realRpc }
         return {
-          toastMsg,
-          stillDirty: _templateDraftIsDirty(),
-          draftHasFailedInsert: window._templateDraft.exercises.some(e => e.exercise_name === '[E2E] Will Fail'),
-          bKeyBefore,
-          bKeyAfter: window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] B')?._draftKey,
-          baselineHasA: window._templateDraft.exercisesBaseline.some(e => e.exercise_name === '[E2E] A'),
+          outcome, offered, dirty: _templateDraftIsDirty(),
+          staged: window._templateDraft.exercises.map(e => e.exercise_name), name: window._templateDraft.meta.name,
+          undo: !!document.querySelector('#tpl-undo-btn'),
         }
-      })()`)
-      expect(r.toastMsg, 'the user must be told something failed').toBeTruthy()
-      expect(r.stillDirty, 'the failed change must still be staged for another attempt').toBe(true)
-      expect(r.draftHasFailedInsert).toBe(true)
-      // These two assertions are the ones that actually distinguish "correctly recovered" from "did
-      // nothing" -- the three assertions above also pass against the OLD "log and stop" branch,
-      // because that branch never touches window._templateDraft at all, so the pre-save staged state
-      // trivially satisfies them whether or not any recovery logic ran. A changed _draftKey can only
-      // happen if _toDraftRow ran again (i.e. a real rebuild happened); baselineHasA being false can
-      // only happen if the rebuild used FRESH post-delete database state -- which is the actual bug
-      // this task exists to prevent (a stale baseline would make a retry re-attempt A's already-
-      // succeeded delete, which would then fail since A no longer exists to delete).
-      expect(r.bKeyAfter, 'the draft must be rebuilt from a fresh fetch, not merely left untouched by a no-op failure branch').not.toBe(r.bKeyBefore)
-      expect(r.baselineHasA, 'the baseline must be refreshed from the real post-delete database state, or a retry would try to delete A a second time and fail').toBe(false)
+      })
+      expect(r).toEqual({ outcome: 'refused', offered: 0, dirty: true, staged: ['[E2E] B', '[E2E] C'], name: '[E2E] Refused Save renamed', undo: true })
+      expect(await read(), 'nothing was written').toEqual({ name: '[E2E] Refused Save', rows: ['[E2E] A', '[E2E] B'] })
 
-      const dbNames = await page.evaluate(async (id) => {
-        const { data } = await db.from('workout_template_exercises').select('exercise_name').eq('template_id', id)
-        return data.map(r => r.exercise_name)
-      }, setup.templateId)
-      expect(dbNames, 'the successful delete must have actually committed').toEqual(['[E2E] B'])
-      expect(dbNames).not.toContain('[E2E] Will Fail')
-
-      // 2026-09-16 review: this standalone template (no programId) has no propagation target, so
-      // saveTemplateDraft's own failure-path _checkClientPlanPropagation call falls through to
-      // _checkSiblingPropagation's final fallback, which fires a bare (un-awaited) openTemplate(...)
-      // -- a real network round-trip that lands AFTER saveTemplateDraft has already returned. Without
-      // openTemplate's own dirty-draft guard, that repaint would silently overwrite the just-rebuilt
-      // recovery draft above, discarding the still-pending "Will Fail" insert with no signal to the
-      // user. Waiting past when that round-trip would have landed and re-checking proves the guard
-      // actually holds, not just that a fast read beat a slow repaint.
-      await page.waitForTimeout(1500)
-      const stillPending = await page.evaluate(() => ({
-        stillDirty: _templateDraftIsDirty(),
-        draftHasFailedInsert: window._templateDraft.exercises.some(e => e.exercise_name === '[E2E] Will Fail'),
-      }))
-      expect(stillPending.stillDirty, "the recovery draft must survive the propagation chain's own delayed repaint").toBe(true)
-      expect(stillPending.draftHasFailedInsert, 'the still-pending insert must not have been silently discarded').toBe(true)
+      expect(await page.evaluate(() => saveTemplateDraft())).toBe('ok')
+      expect(await read()).toEqual({ name: '[E2E] Refused Save renamed', rows: ['[E2E] B', '[E2E] C'] })
     } finally {
       await page.evaluate(async (id) => {
         await db.from('workout_template_exercises').delete().eq('template_id', id).select('id')
@@ -727,80 +681,28 @@ test.describe('Template draft: partial-failure recovery', () => {
   })
 })
 
-test.describe('Template draft: partial-failure recovery', () => {
-  test('a rename staged alongside a change that fails earlier in the batch is not silently discarded', async ({ page }) => {
+test.describe('Template draft: a repaint never drops staged changes', () => {
+  // A propagation dialogue closes before its writes finish, so an edit can be staged and then meet the repaint that follows them.
+  test('opening the same workout again keeps what is staged', async ({ page }) => {
     await loginAsPT(page)
-    const setup = await page.evaluate(async () => {
-      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: null, client_id: null, name: '[E2E] Rename Survives Failure' }).select('id').single()
-      await db.from('workout_template_exercises').insert([
-        { template_id: t.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 },
-      ])
-      return { templateId: t.id }
+    const templateId = await page.evaluate(async () => {
+      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, name: '[E2E] Repaint Guard' }).select('id').single()
+      await db.from('workout_template_exercises').insert({ template_id: t.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 }).select('id')
+      return t.id
     })
     try {
-      await page.evaluate(async (id) => { await openTemplate(id) }, setup.templateId)
-      const r = await page.evaluate(`(async () => {
-        // Stage a rename AND an exercise add that the stub below makes fail. The insert loop runs
-        // (and fails) BEFORE the rename step ever gets reached.
-        const mk2 = (id, t = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(t); e.id = id; document.body.appendChild(e) }; return e }
-        mk2('et-name').value = '[E2E] Renamed After Failure'
-        mk2('et-desc', 'textarea')
-        _stageRenameTemplate()
-
-        const mk = (id, t = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(t); e.id = id; document.body.appendChild(e) }; return e }
-        mk('att-type', 'select'); mk('att-sets-container', 'div'); mk('att-metric-pills', 'div')
-        mk('att-notes', 'textarea'); mk('att-superset', 'input'); mk('att-error', 'span')
-        window._exerciseDetailPicked = { name: '[E2E] Will Fail', id: null }
-        document.getElementById('att-type').value = 'weight_reps'
-        window._templateSets = [{ effortType: 'rpe' }]
-        _stageAddExercise()
-
-        // Captured BEFORE the save, same reasoning as the sibling test: A is the only pre-existing
-        // exercise and is untouched by anything staged here, so a changed _draftKey after the failed
-        // save can only mean _toDraftRow genuinely ran again (a real rebuild), not that a no-op
-        // failure branch simply left the pre-save staged state alone. Nothing in this test's scenario
-        // gets WRITTEN to the database (the insert fails before the rename step is ever reached), so
-        // this is the one signal available here that distinguishes "correct recovery" from "did
-        // nothing" -- draftName/stillDirty alone would pass unchanged against the OLD "log and stop"
-        // branch too, since it never touches window._templateDraft.
-        const aKeyBefore = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] A')._draftKey
-
-        const realFrom = db.from.bind(db)
-        db.from = (tbl) => {
-          if (tbl !== 'workout_template_exercises') return realFrom(tbl)
-          const real = realFrom(tbl)
-          // insert() must stay chainable -- saveTemplateDraft now calls .select('id') on it (to
-          // capture the real inserted id; see the 2026-09-15 review) even on the failure path.
-          return { ...real, insert: () => ({ select: () => Promise.resolve({ data: null, error: { message: 'simulated failure' } }) }), select: real.select.bind(real), update: real.update.bind(real), delete: real.delete.bind(real) }
-        }
-        try {
-          await saveTemplateDraft()
-        } finally {
-          db.from = realFrom
-        }
-        return {
-          stillDirty: _templateDraftIsDirty(),
-          draftName: window._templateDraft.meta.name,
-          aKeyBefore,
-          aKeyAfter: window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] A')?._draftKey,
-        }
-      })()`)
-      expect(r.stillDirty, 'the un-applied rename must still be staged').toBe(true)
-      expect(r.draftName, 'the rename must survive a failure in an EARLIER step of the same batch, not be silently discarded').toBe('[E2E] Renamed After Failure')
-      // The decisive assertion for THIS test (see the comment above aKeyBefore for why draftName/
-      // stillDirty alone can't tell "correct recovery" apart from "did nothing" here).
-      expect(r.aKeyAfter, 'the draft must be rebuilt from a fresh fetch, not merely left untouched by a no-op failure branch').not.toBe(r.aKeyBefore)
-
-      const dbName = await page.evaluate(async (id) => {
-        const { data } = await db.from('workout_templates').select('name').eq('id', id).single()
-        return data.name
-      }, setup.templateId)
-      expect(dbName, 'the rename must NOT have reached the database yet -- the insert failed first, so rename never ran').toBe('[E2E] Rename Survives Failure')
+      await page.evaluate(async (id) => { await openTemplate(id) }, templateId)
+      const kept = await page.evaluate(async (id) => {
+        window._templateDraft.exercises[0].notes = 'staged'
+        await openTemplate(id)
+        return { notes: window._templateDraft.exercises[0].notes, dirty: _templateDraftIsDirty() }
+      }, templateId)
+      expect(kept).toEqual({ notes: 'staged', dirty: true })
     } finally {
       await page.evaluate(async (id) => {
         await db.from('workout_template_exercises').delete().eq('template_id', id).select('id')
         await db.from('workout_templates').delete().eq('id', id).select('id')
-      }, setup.templateId)
+      }, templateId)
     }
   })
 })
@@ -1055,19 +957,15 @@ test.describe('Template draft: leave-prompt Save respects the outcome', () => {
       })
       await page.evaluate(() => { _templateGoBack() })
       await page.evaluate(() => {
-        const realFrom = db.from.bind(db)
-        window.__c2stub = () => { db.from = realFrom }
-        db.from = (tbl) => {
-          if (tbl !== 'workout_template_exercises') return realFrom(tbl)
-          const real = realFrom(tbl)
-          return { ...real, delete: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }) }
-        }
+        const realRpc = db.rpc
+        window.__c2stub = () => { db.rpc = realRpc }
+        db.rpc = async () => ({ data: null, error: { code: '42501', message: 'simulated refusal' } })
+        document.getElementById('app-toast')?.remove()
       })
       await page.locator('#confirm-dialog button', { hasText: /^save/i }).click()
-      // saveTemplateDraft's failed-batch branch calls showToast(...'try Save again') synchronously
-      // right before it returns 'failed' -- polling for that text is a real signal that the save
-      // attempt (and _templateGoBack's `if (result !== 'ok') return`) has already run, not a guess.
-      await page.waitForFunction(() => document.body.textContent.includes('try Save again'))
+      // The failure message is shown right before saveTemplateDraft returns, so it marks that the attempt (and _templateGoBack's
+      // `if (result !== 'ok') return`) has run.
+      await page.waitForSelector('#app-toast')
       const r = await page.evaluate(() => {
         window.__c2stub?.()
         return { left: window._leftCount || 0, stillDirty: _templateDraftIsDirty() }
@@ -1192,169 +1090,6 @@ test.describe('Template draft: reorder with a duplicate exercise name persists b
         await db.from('workout_template_exercises').delete().eq('template_id', id).select('id')
         await db.from('workout_templates').delete().eq('id', id).select('id')
       }, setup.templateId)
-    }
-  })
-})
-
-test.describe('Template draft: partial-failure recovery remaps ids across a fork', () => {
-  test('a pending delete surviving a fork is correctly recognized post-fork, not silently dropped either way', async ({ page }) => {
-    await loginAsPT(page)
-    // Fork setup identical to C1/"Save across a shared-master fork": template_id shared by TWO
-    // phase_workout slots, which is exactly what makes saveTemplateDraft's own
-    // _resolveEditableTemplateId call fork a clone with all-new exercise ids.
-    const setup = await page.evaluate(async () => {
-      const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, name: '[E2E] I1 Program' }).select('id').single()
-      const { data: phase } = await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single()
-      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: prog.id, name: '[E2E] I1 Session' }).select('id').single()
-      await db.from('workout_template_exercises').insert([
-        { template_id: t.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 },
-        { template_id: t.id, exercise_name: '[E2E] B', exercise_type: 'strength', order_index: 1 },
-      ])
-      const { data: pw1 } = await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: 1 }).select('id, template_id').single()
-      await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: 2 })
-      return { programId: prog.id, templateId: t.id, phaseWorkoutId: pw1.id }
-    })
-    try {
-      await page.evaluate(async ({ templateId, phaseWorkoutId, programId }) => {
-        await openTemplate(templateId, { programId, phaseWorkoutId })
-      }, setup)
-      const r = await page.evaluate(`(async () => {
-        // Stage BOTH deletes. The stub below lets the first delete call through for real (A
-        // succeeds) and makes the SECOND (B) fail -- so B is "pending" (never actually removed)
-        // at the point saveTemplateDraft's recovery block re-fetches the FORKED template's rows,
-        // which now carry brand-new post-fork ids.
-        const aKey = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] A')._draftKey
-        const bKey = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] B')._draftKey
-        _stageRemoveExercise(aKey)
-        _stageRemoveExercise(bKey)
-
-        let deleteCalls = 0
-        const realFrom = db.from.bind(db)
-        db.from = (tbl) => {
-          if (tbl !== 'workout_template_exercises') return realFrom(tbl)
-          const real = realFrom(tbl)
-          // Rebind every OTHER method explicitly -- a bare {...real} spread does not carry over
-          // insert/select/update at all (they live on the query-builder's prototype, not as the
-          // instance's own enumerable properties), which matters here because the FORK itself
-          // (_cloneSharedMasterTemplate) calls .insert() on this same table before the delete loop
-          // ever runs. Same pattern the existing partial-failure-recovery tests above already use.
-          return {
-            ...real,
-            select: real.select.bind(real),
-            insert: real.insert.bind(real),
-            update: real.update.bind(real),
-            delete: () => {
-              deleteCalls++
-              return deleteCalls === 1
-                ? real.delete()
-                : { eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }
-            },
-          }
-        }
-        try {
-          await saveTemplateDraft()
-        } finally {
-          db.from = realFrom
-        }
-        return {
-          stillDirty: _templateDraftIsDirty(),
-          exerciseNames: window._templateDraft.exercises.map(e => e.exercise_name),
-        }
-      })()`)
-      expect(r.stillDirty, 'the pending delete must still be staged for another attempt').toBe(true)
-      expect(r.exerciseNames, 'B is real and still exists in the DB (its delete failed) but must NOT reappear in the rebuilt draft -- it is still staged for removal, just in the post-fork id space').not.toContain('[E2E] B')
-
-      // Independently confirm B really does still exist in the DB (the delete genuinely failed,
-      // this isn't passing because B was actually deleted for real).
-      const forkedId = await page.evaluate(async (id) => {
-        const { data } = await db.from('program_phase_workouts').select('template_id').eq('id', id).single()
-        return data.template_id
-      }, setup.phaseWorkoutId)
-      const dbNames = await page.evaluate(async (id) => {
-        const { data } = await db.from('workout_template_exercises').select('exercise_name').eq('template_id', id)
-        return data.map(row => row.exercise_name)
-      }, forkedId)
-      expect(dbNames, 'B must still be a REAL row in the database -- this test is about recognizing a still-pending delete, not about it having actually succeeded').toContain('[E2E] B')
-    } finally {
-      await page.evaluate(async (s) => {
-        await db.from('programs').delete().eq('id', s.programId).select('id')
-        await db.from('workout_templates').delete().eq('name', '[E2E] I1 Session').eq('coach_id', currentUser.id).select('id')
-      }, setup)
-    }
-  })
-
-  // 2026-09-15 review (finding #6): recovery used to Object.assign() the WHOLE original staged row
-  // onto the freshly-fetched one, which overwrote the fresh row's real (post-fork) id with the
-  // staged row's PRE-fork id -- so a later retry would delete the wrong (real) exercise. This test
-  // covers the pending-UPDATE case specifically, which the sibling test above (pending delete) does
-  // not exercise.
-  test('a pending update surviving a fork keeps the FRESH post-fork id, not the stale pre-fork one', async ({ page }) => {
-    await loginAsPT(page)
-    const setup = await page.evaluate(async () => {
-      const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, name: '[E2E] I5 Program' }).select('id').single()
-      const { data: phase } = await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single()
-      const { data: t } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: prog.id, name: '[E2E] I5 Session' }).select('id').single()
-      await db.from('workout_template_exercises').insert([
-        { template_id: t.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 },
-        { template_id: t.id, exercise_name: '[E2E] B', exercise_type: 'strength', order_index: 1 },
-      ])
-      const { data: pw1 } = await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: 1 }).select('id, template_id').single()
-      await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: 2 })
-      return { programId: prog.id, templateId: t.id, phaseWorkoutId: pw1.id }
-    })
-    try {
-      await page.evaluate(async ({ templateId, phaseWorkoutId, programId }) => {
-        await openTemplate(templateId, { programId, phaseWorkoutId })
-      }, setup)
-      const r = await page.evaluate(`(async () => {
-        // Stage a DELETE on A (staged to fail, first) and an EDIT on B. Delete runs before update in
-        // saveTemplateDraft's own op order, so when it fails, the update loop never even starts --
-        // B's staged update is fully "pending" (updateDone === 0), which is exactly the condition
-        // that makes recovery re-stage it via the buggy Object.assign.
-        const bKey = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] B')._draftKey
-        window._templateDraft.exercises.find(e => e._draftKey === bKey).notes = 'staged note'
-        const aKey = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] A')._draftKey
-        _stageRemoveExercise(aKey)
-
-        const realFrom = db.from.bind(db)
-        db.from = (tbl) => {
-          if (tbl !== 'workout_template_exercises') return realFrom(tbl)
-          const real = realFrom(tbl)
-          return {
-            ...real,
-            select: real.select.bind(real),
-            insert: real.insert.bind(real),
-            update: real.update.bind(real),
-            delete: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }),
-          }
-        }
-        try {
-          await saveTemplateDraft()
-        } finally {
-          db.from = realFrom
-        }
-        const bRow = window._templateDraft.exercises.find(e => e.exercise_name === '[E2E] B')
-        return { bId: bRow.id, bNotes: bRow.notes, stillDirty: _templateDraftIsDirty() }
-      })()`)
-      expect(r.stillDirty, 'the pending delete must still be staged for another attempt').toBe(true)
-      expect(r.bNotes, 'the staged field edit must still have been re-applied onto the fresh row').toBe('staged note')
-
-      // The fresh, post-fork database row for B -- what r.bId MUST equal.
-      const forkedId = await page.evaluate(async (id) => {
-        const { data } = await db.from('program_phase_workouts').select('template_id').eq('id', id).single()
-        return data.template_id
-      }, setup.phaseWorkoutId)
-      const realBRow = await page.evaluate(async (id) => {
-        const { data } = await db.from('workout_template_exercises').select('id').eq('template_id', id).eq('exercise_name', '[E2E] B').single()
-        return data
-      }, forkedId)
-      expect(forkedId, 'sanity: the fork must have actually happened for this test to mean anything').not.toBe(setup.templateId)
-      expect(r.bId, "the draft's B row must carry the FORK's real id, not a stale pre-fork one a retry would misapply").toBe(realBRow.id)
-    } finally {
-      await page.evaluate(async (s) => {
-        await db.from('programs').delete().eq('id', s.programId).select('id')
-        await db.from('workout_templates').delete().eq('name', '[E2E] I5 Session').eq('coach_id', currentUser.id).select('id')
-      }, setup)
     }
   })
 })
@@ -1508,87 +1243,6 @@ test.describe('Template draft: client-copy propagation prompt is pluralized', ()
         await db.from('program_phase_workouts').delete().eq('id', s.pwId).select('id')
         await db.from('workout_template_exercises').delete().eq('template_id', s.templateId).select('id')
         await db.from('workout_templates').delete().in('name', ['[E2E] I3 Session']).eq('coach_id', currentUser.id).select('id')
-        await db.from('program_phases').delete().eq('id', s.phaseId).select('id')
-        await db.from('programs').delete().eq('id', s.programId).select('id')
-      }, setup)
-    }
-  })
-})
-
-test.describe('Template draft: a partial-failure Save still propagates whatever succeeded', () => {
-  // 2026-09-15 review (finding #2): a batch that failed partway through used to return 'failed'
-  // WITHOUT ever calling _checkClientPlanPropagation for the changes that HAD already committed for
-  // real. The recovery path's fresh baseline then no longer contains those changes, so a later
-  // successful retry never offers them to propagation either -- permanently stranding a real,
-  // committed write from ever reaching an assigned client's copy.
-  test('an insert that succeeds before a later rename fails still triggers the client-copy prompt', async ({ page }) => {
-    await loginAsPT(page)
-    const setup = await page.evaluate(async () => {
-      const { data: clientRow } = await db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).not('user_id', 'is', null).order('created_at').limit(1).single()
-      const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, is_personal: false, name: '[E2E] I7 Program' }).select('id').single()
-      const { data: phase } = await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 1, order_index: 0 }).select('id').single()
-      const { data: masterTmpl } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: prog.id, client_id: null, name: '[E2E] I7 Session' }).select('id').single()
-      await db.from('workout_template_exercises').insert({ template_id: masterTmpl.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 })
-      const { data: pw } = await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: masterTmpl.id, week_number: 1 }).select('id').single()
-      const { data: cloneTmpl } = await db.from('workout_templates').insert({ coach_id: currentUser.id, program_id: null, client_id: clientRow.id, name: '[E2E] I7 Session' }).select('id').single()
-      await db.from('workout_template_exercises').insert({ template_id: cloneTmpl.id, exercise_name: '[E2E] A', exercise_type: 'strength', order_index: 0 })
-      const { data: cp } = await db.from('client_programs').insert({ client_id: clientRow.id, program_id: prog.id }).select('id').single()
-      await db.from('client_program_workouts').insert({ client_program_id: cp.id, program_phase_workout_id: pw.id, workout_template_id: cloneTmpl.id, week_number: 1 })
-      return { programId: prog.id, phaseId: phase.id, templateId: masterTmpl.id, pwId: pw.id, cloneTmplId: cloneTmpl.id, cpId: cp.id }
-    })
-    try {
-      await page.evaluate(async ({ templateId, pwId, programId }) => {
-        await openTemplate(templateId, { programId, phaseWorkoutId: pwId })
-      }, { templateId: setup.templateId, pwId: setup.pwId, programId: setup.programId })
-      const r = await page.evaluate(async () => {
-        // Stage an ADD (runs, and succeeds for real, BEFORE rename in saveTemplateDraft's own op
-        // order) and a rename (staged to fail). By the time rename fails, the add has already
-        // committed to the database.
-        window._exerciseDetailPicked = { name: '[E2E] New', id: null }
-        const mk = (id, t = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(t); e.id = id; document.body.appendChild(e) }; return e }
-        mk('att-type', 'select'); mk('att-sets-container', 'div'); mk('att-metric-pills', 'div')
-        mk('att-notes', 'textarea'); mk('att-superset', 'input'); mk('att-error', 'span')
-        document.getElementById('att-type').value = 'weight_reps'
-        window._templateSets = [{ effortType: 'rpe' }]
-        _stageAddExercise()
-        mk('et-name').value = '[E2E] I7 Renamed'
-        mk('et-desc', 'textarea')
-        _stageRenameTemplate()
-        document.getElementById('et-name')?.remove()
-        document.getElementById('et-desc')?.remove()
-
-        const realFrom = db.from.bind(db)
-        db.from = (tbl) => {
-          if (tbl !== 'workout_templates') return realFrom(tbl)
-          const real = realFrom(tbl)
-          return {
-            ...real,
-            select: real.select.bind(real),
-            insert: real.insert.bind(real),
-            update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }) }),
-          }
-        }
-        let result
-        try {
-          result = await saveTemplateDraft()
-        } finally {
-          db.from = realFrom
-        }
-        return { result, modalText: document.getElementById('client-copy-modal')?.textContent || '' }
-      })
-      expect(r.result, 'the rename must have failed as staged').toBe('failed')
-      expect(r.modalText, 'the insert that DID succeed must still have been offered to the real client -- a partial failure must not strand it').toBeTruthy()
-      expect(r.modalText).toContain('Update assigned clients?')
-    } finally {
-      await page.evaluate(() => { document.getElementById('client-copy-modal')?.remove() })
-      await page.evaluate(async (s) => {
-        await db.from('client_program_workouts').delete().eq('client_program_id', s.cpId).select('id')
-        await db.from('client_programs').delete().eq('id', s.cpId).select('id')
-        await db.from('workout_template_exercises').delete().eq('template_id', s.cloneTmplId).select('id')
-        await db.from('workout_templates').delete().eq('id', s.cloneTmplId).select('id')
-        await db.from('program_phase_workouts').delete().eq('id', s.pwId).select('id')
-        await db.from('workout_template_exercises').delete().eq('template_id', s.templateId).select('id')
-        await db.from('workout_templates').delete().in('name', ['[E2E] I7 Session']).eq('coach_id', currentUser.id).select('id')
         await db.from('program_phases').delete().eq('id', s.phaseId).select('id')
         await db.from('programs').delete().eq('id', s.programId).select('id')
       }, setup)

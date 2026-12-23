@@ -93,7 +93,7 @@ async function tapSave (page, result = 'ok') {
     window.saveTemplateDraft = async () => { window.saveTemplateDraft = save; window._speedSaved = await save() }
   })
   await page.click('#save-template-draft-btn')
-  // A Save is a chain of database calls, one after another: more than the default 5 s on a slow connection.
+  // A Save and what follows it is several round trips: more than the default 5 s on a slow connection.
   await expect.poll(() => page.evaluate(() => window._speedSaved), { timeout: 20000 }).toBe(result)
 }
 
@@ -115,6 +115,51 @@ async function expectSaved (page, id) {
   await expect(page.locator('#save-template-draft-btn')).toHaveCount(0)
   const notes = await page.evaluate(async id => (await db.from('workout_template_exercises').select('notes').eq('template_id', id)).data.map(r => r.notes), id)
   expect(notes).toEqual(['speed check'])
+}
+
+// docs/bugs/2026-12-12: Save is one request to one database function, so it is quicker and it cannot be half done.
+// The fixture's one exercise plus two, so that one Save can edit, remove, add, reorder and re-describe at once.
+const addRows = (page, templateId) => page.evaluate(async templateId => {
+  const rows = ['Row', 'Curl'].map((name, i) => ({ template_id: templateId, exercise_name: name, exercise_type: 'strength', metric_type: 'weight_reps', order_index: i + 1, sets_json: [{ repsMin: '8' }] }))
+  const { data, error } = await db.from('workout_template_exercises').insert(rows).select('id')
+  if (error || data?.length !== 2) throw new Error('fixture rows failed')
+}, templateId)
+
+// The description changes, not the name: clean-up finds the fixture's workouts by name.
+const stageEverything = page => page.evaluate(() => {
+  const d = window._templateDraft
+  d.exercises[0].notes = 'speed check'
+  d.exercises.splice(1, 1)
+  d.exercises.unshift(_toDraftRow({ id: null, exercise_id: null, exercise_name: 'Fly', exercise_type: 'strength', metric_type: 'weight_reps', sets: 1, sets_json: [{ repsMin: '12' }], notes: null, superset_group: null }))
+  d.meta.description = 'saved'
+  _renderTemplateExerciseList()
+  _renderSaveWorkoutButton()
+})
+const BEFORE = ['0 Bench', '1 Row', '2 Curl']
+const AFTER = ['0 Fly', '1 Bench (speed check)', '2 Curl']
+
+const rowsOf = (page, templateId) => page.evaluate(async id => (await db.from('workout_template_exercises').select('exercise_name, order_index, notes').eq('template_id', id).order('order_index')).data.map(r => `${r.order_index} ${r.exercise_name}${r.notes ? ` (${r.notes})` : ''}`), templateId)
+const slotTemplate = (page, slotId) => page.evaluate(async id => (await db.from('program_phase_workouts').select('template_id').eq('id', id).single()).data.template_id, slotId)
+
+// Every request that writes. GETs are reads; the read-back after a Save is pinned by the tests above.
+function recordWrites (page) {
+  const seen = []
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname.split('/rest/v1/')[1]
+    if (path && !['GET', 'HEAD', 'OPTIONS'].includes(req.method())) seen.push(`${req.method()} ${path}`)
+  })
+  return seen
+}
+
+// The first Save reaches the database and its answer never comes back.
+async function loseFirstReply (page) {
+  let lost = false
+  await page.route('**/rest/v1/rpc/save_workout_template', async route => {
+    if (lost) return route.continue()
+    lost = true
+    await route.fetch()
+    return route.abort()
+  })
 }
 
 test.describe('Save of a workout', () => {
@@ -208,26 +253,122 @@ test.describe('Save of a workout', () => {
     await expectSaved(page, fx.templateId)
   })
 
-  test('a part-failed Save on a shared workout, then Save again: the page is redrawn for this day\'s copy', async ({ page }) => {
+  test('a refused Save on a shared workout leaves nothing behind, and Save again redraws for this day\'s copy', async ({ page }) => {
     await soloReady(page)
     const fx = await build(page, 'shared-later', { personal: true })
     await openFixture(page, fx)
     await stageNote(page)
     let refused = false
-    await page.route('**/rest/v1/workout_template_exercises?*', async route => {
-      if (!refused && route.request().method() === 'PATCH') {
+    await page.route('**/rest/v1/rpc/save_workout_template', async route => {
+      if (!refused) {
         refused = true
-        return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"simulated failure"}' })
+        return route.fulfill({ status: 400, contentType: 'application/json', body: '{"code":"42501","message":"simulated failure"}' })
       }
       return route.continue()
     })
-    await tapSave(page, 'failed')
-    const id = await page.evaluate(() => window._templateDraft.templateId)
-    expect(id, 'the part-failed Save had already given this day its own copy').not.toBe(fx.templateId)
+    await tapSave(page, 'refused')
+    expect(await slotTemplate(page, fx.slotId), 'a refused Save must not have moved the day').toBe(fx.templateId)
     await tapSave(page)
+    const id = await page.evaluate(() => window._templateDraft.templateId)
+    expect(id, 'this day now has its own copy').not.toBe(fx.templateId)
     await expect(page.locator('#propagate-modal'), 'a question would redraw the page when answered, and hide the fault').toHaveCount(0)
     await expectSaved(page, id)
     await expect(page.locator('#tpl-start-btn')).toHaveAttribute('onclick', new RegExp(id))
+  })
+
+  for (const [who, personal] of [['coach', false], ['Personal view', true]]) {
+    test(`${who}: an edit, a removal, a new exercise, a reorder and a new description go in one request`, async ({ page }) => {
+      if (personal) await soloReady(page); else await loginAsPT(page)
+      const fx = await build(page, 'plan', { personal })
+      await addRows(page, fx.templateId)
+      await openFixture(page, fx)
+      await stageEverything(page)
+      const writes = recordWrites(page)
+      await tapSave(page)
+      expect(writes).toEqual(['POST rpc/save_workout_template'])
+      expect(await rowsOf(page, fx.templateId)).toEqual(AFTER)
+    })
+  }
+
+  test('a Save that never arrives changes nothing, keeps the edits, and Save again sends them', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await addRows(page, fx.templateId)
+    await openFixture(page, fx)
+    await stageEverything(page)
+    let dropped = false
+    await page.route('**/rest/v1/rpc/save_workout_template', route => {
+      if (dropped) return route.continue()
+      dropped = true
+      return route.abort()
+    })
+    await tapSave(page, 'failed')
+    expect(await rowsOf(page, fx.templateId)).toEqual(BEFORE)
+    await expect(page.locator('#save-template-draft-btn')).toBeVisible()
+    await tapSave(page)
+    expect(await rowsOf(page, fx.templateId)).toEqual(AFTER)
+  })
+
+  test('the database refusing one change undoes all of them', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await addRows(page, fx.templateId)
+    await openFixture(page, fx)
+    await stageEverything(page)
+    // the exercise being edited is removed elsewhere while this editor is open
+    await page.evaluate(async id => { await db.from('workout_template_exercises').delete().eq('template_id', id).eq('exercise_name', 'Bench').select('id') }, fx.templateId)
+    await page.evaluate(() => {
+      const realRpc = db.rpc
+      db.rpc = async (...args) => { const res = await realRpc.apply(db, args); window._speedCode = res.error?.code; db.rpc = realRpc; return res }
+    })
+    await tapSave(page, 'refused')
+    expect(await page.evaluate(() => window._speedCode), 'not 40001, which the API would run again').toBe('PT409')
+    await expect(page.locator('#app-toast')).toContainText('changed somewhere else')
+    expect(await rowsOf(page, fx.templateId)).toEqual(['1 Row', '2 Curl'])
+  })
+
+  test('a lost reply on a shared day: Save again finds the copy it made, and keeps a later edit', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'shared')
+    await addRows(page, fx.templateId)
+    await openFixture(page, fx)
+    await stageEverything(page)
+    await loseFirstReply(page)
+    await tapSave(page, 'failed')
+    const copy = await slotTemplate(page, fx.slotId)
+    expect(copy, 'the first Save did land, on a copy').not.toBe(fx.templateId)
+    await page.evaluate(() => { window._templateDraft.exercises[0].notes = 'added later'; _renderSaveWorkoutButton() })
+    await tapSave(page)
+    expect(await slotTemplate(page, fx.slotId)).toBe(copy)
+    expect(await rowsOf(page, copy)).toEqual(['0 Fly (added later)', '1 Bench (speed check)', '2 Curl'])
+    expect(await rowsOf(page, fx.templateId), 'the other day keeps the workout as it was').toEqual(BEFORE)
+  })
+
+  test('a change put back after a lost reply is put back in the database too', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await openFixture(page, fx)
+    await stageNote(page)
+    await loseFirstReply(page)
+    await tapSave(page, 'failed')
+    await page.evaluate(() => { window._templateDraft.exercises[0].notes = null; _renderSaveWorkoutButton() })
+    await expect(page.locator('#save-template-draft-btn'), 'still unsaved: no answer has come').toBeVisible()
+    await tapSave(page)
+    expect(await rowsOf(page, fx.templateId)).toEqual(['0 Bench'])
+    await expect(page.locator('#save-template-draft-btn')).toHaveCount(0)
+  })
+
+  test('a new exercise removed after a lost reply does not come back', async ({ page }) => {
+    await loginAsPT(page)
+    const fx = await build(page, 'plan')
+    await addRows(page, fx.templateId)
+    await openFixture(page, fx)
+    await stageEverything(page)
+    await loseFirstReply(page)
+    await tapSave(page, 'failed')
+    await page.evaluate(() => { window._templateDraft.exercises.splice(0, 1); _renderSaveWorkoutButton() })
+    await tapSave(page)
+    expect(await rowsOf(page, fx.templateId)).toEqual(['0 Bench (speed check)', '1 Curl'])
   })
 
   test('if the read-back fails, it is tried again', async ({ page }) => {

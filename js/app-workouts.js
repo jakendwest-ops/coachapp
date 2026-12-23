@@ -1641,9 +1641,8 @@ guardReentry('saveNewTemplate')  // double-press duplicates; see tests/reentry-g
 let _draftKeyCounter = 0
 const _newDraftKey = () => `dk${++_draftKeyCounter}_${Date.now()}`
 
-// Same reasoning as _newDraftKey above, and module-scope for the same reason: saveTemplateDraft's
-// partial-failure recovery (Task 10) also needs to turn a freshly re-fetched row into a draft row
-// OUTSIDE any single openTemplate() call, so this can't stay local to openTemplate's closure either.
+// Module-scope for the same reason as _newDraftKey above: saveTemplateDraft and the discard paths turn rows into draft rows
+// OUTSIDE any single openTemplate() call.
 // A `function` declaration, not `const` -- js/app-core.js's navigate() (Task 14, C3 fix) reads
 // this name too, and app-core loads BEFORE app-workouts. A function declaration is safe to name
 // from anywhere; a const/let backward read would throw if ever touched before this script runs.
@@ -1670,8 +1669,8 @@ function _toDraftRow(row) {
 
 async function openTemplate(id, ctx = {}) {
   // A propagation-triggered repaint for the SAME template must never clobber a draft that's still
-  // genuinely dirty. saveTemplateDraft's own partial-failure recovery re-stages whatever didn't yet
-  // reach the database, and _afterSiblingStep (after a partial failure or a dialogue answer) calls
+  // genuinely dirty. An edit can be staged while a dialogue's
+  // writes are still running (_applyToAllSessions closes it first), and _afterSiblingStep then calls
   // openTemplate -- without this guard, that repaint (a real network
   // round-trip) lands moments later and silently discards the re-staged pending changes, with no
   // signal to the user that anything was lost (found by the 2026-09-16 scoped re-review). Every
@@ -2159,7 +2158,7 @@ function _undoRemoveExercise() {
 // database, so starting with unsaved changes opened the last SAVED copy: a workout built in the gym and started at once came up
 // as a blank "Exercise name" and its exercises were lost (docs/bugs/2026-11-24-start-in-the-workout-editor-ignores-unsaved-changes.md).
 // Back already asks before discarding (_templateGoBack); Start now saves without asking, one tap in the gym. The save can move
-// the workout to a new id (_resolveEditableTemplateId forks a shared copy), so start whatever id the draft holds afterwards.
+// the workout to a new id (save_workout_template() gives a shared plan day its own copy), so start whatever id the draft holds afterwards.
 // A save that fails or is refused keeps the editor open with its changes; saveTemplateDraft shows its own error.
 async function _tplStartFromEditor(clientId, templateId) {
   if (_templateDraftIsDirty()) {
@@ -3950,13 +3949,8 @@ async function showAddExerciseToTemplateModal(templateId, runnerCtx = null, ssJo
       const { data: clientRecord } = await db.from('clients').select('coach_id').eq('id', _runner.clientId).single()
       return { coachId: clientRecord?.coach_id || currentUser.id, targetId: templateId }
     }
-    // No _resolveEditableTemplateId call here, deliberately: staging writes nothing to the
-    // database, so there is nothing yet to isolate by forking. saveTemplateDraft is the ONLY place
-    // that call may run (Global Constraint: exactly once per Save) -- calling it here too forked
-    // the template the moment the picker opened, before anything was staged or saved, leaving
-    // Save's own later resolve targeting a DIFFERENT (already-forked) template than this picker
-    // session staged an exercise into. Matches showEditTemplateExerciseModal's already-correct
-    // pattern: pass templateId straight through, resolve coachId via the same role-based helper.
+    // Nothing is copied here, deliberately: staging writes nothing to the database. A shared plan day gets its own copy inside Save
+    // (save_workout_template()), never when the picker opens. Pass templateId straight through, as showEditTemplateExerciseModal does.
     const coachId = await _resolveTemplateOwnerCoachId()
     return { coachId, targetId: templateId }
   })()
@@ -4462,6 +4456,7 @@ function _rememberExerciseMetricType(libId, metricType) {
 function _templateDraftIsDirty() {
   const d = window._templateDraft
   if (!d) return false
+  if (d.meta.unconfirmed) return true   // a Save that got no answer: unsaved until one does
   if (d.meta.name !== d.metaBaseline.name || d.meta.description !== d.metaBaseline.description) return true
   if (d.exercises.length !== d.exercisesBaseline.length) return true
   const byId = new Map(d.exercisesBaseline.map(e => [e.id, e]))
@@ -4638,11 +4633,8 @@ function _keptWordsSentence(changes, lead = 'Each copy keeps its own') {
   return `${lead} ${kept.length === 1 ? kept[0] : kept.slice(0, -1).join(', ') + ' and ' + kept[kept.length - 1]}.`
 }
 
-// Shared by _diffTemplateDraft (what changed), _templateDraftIsDirty (whether anything changed), and
-// saveTemplateDraft's partial-failure recovery (which fields to re-apply onto a freshly re-fetched
-// row -- never `id`/`_draftKey`/`order_index`, or a recovery re-stage after a shared-template fork
-// can overwrite a fresh row's real id with a stale pre-fork one; found by the 2026-09-15 whole-branch
-// review).
+// Shared by _diffTemplateDraft (what changed), _templateDraftIsDirty (whether anything changed), and saveTemplateDraft (the fields
+// sent to save_workout_template(), which must match the columns that function writes; never id or order_index).
 const TEMPLATE_EXERCISE_FIELDS = ['exercise_id', 'exercise_name', 'exercise_type', 'metric_type', 'sets', 'sets_json', 'notes', 'superset_group']
 
 // Computes what changed between a staged draft and its baseline, as the set of operations Task 8's
@@ -4895,203 +4887,120 @@ function _renderSaveWorkoutButton() {
   if (start) start.className = _templateDraftIsDirty() ? 'btn-secondary' : 'btn-primary'
 }
 
+// What the person reads when a Save did not go through. error.code is a database code when the database refused (nothing was saved,
+// 'PT409' = the workout changed somewhere else). No code means no answer came back: it may or may not have saved. Sending it again is safe.
+function _saveFailedMessage(error) {
+  if (!error?.code) return 'Not sure that saved — check your signal and tap Save again'
+  if (error.code === 'PT409') return 'This workout changed somewhere else, so nothing saved. Reopen it and redo your changes'
+  return 'Not saved — nothing was changed. Tap Save to try again'
+}
+
 // The editor takes no taps or typing while its Save is writing: the cards (rest boxes, sheets, Undo, Add) and the header (Edit,
 // Reorder, Start). The baseline is reset from the on-screen draft afterwards, so a rest typed meanwhile was marked saved without
 // being written, and the repaint then wiped it (release review, 2026-12-17).
+// One request, one transaction: save_workout_template() (scripts/add-save-workout-template-rpc-2026-12-23.sql) copies a shared plan
+// day's workout, deletes, updates, inserts, orders and renames, and either all of it lands or none does. Until 2026-12 each step was its own
+// request, so a dropped signal left part of the workout saved.
 async function saveTemplateDraft() {
   const d = window._templateDraft
   if (!d || !_templateDraftIsDirty()) return 'ok'
   const editor = /** @type {HTMLElement[]} */ ([document.getElementById('template-exercise-list'), document.getElementById('save-template-draft-host')?.closest('.page-header')].filter(Boolean))
   editor.forEach(el => { el.inert = true })
   try {
-    // A removal still on offer must not outlive the Save that is about to make it final: Undo would put back a row whose id is already deleted.
-    clearTimeout(window._tplUndoTimer); window._tplRemoved = null
-
-    // Snapshotted HERE, before the first await -- the role this edit is being SAVED under. The batch
-    // writes and propagation below span many awaited round-trips; a same-tab role switch during that
-    // window (a second tap on the view switcher while this Save is still in flight) must not change
-    // which role's propagation rules apply. Threaded through to _checkClientPlanPropagation below
-    // (found by the 2026-09-16 scoped re-review).
+    // Snapshotted HERE, before the first await -- the role this edit is being SAVED under. A same-tab role switch while the Save is in
+    // flight must not change which role's propagation rules apply (found by the 2026-09-16 scoped re-review).
     const savedAsRole = currentProfile?.role
     // The editor's history entry is keyed on the id it was OPENED with; d.templateId becomes the copy's id below when the save forks.
     const openedKey = 'workout:' + d.templateId
-
-    // Resolve the real write target EXACTLY ONCE for this whole batch. Calling
-    // _resolveEditableTemplateId per queued change would risk forking a SECOND clone of a still-shared
-    // template on the second call, orphaning the first -- see Global Constraints.
-    const { templateId: targetId, exerciseIdMap } = await _resolveEditableTemplateId(d.templateId)
-    const remapId = (id) => (exerciseIdMap ? (exerciseIdMap[id] || id) : id)
-    const coachId = await _resolveTemplateOwnerCoachId()
-    if (!(await _verifyTemplateOwnership(targetId, coachId))) {
-      showToast('Save failed — workout not found or permission denied.', 'warn')
-      return 'refused'
-    }
-    // Who has copies of this session is read from plan slots and assignments, which none of the writes below touch, so it starts now
-    // and is awaited where it is needed. Same condition as _checkClientPlanPropagation's own.
-    const copiesRead = d.ctx?.programId && !d.ctx.isClientPlan ? _assignedCopiesForSession([targetId], savedAsRole) : undefined
-    copiesRead?.catch(() => {})      // awaited later; an early failure is not an unhandled one
+    const openedCtx = window._templateCtx || {}
+    // Only a master edit opened from a plan day can need its own copy; a client-plan day already has one.
+    const planDayId = openedCtx.phaseWorkoutId && !openedCtx.isClientPlan ? openedCtx.phaseWorkoutId : null
 
     const diff = _diffTemplateDraft(d)
+    const fieldsOf = (row) => Object.fromEntries(TEMPLATE_EXERCISE_FIELDS.map(f => [f, row[f] ?? null]))
+    // A new row's id is chosen HERE and kept on the draft row, so tapping Save again after a lost reply inserts it once, not twice.
+    for (const row of d.exercises) if (row.id === null && !row._newId) row._newId = crypto.randomUUID()
+    const inserts = d.exercises.filter(row => row.id === null).map(row => ({ id: row._newId, ...fieldsOf(row) }))
+    // A new row already sent, then removed before this retry, may have been saved by the send whose reply was lost: remove it too.
+    const dropped = (d._sentIds || []).filter(id => !inserts.some(row => row.id === id))
+    d._sentIds = [...dropped, ...inserts.map(row => row.id)]
+    // The last send got no answer, so it may have saved: a change put back since then is no longer a difference from what this editor
+    // loaded. Send every row, the order and the name as they now stand.
+    const resend = !!d.meta.unconfirmed
+    const updates = resend ? d.exercises.filter(row => row.id !== null).map(row => ({ id: row.id, row })) : diff.toUpdate
+    const needsOrder = resend || diff.reorder || inserts.length || dropped.length
+    // The id for this day's own copy, should it need one, so a retry finds the copy the first send made.
+    if (planDayId) d._copyId = d._copyId || crypto.randomUUID()
+
+    // Who has copies of this session is read from plan slots and assignments, which the Save does not change unless it forks, so it
+    // starts now and is awaited where it is needed. Same condition as _checkClientPlanPropagation's own.
+    let copiesRead = d.ctx?.programId && !d.ctx.isClientPlan ? _assignedCopiesForSession([d.templateId], savedAsRole) : undefined
+    copiesRead?.catch(() => {})      // awaited later; an early failure is not an unhandled one
+
+    const { data: saved, error } = await db.rpc('save_workout_template', {
+      p_template_id: d.templateId,
+      p_phase_workout_id: planDayId,
+      p_delete_ids: [...diff.toDelete, ...dropped],
+      p_updates: updates.map(u => ({ id: u.id, ...fieldsOf(u.row) })),
+      p_inserts: inserts,
+      p_order: needsOrder ? d.exercises.map(row => row.id ?? row._newId) : null,
+      p_rename: resend ? { name: d.meta.name, description: d.meta.description } : diff.rename,
+      p_copy_id: planDayId ? d._copyId : null
+    })
+    if (error || !saved?.template_id) {
+      log.error('saveTemplateDraft', 'save failed', { templateId: d.templateId, code: error?.code })
+      // A refusal wrote nothing, so an Undo still on offer stays good. With no answer the removal may be saved, and Undo could not put it back.
+      // It also stays unsaved on screen until an answer comes (the flag lives on meta, which Discard replaces).
+      if (!error?.code) { clearTimeout(window._tplUndoTimer); window._tplRemoved = null; d.meta = { ...d.meta, unconfirmed: true } }
+      _renderTemplateExerciseList()      // every staged change stays
+      _renderSaveWorkoutButton()
+      showToast(_saveFailedMessage(error), 'warn', 5000)
+      return error?.code ? 'refused' : 'failed'
+    }
+
+    // The removal is final now: an Undo would put back a row whose id is already deleted.
+    clearTimeout(window._tplUndoTimer); window._tplRemoved = null
+
+    const targetId = saved.template_id
+    if (saved.forked) {
+      // read under the shared workout's id; this day now has its own, so read again, still ahead of the redraw
+      if (copiesRead) { copiesRead = _assignedCopiesForSession([targetId], savedAsRole); copiesRead.catch(() => {}) }
+      showToast('This workout is used in other slots — your changes now apply only to this one', 'success', 4000)
+    }
+
+    // The edits, in the shape propagation replays onto the other copies of this session (matched by exercise name).
+    const baselineOf = (id) => d.exercisesBaseline.find(e => e.id === id)
     const changes = []
-    let failedAt = null
-
-    for (const id of diff.toDelete) {
-      const { data, error } = await db.from('workout_template_exercises').delete().eq('id', remapId(id)).eq('template_id', targetId).select()
-      if (error || !data?.length) { failedAt = { step: 'delete', id }; break }
-      changes.push({ op: 'delete', matchName: d.exercisesBaseline.find(e => e.id === id)?.exercise_name, row: null })
+    for (const id of diff.toDelete) changes.push({ op: 'delete', matchName: baselineOf(id)?.exercise_name, row: null })
+    for (const u of diff.toUpdate) {
+      const patch = fieldsOf(u.row)
+      const baseRow = baselineOf(u.id)
+      // `edits` is what "Only my changes" lays onto each copy: the fields and sets that actually changed, never this week's whole
+      // prescription (2026-11-14 bug). An empty one still goes in but writes nothing: null would fall back to the whole-row overwrite.
+      changes.push({ op: 'update', matchName: baseRow?.exercise_name || u.row.exercise_name, row: patch, edits: baseRow ? (_exerciseEdits(baseRow, u.row) || { fields: {} }) : undefined })
     }
-
-    if (!failedAt) for (const u of diff.toUpdate) {
-      const { row } = u
-      const patch = { exercise_id: row.exercise_id, exercise_name: row.exercise_name, exercise_type: row.exercise_type, metric_type: row.metric_type, sets: row.sets, sets_json: row.sets_json, notes: row.notes, superset_group: row.superset_group }
-      const { data, error } = await db.from('workout_template_exercises').update(patch).eq('id', remapId(u.id)).eq('template_id', targetId).select()
-      if (error || !data?.length) { failedAt = { step: 'update', id: u.id }; break }
-      const baseRow = d.exercisesBaseline.find(e => e.id === u.id)
-      // `edits` is what "Only my changes" lays onto each copy: the fields and sets that actually changed,
-      // never this week's whole prescription (2026-11-14 bug). `row` stays for the label fallback and for
-      // any caller that builds a change by hand.
-      // An empty `edits` (the row differed only in something a copy never takes, e.g. a stale `sets` count)
-      // still goes in, so the partial-failure recovery's per-op count stays right, but it writes nothing:
-      // null would fall back to the old whole-row overwrite (multi-agent review, 2026-11-14).
-      changes.push({ op: 'update', matchName: baseRow?.exercise_name || row.exercise_name, row: patch, edits: baseRow ? (_exerciseEdits(baseRow, row) || { fields: {} }) : undefined })
+    for (const row of inserts) {
+      const { id, ...fields } = row
+      changes.push({ op: 'add', matchName: fields.exercise_name, row: fields })
     }
+    // A copy takes an `add` at its END, so the order has to travel too when a new row sits above an existing one.
+    if (diff.reorder) changes.push({ op: 'reorder', names: diff.reorder.names })
+    if (diff.rename) changes.push({ op: 'rename', ...diff.rename })
 
-    // Selects the real inserted id back (an RLS-refused INSERT resolves as { data: [], error: null } --
-    // indistinguishable from success without this) and patches it onto the LIVE draft row by _draftKey,
-    // so the id is known below for the order write and the success-path baseline reset without
-    // depending on a later re-fetch (found by the 2026-09-15 review: a failed repaint used to leave the
-    // draft looking dirty forever, and a retry would re-insert every staged exercise a second time).
-    if (!failedAt) for (const row of diff.toInsert) {
-      const { exercise_id, exercise_name, exercise_type, metric_type, sets, sets_json, notes, superset_group } = row
-      const { data: existing } = await db.from('workout_template_exercises').select('order_index').eq('template_id', targetId).order('order_index', { ascending: false }).limit(1)
-      const nextOrder = existing?.length ? (existing[0].order_index + 1) : 0
-      const insertRow = { template_id: targetId, exercise_id, exercise_name, exercise_type, metric_type, order_index: nextOrder, sets, sets_json, notes, superset_group }
-      const { data, error } = await db.from('workout_template_exercises').insert(insertRow).select('id')
-      if (error || !data?.length) { failedAt = { step: 'insert', name: exercise_name }; break }
-      const draftRow = d.exercises.find(e => e._draftKey === row._draftKey)
-      if (draftRow) draftRow.id = data[0].id
-      changes.push({ op: 'add', matchName: exercise_name, row: insertRow })
-    }
-
-    // The edited template's OWN row order is persisted by id, not name -- unlike
-    // _propagateReorderToTemplates (sibling/client copies, where ids genuinely don't transfer and
-    // name-keying is the only option), this template has real, stable ids in hand right here.
-    // Name-keying it too would silently collapse two same-named rows (a warm-up set and a working set
-    // of the same movement) onto one rank and write the wrong order while reporting success (found by
-    // the 2026-09-15 review). Covers both an explicit reorder and the position a newly-inserted
-    // exercise was dropped into. A 'reorder' entry goes into `changes` only when diff.reorder fired,
-    // which since 2026-12-10 includes a new exercise placed ABOVE an existing one ("Add + superset"):
-    // a copy takes an 'add' at its END, so the order has to travel too or the copy splits the superset.
-    // A new exercise at the end needs nothing more than its own 'add'.
-    if (!failedAt && (diff.reorder || diff.toInsert.length)) {
-      // remapId, not the draft's raw ids: a surviving pre-existing row's `id` in d.exercises is still
-      // the PRE-fork id (nothing updates it once staged) -- unremapped, every write below targets a
-      // row on the ORIGINAL template, matches zero rows on the fork, and the whole Save is reported as
-      // a spurious 'reorder' failure after its other writes already committed (found by the scoped
-      // 2026-09-16 re-review of this fix). remapId is a safe no-op for a newly-inserted row's real id,
-      // since that id was never a KEY in exerciseIdMap.
-      const orderFailures = await _persistOwnTemplateOrder(targetId, d.exercises.map(e => remapId(e.id)))
-      if (orderFailures) { failedAt = { step: 'reorder' } }
-      else if (diff.reorder) changes.push({ op: 'reorder', names: diff.reorder.names })
-    }
-
-    if (!failedAt && diff.rename) {
-      const { data, error } = await db.from('workout_templates').update(diff.rename).eq('id', targetId).eq('coach_id', coachId).select()
-      if (error || !data?.length) { failedAt = { step: 'rename' } }
-      else changes.push({ op: 'rename', ...diff.rename })
-    }
-
-    if (failedAt) {
-      log.error('saveTemplateDraft', 'batch save failed partway through', failedAt)
-      // Re-fetch the REAL state -- some of the batch already committed for real -- and fold in only
-      // the changes that had not yet been reached, so a retry never re-applies what already landed.
-      const succeededCount = changes.length
-      const { data: freshT } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', targetId).single()
-      if (freshT) {
-        const freshExercises = (freshT.workout_template_exercises || []).sort((a, b) => a.order_index - b.order_index)
-        window._templateDraft = {
-          templateId: targetId,
-          ctx: d.ctx,
-          meta: { name: freshT.name, description: freshT.description },
-          metaBaseline: { name: freshT.name, description: freshT.description },
-          exercises: freshExercises.map(_toDraftRow),
-          exercisesBaseline: freshExercises.map(_toDraftRow),
-        }
-
-        // Re-stage exactly the portion of THIS batch that never reached the database. `changes` is
-        // appended to in the SAME delete->update->insert->reorder->rename order the loops above run
-        // in, and only after each individual write succeeds -- so a per-op COUNT of `changes` tells us
-        // precisely how far each step got, regardless of which step is the one that actually failed.
-        // Deliberately NOT matched by exercise_name (a tempting shortcut): names are not guaranteed
-        // unique within a template, so a name-keyed match can silently mis-attribute which of two
-        // same-named rows already succeeded and skip re-staging the one that's actually still pending.
-        // reorder/rename are single all-or-nothing steps -- `changes` carries an entry for one only if
-        // it fully completed, so their re-stage condition is presence, not a count.
-        const deleteDone = changes.filter(c => c.op === 'delete').length
-        const updateDone = changes.filter(c => c.op === 'update').length
-        const insertDone = changes.filter(c => c.op === 'add').length
-        const reorderDone = changes.some(c => c.op === 'reorder')
-        const renameDone = changes.some(c => c.op === 'rename')
-
-        const pendingDeleteIds = diff.toDelete.slice(deleteDone).map(remapId)
-        window._templateDraft.exercises = window._templateDraft.exercises.filter(e => !pendingDeleteIds.includes(e.id))
-
-        // Only the STAGED FIELDS, never `id`/`_draftKey`/`order_index` -- `u.row` (from the original
-        // pre-failure diff) can carry the PRE-fork id when a fork happened this Save, and the row found
-        // above is from a FRESH re-fetch and already has the fork's real id. A bare Object.assign
-        // overwrote that back to the stale one, so the next retry deleted the wrong (real) row -- found
-        // by the 2026-09-15 review.
-        for (const u of diff.toUpdate.slice(updateDone)) {
-          const row = window._templateDraft.exercises.find(e => e.id === remapId(u.id))
-          if (row) for (const f of TEMPLATE_EXERCISE_FIELDS) row[f] = u.row[f]
-        }
-
-        for (const row of diff.toInsert.slice(insertDone)) {
-          window._templateDraft.exercises.push({ ...row, _draftKey: _newDraftKey(), id: null })
-        }
-
-        // Best-effort: re-apply the originally staged final order for whichever exercises are still
-        // present after the above. Not perfectly reconcilable in every pathological case (e.g. an item
-        // the reorder referenced was ALSO deleted for real before the failure), but every ordinary
-        // single-failure scenario -- the only kind Save can currently produce -- resolves correctly.
-        if (diff.reorder && !reorderDone) {
-          const order = diff.reorder.names
-          window._templateDraft.exercises.sort((a, b) => order.indexOf(a.exercise_name) - order.indexOf(b.exercise_name))
-        }
-
-        if (diff.rename && !renameDone) {
-          window._templateDraft.meta = { ...diff.rename }
-        }
-
-        _renderTemplateExerciseList()
-        _renderSaveWorkoutButton()
-      }
-      showToast(`${succeededCount} change${succeededCount === 1 ? '' : 's'} saved, ${failedAt.step} failed — try Save again`, 'warn')
-      // Whatever DID succeed before the failure must still reach assigned clients and sibling weeks --
-      // returning early here used to strand it permanently, since a retry's fresh baseline no longer
-      // contains it and so never offers it to propagation again (found by the 2026-09-15 review).
-      // window._lastExerciseChanges is set here too (not only on the success path below) -- a later
-      // "Update assigned clients?" dismissal falls through to it via _checkSiblingPropagation's own
-      // no-override re-entry, and an unset/stale value there would propagate a DIFFERENT save's changes
-      // into sibling sessions (found by the 2026-09-16 scoped re-review).
-      window._lastExerciseChanges = changes
-      if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead })
-      return 'failed'
-    }
-
-    // Reset the draft's own baseline directly from what we now know landed -- independent of the
-    // repaint below succeeding, so a failed re-fetch (network blip) can never leave the draft looking
-    // dirty and inviting a retry that would duplicate every insert in this batch (found by the
-    // 2026-09-15 review). openTemplate's own fetch below still runs and, on success, fully supersedes
-    // this with fresher data -- this is only the safety net for when it fails.
+    // Reset the draft's baseline from what we now know landed, independent of the repaint below succeeding, so a failed re-fetch can
+    // never leave the draft looking dirty. openTemplate's own fetch supersedes this; it is only the safety net for when that fails.
+    for (const row of d.exercises) if (row.id === null) row.id = row._newId
     d.templateId = targetId
+    d._sentIds = []
+    d._copyId = undefined
     d.exercisesBaseline = d.exercises.map(_toDraftRow)
+    d.meta = { name: d.meta.name, description: d.meta.description }
     d.metaBaseline = { ...d.meta }
 
     window._lastExerciseChanges = changes
     _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
-    // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's (Back then
-    // "Keep editing", or a retry after a part-failed Save gave the day its own copy). The follow-up below must then draw, or a dead Save button stays.
+    // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's. The
+    // follow-up below must then draw, or a dead Save button stays.
     const redrawn = (await openTemplate(targetId, d.ctx)) === true
     _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
     if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn })
@@ -5585,7 +5494,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
       .select('template_id, phase_id, week_number, workout_templates(id, name, family_id)')
       .in('phase_id', phaseIds)
     // Note: a template still shared across multiple phase slots at this point would mean
-    // _resolveEditableTemplateId's fork didn't run (e.g. edited with no phaseWorkoutId context) —
+    // Save's own-copy step didn't run (e.g. edited with no phaseWorkoutId context) —
     // that's a pre-existing edge case, not one this check needs to warn about separately.
     const linked = _targets(pws || [], r => r.template_id)
     const unlinked = _unlinkedSameNameCount(pws || [], r => r.template_id, templateId, tmpl.name, linked)
@@ -5651,27 +5560,6 @@ async function _applyChangeToTemplates(change, ids) {
   if (change.op === 'rename') return await _propagateRenameToTemplates(change, ids)
   if (change.op === 'reorder') return await _propagateReorderToTemplates(change, ids)
   return await _propagateExerciseChangeToTemplates(change, ids)
-}
-
-// Persists the EDITED template's own final row order by real id, called from saveTemplateDraft.
-// Deliberately NOT _propagateReorderToTemplates below: that function is name-keyed because sibling/
-// client copies don't share ids with the source -- but the template being saved right here DOES have
-// real, stable ids, and name-keying it too silently collapses two same-named rows (a warm-up set and
-// a working set of the same movement) onto one rank, writing the wrong order while reporting success
-// (found by the 2026-09-15 review). `orderedIds` is the draft's current full sequence, already
-// carrying every newly-inserted row's real id (saveTemplateDraft patches those in right after each
-// insert succeeds). Skips a write for any row already at its correct order_index.
-async function _persistOwnTemplateOrder(templateId, orderedIds) {
-  const { data: rows, error } = await db.from('workout_template_exercises').select('id, order_index').eq('template_id', templateId)
-  if (error) { log.error('_persistOwnTemplateOrder', 'fetch failed', { templateId }); return 1 }
-  const current = new Map((rows || []).map(r => [r.id, r.order_index]))
-  for (let i = 0; i < orderedIds.length; i++) {
-    const id = orderedIds[i]
-    if (current.get(id) === i) continue
-    const { data, error: uErr } = await db.from('workout_template_exercises').update({ order_index: i }).eq('id', id).eq('template_id', templateId).select('id')
-    if (uErr || !data?.length) { log.error('_persistOwnTemplateOrder', 'row update wrote nothing', { templateId }); return 1 }
-  }
-  return 0
 }
 
 // Applies a REORDER to sibling copies (2026-08-19).
@@ -5832,7 +5720,7 @@ async function _replaceWholeWorkoutInTemplates(sourceTemplateId, targetIds) {
 }
 
 // Clones a shared master template (name + description + exercises), preserving its coach/program
-// ownership by default. Used by _resolveEditableTemplateId so an edit made via one phase slot never
+// ownership by default. save_workout_template() makes the same copy in SQL for a shared plan day (keep the two column lists in step), so an edit made via one phase slot never
 // silently changes the same template reused by another slot (or another program).
 // `overrides` lets a caller redirect where the clone lands without duplicating the exercise-copy
 // logic — _copyTemplateToLibrary passes { program_id: null, generated_from_phase_id: null } to lift
@@ -5859,9 +5747,8 @@ async function _cloneSharedMasterTemplate(tmpl, overrides = {}) {
   if (error || !newTmpl) { log.error('_cloneSharedMasterTemplate', 'clone failed', error); return null }
 
   const origExs = tmpl.workout_template_exercises || []
-  const exMap = {}
   if (origExs.length) {
-    const { data: insertedExs, error: exErr } = await db.from('workout_template_exercises').insert(origExs.map(ex => ({
+    const { error: exErr } = await db.from('workout_template_exercises').insert(origExs.map(ex => ({
       template_id: newTmpl.id, exercise_id: ex.exercise_id || null, exercise_name: ex.exercise_name,
       // See _cloneTemplateForClient — metric_type must survive a fork-on-edit clone too.
       // 'weight_reps' not null -- the column is NOT NULL DEFAULT 'weight_reps' and an explicit NULL
@@ -5869,7 +5756,7 @@ async function _cloneSharedMasterTemplate(tmpl, overrides = {}) {
       exercise_type: ex.exercise_type, metric_type: ex.metric_type || 'weight_reps',
       order_index: ex.order_index, sets: ex.sets || null,
       sets_json: ex.sets_json || null, notes: ex.notes || null, superset_group: ex.superset_group || null
-    }))).select('id, order_index')
+    }))).select('id')
     if (exErr) {
       // Roll back the shell and return null -- matching _cloneTemplateForClient (app-programs.js:494),
       // which has done this since its own rollback fix. Until 2026-09-02 this branch only logged and
@@ -5882,11 +5769,8 @@ async function _cloneSharedMasterTemplate(tmpl, overrides = {}) {
       if (!rolled?.length) log.error('_cloneSharedMasterTemplate', 'rollback deleted no rows -- empty template shell may survive', { templateId: newTmpl.id })
       return null
     }
-    const origByOrder = {}
-    origExs.forEach(ex => { origByOrder[ex.order_index] = ex.id })
-    ;(insertedExs || []).forEach(newEx => { const oldId = origByOrder[newEx.order_index]; if (oldId) exMap[oldId] = newEx.id })
   }
-  return { id: newTmpl.id, exerciseIdMap: exMap }
+  return { id: newTmpl.id }
 }
 
 // Lifts a workout built inside a program (program_id set, so it's locked to that one day slot and
@@ -5996,82 +5880,6 @@ async function copyProgramWorkoutsToLibrary(programId) {
   if (copied) await _refreshProgramTemplates()
 }
 
-// If this template is currently assigned to more than one program-phase slot, clones it and
-// repoints only the slot this edit came from (window._templateCtx.phaseWorkoutId) — so an edit made
-// from a phase never leaks into other slots/programs that happen to reuse the same template row.
-// Client-plan templates are never shared this way (each slot already gets its own clone at
-// assignment time), so this only applies to master-side (non-client-plan) edits.
-async function _resolveEditableTemplateId(templateId, exerciseId = null) {
-  const ctx = window._templateCtx || {}
-  if (!ctx.phaseWorkoutId || ctx.isClientPlan) return { templateId, exerciseId }
-
-  const { count } = await db.from('program_phase_workouts').select('id', { count: 'exact', head: true }).eq('template_id', templateId)
-  if ((count || 0) <= 1) return { templateId, exerciseId }
-
-  const { data: tmpl } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', templateId).single()
-  if (!tmpl) return { templateId, exerciseId }
-
-  // OWNERSHIP GATE, HERE rather than in the callers. Everything below this line WRITES — it clones a
-  // workout_templates row plus its exercises, and repoints a program_phase_workouts row. Every caller
-  // that verifies ownership does so AFTER calling this, so an unverified templateId could produce a
-  // clone and a slot repoint before the check ever ran, and the caller's refusal would leave the clone
-  // behind. Found by pre-push review 2026-08-22 (Agent C, then Agent A independently).
-  //
-  // Placed in the helper, not at the call sites: there are SIX callers, not the four the ledger row
-  // listed — moveTemplateExercise, showAddExerciseToTemplateModal, saveExerciseToTemplate,
-  // saveEditTemplateExercise, deleteTemplateExercise, saveEditTemplate. Guarding each would be six
-  // chances to miss one, which is exactly how this class keeps recurring here.
-  //
-  // Free: tmpl is already fetched, so this is a field comparison, not another round-trip. It compares
-  // against the SAME coachId resolver the callers use, so a legitimate fork is unaffected — the clone
-  // is inserted with tmpl.coach_id, so if that is not ours we had no business cloning it.
-  const _ownerCoachId = await _resolveTemplateOwnerCoachId()
-  if (tmpl.coach_id !== _ownerCoachId) {
-    log.error('_resolveEditableTemplateId', 'refusing to fork a template we do not own', { templateId })
-    return { templateId, exerciseId }
-  }
-
-  const cloned = await _cloneSharedMasterTemplate(tmpl)
-  if (!cloned) return { templateId, exerciseId }
-
-  // If the repoint is refused, the slot still points at the SHARED template while we would have
-  // returned the clone — so every subsequent edit would be written to a template that is in no slot at
-  // all, silently discarded, under a green toast saying the opposite. Fall back to the original id and
-  // say so. The clone is reaped rather than left behind: orphaned templates are what grew one real
-  // account to 2013 rows, 1223 of them dead.
-  // The .eq('template_id', templateId) anchor is load-bearing, added 2026-08-29 by the weekly
-  // full-file review. The gate 14 lines above verifies tmpl.coach_id — that protects the TEMPLATE.
-  // This write targets ctx.phaseWorkoutId, which neither this function nor any of its callers has
-  // verified, so on its own it is verbatim the decorative-guard shape app-core.js:1084 warns about
-  // ("four sites verified clientId and then wrote .eq('id', someOtherId)"). Requiring the slot to
-  // CURRENTLY point at the template we just proved we own ties the two ids together, and is cheaper
-  // than re-resolving phase -> program -> coach_id. The named sibling removePhaseWorkout got this
-  // same gate on 2026-08-22; this site was missed.
-  const { data: repointed, error: repointErr } = await db.from('program_phase_workouts')
-    .update({ template_id: cloned.id }).eq('id', ctx.phaseWorkoutId).eq('template_id', templateId).select('id')
-  if (repointErr || !repointed?.length) {
-    log.error('_resolveEditableTemplateId', 'slot repoint failed — falling back to the shared template', { phaseWorkoutId: ctx.phaseWorkoutId, error: repointErr })
-    // The reap needs the SAME treatment as everything else in this commit, or it is a silent write
-    // dressed as a cleanup. Ownership anchor even though cloned.id came from our own insert — an
-    // id-only delete on workout_templates is the exact shape the standing ledger finding is about,
-    // and coach_id costs nothing (the clone is inserted with tmpl.coach_id, see
-    // _cloneSharedMasterTemplate). Rowcount, not error, because a refused delete is the very
-    // { data: [], error: null } this function now guards against one line above. Copied from the
-    // rollback at app-programs.js:417, which reached this conclusion first.
-    await db.from('workout_template_exercises').delete().eq('template_id', cloned.id).select('id')
-    const { data: reaped } = await db.from('workout_templates').delete().eq('id', cloned.id).eq('coach_id', tmpl.coach_id).select('id')
-    if (!reaped?.length) {
-      // Loud, because this is how an account grows dead templates. _resolveEditableTemplateId runs on
-      // EVERY edit action, so an unreported reap failure compounds once per click.
-      log.error('_resolveEditableTemplateId', 'ORPHAN: clone could not be reaped after a failed repoint', { cloneId: cloned.id })
-    }
-    showToast('Could not isolate this slot — your edit will apply to every slot using this workout', 'error', 5000)
-    return { templateId, exerciseId }
-  }
-  showToast('This workout is used in other slots — your changes now apply only to this one', 'success', 4000)
-  return { templateId: cloned.id, exerciseId: exerciseId ? (cloned.exerciseIdMap[exerciseId] || exerciseId) : exerciseId, exerciseIdMap: cloned.exerciseIdMap }
-}
-
 async function showEditTemplateModal(id) {
   const d = window._templateDraft
   let meta
@@ -6137,7 +5945,7 @@ function _stageRenameTemplate() {
   const name = document.getElementById('et-name').value.trim()
   if (!name) { errorEl.textContent = 'Name is required'; return }
   const description = document.getElementById('et-desc').value.trim() || null
-  window._templateDraft.meta = { name, description }
+  window._templateDraft.meta = { ...window._templateDraft.meta, name, description }
   closeModal('edit-template-modal')
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()

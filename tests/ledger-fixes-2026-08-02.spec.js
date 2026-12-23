@@ -180,20 +180,8 @@ test.describe('saveEditTemplateExercise/deleteTemplateExercise — an unrelated 
       })
 
       await loginAsPT2(pt2Page)
-      // 2026-09-13 (Task 12, template-draft-save): saveEditTemplateExercise/deleteTemplateExercise no
-      // longer exist — Tasks 3/5 replaced them with staged, in-memory mutators
-      // (_stageEditExercise/_stageRemoveExercise) that have NO ownership check of their own by
-      // design; ownership is now verified exactly ONCE, inside saveTemplateDraft. openTemplate cannot
-      // be used to reach PT's template here: PT2's RLS-scoped read of PT's row comes back as zero
-      // rows (same empirically-confirmed behavior as tests/ownership-anchors-2026-08-21.spec.js), so
-      // window._templateDraft is built by hand, seeded with the REAL foreign template/row ids,
-      // standing in for what openTemplate would have produced had the read succeeded. Everything past
-      // that point is the real shipped chain, hitting real Supabase.
-      //
-      // The `.catch(() => {})` this replaced was swallowing the ReferenceError from the now-missing
-      // functions and letting this test stay green for the wrong reason (nothing ran, rather than the
-      // ownership check it claims to prove firing) — removed deliberately so a real regression here
-      // fails loudly again.
+      // Edits are staged and written only by Save, so ownership is checked once, by save_workout_template(). openTemplate cannot reach
+      // PT's template from PT2 (the read comes back empty), so the draft is built by hand with the real foreign ids.
       const mkDraft = () => ({
         templateId: setup.templateId, ctx: {},
         meta: { name: '[E2E] Anchor-Probe Template', description: null },
@@ -203,7 +191,7 @@ test.describe('saveEditTemplateExercise/deleteTemplateExercise — an unrelated 
       })
 
       const editResult = await pt2Page.evaluate(async ({ draft }) => {
-        window._templateCtx = {} // _resolveEditableTemplateId becomes a passthrough
+        window._templateCtx = {} // no plan day
         window._templateDraft = draft
         const mk = (id, tag2 = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(tag2); e.id = id; document.body.appendChild(e) } return e }
         mk('att-type'); mk('att-notes'); mk('att-superset'); mk('att-error')
@@ -214,20 +202,28 @@ test.describe('saveEditTemplateExercise/deleteTemplateExercise — an unrelated 
         window._templateSets = []
         _stageEditExercise('probe1') // staging itself has no ownership check by design
         document.getElementById('app-toast')?.remove()
-        await saveTemplateDraft()
-        return { toast: document.getElementById('app-toast')?.textContent || null }
+        const realRpc = db.rpc
+        let code = null
+        db.rpc = async (...args) => { const res = await realRpc.apply(db, args); code = res.error?.code; return res }
+        const outcome = await saveTemplateDraft()
+        db.rpc = realRpc
+        return { outcome, code }
       }, { draft: mkDraft() })
-      expect(editResult.toast, 'the app must refuse the staged rename at its own Save-time guard').toContain('permission denied')
+      expect(editResult, 'the database must refuse the staged rename as not theirs').toEqual({ outcome: 'refused', code: '42501' })
 
       const deleteResult = await pt2Page.evaluate(async ({ draft }) => {
         window._templateCtx = {}
         window._templateDraft = draft
         _stageRemoveExercise('probe1') // staging itself has no ownership check by design
         document.getElementById('app-toast')?.remove()
-        await saveTemplateDraft()
-        return { toast: document.getElementById('app-toast')?.textContent || null }
+        const realRpc = db.rpc
+        let code = null
+        db.rpc = async (...args) => { const res = await realRpc.apply(db, args); code = res.error?.code; return res }
+        const outcome = await saveTemplateDraft()
+        db.rpc = realRpc
+        return { outcome, code }
       }, { draft: mkDraft() })
-      expect(deleteResult.toast, 'the app must refuse the staged delete at its own Save-time guard').toContain('permission denied')
+      expect(deleteResult, 'the database must refuse the staged delete as not theirs').toEqual({ outcome: 'refused', code: '42501' })
 
       const after = await ptPage.evaluate(async (id) => (await db.from('workout_template_exercises').select('id, exercise_name').eq('id', id).maybeSingle()).data, setup.wteId)
       expect(after?.id, 'deleteTemplateExercise must not have deleted a foreign exercise row').toBe(setup.wteId)

@@ -154,67 +154,8 @@ test.describe('A refused write must not report success', () => {
     expect(failures, 'a 0-row update must stay a silent no-op').toBe(0)
   })
 
-  // The most dangerous edit in the change, and the one the review found untested: this path CREATES a
-  // row, DESTROYS a row, and changes which template id every caller then writes to. Getting it wrong
-  // means edits silently land on a template that is in no slot at all.
-  test('a refused slot repoint falls back to the shared template and reaps its clone', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(async () => {
-      const orig = db.from.bind(db)
-      const deletes = []
-      db.from = (t) => {
-        if (t === 'program_phase_workouts') return {
-          // count > 1 == the template is shared across slots, so a fork is attempted.
-          select: () => ({ eq: () => Promise.resolve({ count: 2, error: null }) }),
-          // The repoint is REFUSED: no error, zero rows — the shape this whole change is about.
-          update: () => { const c = { eq: () => c, select: () => Promise.resolve({ data: [], error: null }) }; return c },
-        }
-        if (t === 'workout_templates') return {
-          select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { id: 'SHARED', coach_id: currentUser.id }, error: null }) }) }),
-          delete: () => { const c = { eq: (col, v) => { c._f = { ...(c._f||{}), [col]: v }; return c },
-            select: () => { deletes.push({ table: 'workout_templates', filters: c._f }); return Promise.resolve({ data: [{ id: 'CLONE' }], error: null }) } }; return c },
-        }
-        if (t === 'workout_template_exercises') return {
-          delete: () => { const c = { eq: (col, v) => { c._f = { ...(c._f||{}), [col]: v }; return c },
-            select: () => { deletes.push({ table: 'workout_template_exercises', filters: c._f }); return Promise.resolve({ data: [], error: null }) } }; return c },
-        }
-        return orig(t)
-      }
-      const origClone = window._cloneSharedMasterTemplate, origToast = window.showToast
-      window._cloneSharedMasterTemplate = async () => ({ id: 'CLONE', exerciseIdMap: { ex1: 'ex1-clone' } })
-      let toast = ''
-      window.showToast = (m) => { toast = m }
-      window._templateCtx = { phaseWorkoutId: 'slot-1', isClientPlan: false }
-      try {
-        const out = await _resolveEditableTemplateId('SHARED', 'ex1')
-        return { out, deletes, toast, coachId: currentUser.id }
-      } finally {
-        db.from = orig; window._cloneSharedMasterTemplate = origClone
-        window.showToast = origToast; window._templateCtx = {}
-      }
-    })
-
-    // 1. It must hand back the ORIGINAL id. Returning the clone would send every subsequent write to a
-    //    template that no slot points at — silently discarded work, under a success toast.
-    expect(r.out.templateId, 'must fall back to the shared template, not the orphan clone').toBe('SHARED')
-    expect(r.out.exerciseId, 'the clone id map is discarded with the clone').toBe('ex1')
-
-    // 2. It must tell the user the isolation did NOT happen — their edit now hits every slot.
-    expect(r.toast.toLowerCase()).toContain('could not isolate')
-
-    // 3. The clone must be reaped. Orphaned templates are what grew one real account to 2013 rows.
-    const tmplDelete = r.deletes.find(d => d.table === 'workout_templates')
-    expect(tmplDelete, 'the clone must be deleted').toBeTruthy()
-    expect(tmplDelete.filters.id, 'it must delete the CLONE, never the shared original').toBe('CLONE')
-    // 4. Ownership anchor — an id-only delete on workout_templates is the standing ledger finding.
-    // 2026-08-22: was the literal 'COACH-1'. _resolveEditableTemplateId now refuses to fork a template
-    // it does not own (the gate added so the clone+repoint cannot happen before ownership is checked),
-    // so the stubbed template must present OUR coach_id or the fork never runs and this whole path is
-    // unreachable. Asserting against the same value keeps the ownership-anchor check intact.
-    expect(tmplDelete.filters.coach_id, 'the reap must be ownership-anchored').toBe(r.coachId)
-    expect(r.deletes.some(d => d.table === 'workout_template_exercises' && d.filters.template_id === 'CLONE'),
-      'the clone exercises must be reaped too, anchored on the clone').toBe(true)
-  })
+  // 'a refused slot repoint falls back to the shared template and reaps its clone' DELETED 2026-12-23: the copy and the move are one
+  // database transaction, so a refused move undoes the copy and saves nothing (save-workout-template.verify.mjs, 'its own copy').
 
   // 'moveTemplateExercise warns when only half the swap lands' DELETED 2026-09-13 (Task 12,
   // template-draft-save), not adapted. It proved that when reorder's two separate database writes
@@ -223,7 +164,7 @@ test.describe('A refused write must not report success', () => {
   // (_stageReorderExercise) is one in-memory array swap with ZERO database writes until Save; "two
   // separate writes, one succeeds one doesn't" cannot happen at reorder time any more — there is only
   // ever one write, saveTemplateDraft's own single order-persist call for the WHOLE queued reorder
-  // (_persistOwnTemplateOrder as of the 2026-09-16 fix, id-keyed since the target has real ids;
+  // (by row id, inside save_workout_template() since 2026-12-23;
   // _propagateReorderToTemplates remains name-keyed for sibling/client copies only), and a save's own
   // partial failure (potentially across ANY staged op, not reorder specifically) is already covered
   // by Task 10's dedicated partial-failure-recovery test. Keeping this test would mean either forcing

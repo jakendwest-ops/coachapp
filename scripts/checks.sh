@@ -661,6 +661,10 @@ if ! node scripts/sql-verify/assign-program-today.verify.mjs > /dev/null 2>&1; t
   node scripts/sql-verify/assign-program-today.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/fix-assign-program-restart-date-2026-10-17.sql no longer passes its local verification -- see the lines above."
 fi
+if ! node scripts/sql-verify/save-workout-template.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/save-workout-template.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "scripts/add-save-workout-template-rpc-2026-12-23.sql no longer passes its local verification -- see the lines above."
+fi
 if ! node scripts/sql-verify/client-link-guard.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/client-link-guard.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-client-link-guard-2026-10-18.sql no longer passes its local verification -- see the lines above."

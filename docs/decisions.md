@@ -16,7 +16,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 **2026-12-21** — `created_at` is NOT NULL on 17 tables; new tables follow.
 
-**2026-12-22** — Release speed: the suite split four ways on GitHub, on the test project (`suite.yml`); two local workers gained only 13%.
+**2026-12-22** — Release speed: the suite split four ways on GitHub, on the test project (`suite.yml`); local parallel gain unproven.
 
 **2026-12-21** — The repo left OneDrive for `C:\Users\jaken\coachapp`: copied. Rejected: a fresh clone.
 
@@ -96,6 +96,6 @@ cues are tones, because `speechSynthesis` stops Spotify on iOS.
 **2026-10-05** — A session's ROOT must be the repo (a Vault-rooted session ran CoachApp for 16 days): a SessionStart guard and three `os-lint`
 checks. Docs budgets are cleared by trimming, never by raising a ceiling.
 
-**2026-09-26 to 10-04** — A release tag is pushed only after GitHub's check is green; a push runs static checks only; `assign_program()` is transactional.
+**2026-09-26 to 10-04** — A release tag is pushed only after GitHub's check is green; a push runs static checks only; `assign_program()` and Save are transactions.
 
 **2026-09-15 to 09-21** — This repo is the system of record (the Vault is severed); unbounded reads are ratcheted; SQL is run locally (PGlite) first.
