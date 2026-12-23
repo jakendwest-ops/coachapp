@@ -43,6 +43,11 @@ jobs:
       E2E_TARGET: test
       E2E_WORKERS: '1'
     steps:
+      # First, before anything downloads: the temporary database listens on 54321-54324, inside the range Linux hands out at random for outgoing
+      # connections, and one of those took 54322 on 2026-12-23 ("address already in use"; it stopped a release). Reserved ports are never handed out.
+      - name: Keep the database's ports free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v4
@@ -62,8 +67,14 @@ jobs:
       # Only what the app uses: the database, sign-in, the data API, file storage and a mailbox for password-reset emails.
       - name: Start the temporary database
         run: |
-          supabase start --workdir tests/temp-db -x studio,postgres-meta,realtime,imgproxy,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/start.log" 2>&1 \
-            || { tail -40 "$RUNNER_TEMP/start.log"; echo "::error::The temporary database did not start."; exit 1; }
+          start () { supabase start --workdir tests/temp-db -x studio,postgres-meta,realtime,imgproxy,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/start.log" 2>&1; }
+          # One more try, from nothing, for a download that broke off. Not for a wrong setting: that fails twice.
+          if ! start; then
+            tail -5 "$RUNNER_TEMP/start.log"; echo "::warning::The temporary database did not start; trying once more."
+            supabase stop --no-backup --workdir tests/temp-db > /dev/null 2>&1 || true
+            sleep 10
+            start || { tail -40 "$RUNNER_TEMP/start.log"; echo "::error::The temporary database did not start."; exit 1; }
+          fi
           supabase status --workdir tests/temp-db -o env 2> /dev/null | grep -E '^(DB_URL|ANON_KEY|SERVICE_ROLE_KEY)=' > "$RUNNER_TEMP/status.env" || true
           if [ "$(wc -l < "$RUNNER_TEMP/status.env")" != 3 ]; then echo "::error::The database tool no longer reports DB_URL, ANON_KEY and SERVICE_ROLE_KEY."; exit 1; fi
 
