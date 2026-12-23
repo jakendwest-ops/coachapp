@@ -11,7 +11,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.8`** (2026-12-17): two rests per superset; a quicker plan-session Save. See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.9`** (2026-12-23). See [current-sprint.md](current-sprint.md).
 
 Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -22,7 +22,6 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Active Risks
 
 - **Session root:** a session must be rooted in this repo; `session-root-guard.mjs` and `os-lint` enforce it ([decisions.md](decisions.md), 2026-10-05).
-  The parked Save fix is in `coachapp-backups\2026-12-21\speed-session-parked\`.
 - 1 deferred **critical** bug: GDPR consent capture (deferred 2026-08-19; 5 of 6 steps shipped since, see [roadmap.md](roadmap.md)).
 - A push runs a type check (since `v2026.10.8`): a rising per-file `tsc` error count, e.g. a wrong column name, blocks it.
   After any schema change, regenerate `types/database.d.ts` in the same commit ([schema.md](schema.md)).

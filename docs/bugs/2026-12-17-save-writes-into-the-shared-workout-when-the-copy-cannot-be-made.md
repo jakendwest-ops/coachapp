@@ -3,7 +3,7 @@ id: 2026-12-17-save-writes-into-the-shared-workout-when-the-copy-cannot-be-made
 status: closed
 priority: high
 reported: 2026-12-17
-status_detail: "CLOSED 2026-12-23 under rule (b): tests/review-fixes-2026-08-29 'a plan day that no longer uses the workout' was red on the old code (Save returned ok) and is green now. NOT LIVE: needs the SQL run on live, then a release."
+status_detail: "CLOSED 2026-12-23 under rule (b): tests/review-fixes-2026-08-29 'a plan day that no longer uses the workout' was red on the old code (Save returned ok) and is green now. Live in v2026.12.9."
 closing_conditions: "A test that went red before the fix and green after; Jake may also confirm."
 ---
 
