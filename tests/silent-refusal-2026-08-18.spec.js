@@ -106,53 +106,8 @@ test.describe('A refused write must not report success', () => {
     expect(r.refreshed, 'must not re-render as though the delete worked').toBe(false)
   })
 
-  test('propagation counts a refused ADD as a failure', async ({ page }) => {
-    await loginAsPT(page)
-    const failures = await page.evaluate(async () => {
-      const orig = db.from.bind(db)
-      db.from = (t) => {
-        if (t !== 'workout_template_exercises') return orig(t)
-        const empty = { data: [], error: null }
-        const chain = {
-          eq: () => chain, order: () => chain, limit: () => Promise.resolve(empty),
-          select: () => Promise.resolve(empty),
-        }
-        return { select: () => chain, insert: () => ({ select: () => Promise.resolve(empty) }) }
-      }
-      const origToast = window.showToast
-      window.showToast = () => {}
-      try {
-        return await _propagateExerciseChangeToTemplates(
-          { op: 'add', matchName: 'X', row: { exercise_name: 'X', exercise_type: 'strength' } },
-          ['t1', 't2'])
-      } finally { db.from = orig; window.showToast = origToast }
-    })
-    // An INSERT returning zero rows has no benign reading — unlike update/delete, where 0 rows is the
-    // documented "this target doesn't have that exercise" no-op and must NOT be counted.
-    expect(failures, 'both refused inserts must be counted').toBe(2)
-  })
-
-  test('a refused update/delete propagation is NOT counted — 0 rows is a real no-op there', async ({ page }) => {
-    await loginAsPT(page)
-    const failures = await page.evaluate(async () => {
-      const orig = db.from.bind(db)
-      db.from = (t) => {
-        if (t !== 'workout_template_exercises') return orig(t)
-        const empty = { data: [], error: null }
-        const chain = { eq: () => chain, select: () => Promise.resolve(empty), then: (r) => Promise.resolve(empty).then(r) }
-        return { update: () => chain, delete: () => chain }
-      }
-      const origToast = window.showToast
-      window.showToast = () => {}
-      try {
-        return await _propagateExerciseChangeToTemplates(
-          { op: 'update', matchName: 'X', row: { exercise_name: 'X' } }, ['t1', 't2'])
-      } finally { db.from = orig; window.showToast = origToast }
-    })
-    // Guards the deliberate asymmetry. Counting these would fire an alarm on the COMMON case — a
-    // sibling session that simply doesn't contain the edited exercise.
-    expect(failures, 'a 0-row update must stay a silent no-op').toBe(0)
-  })
+  // The two propagation tests left 2026-12-24: every copy goes in one database request, which refuses as a whole (tests-node/copy-after-changes.test.mjs,
+  // scripts/sql-verify/apply-workout-changes.verify.mjs).
 
   // 'a refused slot repoint falls back to the shared template and reaps its clone' DELETED 2026-12-23: the copy and the move are one
   // database transaction, so a refused move undoes the copy and saves nothing (save-workout-template.verify.mjs, 'its own copy').
@@ -164,8 +119,7 @@ test.describe('A refused write must not report success', () => {
   // (_stageReorderExercise) is one in-memory array swap with ZERO database writes until Save; "two
   // separate writes, one succeeds one doesn't" cannot happen at reorder time any more — there is only
   // ever one write, saveTemplateDraft's own single order-persist call for the WHOLE queued reorder
-  // (by row id, inside save_workout_template() since 2026-12-23;
-  // _propagateReorderToTemplates remains name-keyed for sibling/client copies only), and a save's own
+  // (by row id, inside save_workout_template() since 2026-12-23), and a save's own
   // partial failure (potentially across ANY staged op, not reorder specifically) is already covered
   // by Task 10's dedicated partial-failure-recovery test. Keeping this test would mean either forcing
   // a scenario that can no longer occur through a mock, or quietly testing nothing real.

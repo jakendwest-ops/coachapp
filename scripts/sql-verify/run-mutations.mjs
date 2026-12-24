@@ -34,6 +34,7 @@ import { MUTATIONS as DROP_UNUSED_SESSION_TABLES } from './drop-unused-session-t
 import { MUTATIONS as REQUIRE_CREATED_AT } from './require-created-at.mutations.mjs'
 import { MUTATIONS as TEST_PROJECT_LOAD } from './test-project-load.mutations.mjs'
 import { MUTATIONS as SAVE_TEMPLATE } from './save-workout-template.mutations.mjs'
+import { MUTATIONS as APPLY_CHANGES } from './apply-workout-changes.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))

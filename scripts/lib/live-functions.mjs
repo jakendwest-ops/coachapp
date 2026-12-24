@@ -27,10 +27,13 @@ export function rpcCalls (source, file = '?') {
   return calls
 }
 
-/** The harmless address that proves this function is there. Throws for a function with arguments but no id: nothing would refuse the empty call. */
+// Functions with no id, but with a jsonb argument: empty text is not valid jsonb either, so it is refused the same way (22P02) before anything runs.
+const JSONB_ARGUMENT = { apply_workout_changes: 'p_copies' }
+
+/** The harmless address that proves this function is there. Throws for a function with arguments but none known to refuse: nothing would refuse the empty call. */
 export function probePath ({ name, args }) {
   if (!args.length) return `/rest/v1/rpc/${name}x?p_no_such_argument=`
-  if (!args.some(a => /_id$/.test(a))) throw new Error(`${name} has no argument ending in _id, so an empty call could run it. Teach scripts/lib/live-functions.mjs how to ask about it.`)
+  if (!args.some(a => /_id$/.test(a) || a === JSONB_ARGUMENT[name])) throw new Error(`${name} has no argument ending in _id, so an empty call could run it. Teach scripts/lib/live-functions.mjs how to ask about it.`)
   return `/rest/v1/rpc/${name}?${args.map(a => `${encodeURIComponent(a)}=`).join('&')}`
 }
 

@@ -383,7 +383,7 @@ test.describe('Session identity — family_id', () => {
 
       // Taking it must rename every copy while keeping each week marker.
       await page.click('#propagate-modal .modal-footer .btn-primary')
-      await page.waitForTimeout(2500)
+      await expect(page.locator('#app-toast')).toContainText('Renamed', { timeout: 20000 })      // shown once every copy is written
       const after = await page.evaluate(async s => {
         const { data } = await db.from('workout_templates').select('id, name')
           .in('id', [s.baseId].concat(s.generatedIds))

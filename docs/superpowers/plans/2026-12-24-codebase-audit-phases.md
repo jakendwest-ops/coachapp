@@ -30,7 +30,7 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 ## Phase 3
 
 - Text put on a page is made safe by default, instead of each place remembering to do it.
-- Shared helpers for reading and writing data, and the 56 remaining reads that ignore their error (counted 2026-12-24;
+- Shared helpers for reading and writing data, and the remaining reads that ignore their error (56 counted 2026-12-24, before Phase 4 step 2 fixed those behind "Update all copies"; recount first;
   first [the ones that decide what is saved](../../bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md)).
 - About 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24).
 - Rules written in more than one place merged into one.
@@ -39,8 +39,8 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 ## Phase 4
 
 1. Save workout as one request: live in v2026.12.9, waiting on Jake's phone.
-2. `apply_workout_changes`: "Update all copies" as one request. **Next.**
-3. `delete_phase_week`: deleting a week as one request.
+2. `apply_workout_changes`: "Update all copies" as one request, every copy or none. In v2026.12.12.
+3. `delete_phase_week`: deleting a week as one request. **Next.**
 
 Also here: [assign_program raises an error code the database retries](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
 

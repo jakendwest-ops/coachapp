@@ -88,7 +88,7 @@ test.describe('high-damage writes no longer fail silently (2026-08-11)', () => {
       for (const f of ['js/app-programs.js', 'js/app-workouts.js']) {
         const txt = await (await fetch(f + '?cachebust=' + Date.now())).text()
         const lines = txt.split('\n')
-        for (const name of ['genFailures', 'clientCopyFailures', 'weekFailures', 'propagationFailures']) {
+        for (const name of ['genFailures', 'clientCopyFailures', 'weekFailures']) {
           const idx = lines.map((l, i) => l.includes(name) ? i : -1).filter(i => i >= 0)
           if (!idx.length) continue
           const hits = idx.map(i => lines[i])
@@ -108,7 +108,7 @@ test.describe('high-damage writes no longer fail silently (2026-08-11)', () => {
     console.log(JSON.stringify(report, null, 2))
 
     const names = Object.keys(report)
-    expect(names.length, 'all four counters should be found in the shipped source').toBe(4)
+    expect(names.length, 'all three counters should be found in the shipped source').toBe(3)
     for (const n of names) {
       expect(report[n].declared, n + ' must be declared').toBe(true)
       expect(report[n].raised, n + ' must be incremented somewhere').toBe(true)

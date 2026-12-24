@@ -1481,6 +1481,7 @@ export type Database = {
       }
     }
     Functions: {
+      apply_workout_changes: { Args: { p_copies: Json }; Returns: Json }
       assign_program: {
         Args: {
           p_client_id: string

@@ -1,9 +1,9 @@
 ---
 id: 2026-11-17-copy-sync-writes-rely-on-rls-alone
-status: open
+status: closed
 priority: low
 reported: 2026-11-17
-status_detail: "Not fixed. Hardening: RLS already refuses foreign writes (live probe 2026-08-01, comment at app-workouts.js:5258)."
+status_detail: "CLOSED 2026-12-24 by its own condition: the four paths are one, _readCopies filters workout_templates by coach_id and ids before anything is written, and the database function checks it again. Tests: tests-node/copy-after-changes.test.mjs ('a copy that cannot be read, or is not theirs'), scripts/sql-verify/apply-workout-changes.verify.mjs. Ships in v2026.12.12."
 ---
 
 # Three copy-sync write paths have no app-side ownership filter

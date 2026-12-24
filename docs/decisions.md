@@ -6,6 +6,8 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-24** — "Update all copies" is one database call per group (own, later weeks, clients), all or none, and the app works out each copy before sending. Rejected: updating the copies that can be, and saying which failed.
+
 **2026-12-23** — A release checks each piece of code once: full checks on GitHub beside the suite; the notes commit and the tag skip only when proven the same code. Rejected: `--no-verify`; dropping checks.
 **2026-12-23** — Releases run the suite on GitHub (`suite.yml`): four parts, a temporary database each. Rejected: one shared test database (no gain), two local workers (13%).
 

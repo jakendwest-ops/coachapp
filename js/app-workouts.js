@@ -4906,12 +4906,14 @@ async function saveTemplateDraft() {
   if (!d || !_templateDraftIsDirty()) return 'ok'
   const editor = /** @type {HTMLElement[]} */ ([document.getElementById('template-exercise-list'), document.getElementById('save-template-draft-host')?.closest('.page-header')].filter(Boolean))
   editor.forEach(el => { el.inert = true })
+  let following = false
   try {
     // Snapshotted HERE, before the first await -- the role this edit is being SAVED under. A same-tab role switch while the Save is in
     // flight must not change which role's propagation rules apply (found by the 2026-09-16 scoped re-review).
     const savedAsRole = currentProfile?.role
     // The editor's history entry is keyed on the id it was OPENED with; d.templateId becomes the copy's id below when the save forks.
     const openedKey = 'workout:' + d.templateId
+    const place = _copyPlace()
     const openedCtx = window._templateCtx || {}
     // Only a master edit opened from a plan day can need its own copy; a client-plan day already has one.
     const planDayId = openedCtx.phaseWorkoutId && !openedCtx.isClientPlan ? openedCtx.phaseWorkoutId : null
@@ -4998,104 +5000,170 @@ async function saveTemplateDraft() {
     d.metaBaseline = { ...d.meta }
 
     window._lastExerciseChanges = changes
+    // From the reply until any question is on screen: a view switch waits, so the clients question (real names) cannot open over Personal view.
+    following = true
+    ;/** @type {any} */ (window)._propagationInFlight = true
     _subViewSwapNext(openedKey)      // replace this editor's history entry, never stack one (the copy may have a new id)
     // True only when it painted. It can decline while the editor is still on screen: the history entry is not this workout's. The
     // follow-up below must then draw, or a dead Save button stays.
     const redrawn = (await openTemplate(targetId, d.ctx)) === true
     _subViewSwapNext(null)      // spent, even when openTemplate returned before reaching history
-    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn })
+    // They went elsewhere since tapping Save: nothing to draw, or it would open over where they are now. (A fork's new id is still the same place.)
+    const left = !redrawn && ![place, place.replace(openedKey, 'workout:' + targetId)].includes(_copyPlace())
+    if (changes.length) await _checkClientPlanPropagation(targetId, d.ctx, changes, savedAsRole, { copiesRead, redrawn: redrawn || left, from: left ? place : _copyPlace() })
     // The button just vanished before. Not over a propagation question (a toast hid the last line of one on a phone) and not over a propagation error's own message.
     if (!document.querySelector('.modal-overlay') && !document.getElementById('app-toast')) showToast('Workout saved', 'success')
     return 'ok'
   } finally {
+    if (following) _settlePropagation()
     editor.forEach(el => { el.inert = false })
   }
 }
 guardReentry('saveTemplateDraft')  // double-press could double-fork a shared template and double-write every staged change; see tests/reentry-guard-2026-08-28.spec.js
 
-// `change.row` is the row saveTemplateDraft wrote into the EDITED template, so it carries THAT
-// template's own bookkeeping: its template_id, its position (order_index) and its row id. None of that
-// belongs on a propagation target. It is stripped here, in the one place every op passes through, so the
-// caller can set the target's own id and next position LAST and they always win. Until 2026-09-20 the
-// add branch spread `...change.row` after `template_id: tid`, so from v2026.09.6 (when saveTemplateDraft
-// began putting template_id in the row) every propagated add landed back in the edited template — once
-// per target — while the targets got nothing. See
-// docs/bugs/2026-09-20-adding-an-exercise-to-a-program-workout-duplicates-it-several-times.md.
+// `change.row` describes the EDITED workout's row, so it may carry THAT workout's own id, template_id and position. None of those belong on a
+// copy, so they are stripped here. Until 2026-09-20 they were not, and every added exercise landed back in the edited workout, once per copy
+// (docs/bugs/2026-09-20-adding-an-exercise-to-a-program-workout-duplicates-it-several-times.md).
 function _propagationRowFields(row) {
   const { template_id, order_index, id, ...fields } = row || {}
   return fields
 }
 
-// Applies ONE exercise change (an entry from the `changes` array saveTemplateDraft builds, passed
-// in directly -- not read off a global) to a set of target templates, matched BY EXERCISE NAME
-// (Jake's choice, 2026-07-12). This replaces the old wholesale
-// "delete every exercise, re-insert the source's full list" propagation, which silently wiped any
-// per-session differences in the targets. A target that doesn't contain the changed exercise is
-// left untouched.
-//   update: find the exercise by its ORIGINAL name in the target, overwrite its fields (a rename
-//           is fine — change.row carries the new name).
-//   delete: remove that exercise from the target.
-//   add:    append it to the target only if the target doesn't already have an exercise by that name.
-async function _propagateExerciseChangeToTemplates(change, targetIds) {
-  if (!change || !targetIds?.length) return
-  // One toast at the end, not one per target: this loop can span every assigned client copy, and a
-  // failure that repeats twenty times is a failure the user scrolls past rather than reads. Silent was
-  // worse though — the coach was told the edit propagated while some sessions kept the old exercise.
-  let propagationFailures = 0
-  // `expectRows` is opt-in, and deliberately ONLY set on the add branch. A policy-refused write returns
-  // { data: [], error: null }, so error-only counting misses it entirely — but for update/delete a zero
-  // rowcount is genuinely ambiguous with the documented "this target doesn't have that exercise" no-op,
-  // and counting those as failures would invent alarms on the common case. An INSERT returning zero
-  // rows has no benign reading. Same conclusion the rename sibling reached (_propagateRenameToTemplates).
-  // Options object rather than positional flags: `tid` is NOT in this closure's scope (the helper is
-  // defined outside the `for (const tid of targetIds)` loop below), and referencing it here throws a
-  // ReferenceError on exactly the path it exists to report — a real refused insert.
-  const propagate = async (label, query, { expectRows = false, tid = null } = {}) => {
-    const { data, error } = await dbq('_propagateExerciseChange:' + label, query, { showUserError: false })
-    if (error) { propagationFailures++; return }
-    if (expectRows && !data?.length) {
-      log.error('_propagateExerciseChange', label + ' wrote no rows — permission denied', { templateId: tid })
-      propagationFailures++
+// What a copy's exercise row is made of, in the names apply_workout_changes() reads.
+const _COPY_FIELDS = ['id', 'order_index', ...TEMPLATE_EXERCISE_FIELDS]
+
+// What ONE copy becomes after a Save's changes: { template_id, seen, remove, exercises, rename } as apply_workout_changes() takes it, or null when
+// nothing in it changes. `copy` is a workout_templates row with its exercises, as _readCopies returns it. All of the rules for carrying an edit
+// to a copy are here; the database only checks and writes the result. Pure apart from new ids: tests-node/copy-after-changes.test.mjs.
+//   delete / update: every exercise with that name (Jake's choice, 2026-07-12), by the name the copy had BEFORE this Save, so swapping two
+//           exercises' names cannot turn both into one. An exercise the copy does not have is left out, never added.
+//           `edits` lays only what changed onto the copy's own sets (2026-11-14); without it, the whole row is taken.
+//   add:    at the end, unless the copy already has an exercise by that name.
+//   reorder: only the SHARED names move, into the edited workout's order, REUSING THE POSITIONS THEY ALREADY OCCUPY. A copy may hold exercises
+//           the edited workout does not; those never move and never collide:
+//             source A B C, copy B(0) X(1) A(2)  ->  shared positions 0 and 2, wanted A then B  ->  A(0) X(1) B(2)
+//   rename: the copy keeps its own week marker ("— W2").
+//   whole:  an exact copy of the edited workout (its explicit, warned choice in the dialogue).
+function _copyAfterChanges(copy, changes) {
+  const before = [...(copy.workout_template_exercises || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+  const was = new Map(before.map(r => [r.id, r]))
+  const pick = (r) => Object.fromEntries(_COPY_FIELDS.map(f => [f, r[f] ?? null]))
+  const isNamed = (r, c) => was.get(r.id)?.exercise_name === c.matchName
+  let rows = before.map(r => ({ ...r }))
+  let name = copy.name, description = copy.description ?? null
+  const rename = (c) => {
+    // The edit box is prefilled with the edited workout's own name, so what was typed usually still carries ITS week marker: strip that first.
+    name = (c.name || '').replace(_WEEK_SUFFIX_RE, '') + ((copy.name || '').match(_WEEK_SUFFIX_RE) || [''])[0]
+    description = c.description ?? null
+  }
+  for (const c of changes || []) {
+    if (c.op === 'delete') rows = rows.filter(r => !isNamed(r, c))
+    else if (c.op === 'update') rows = rows.map(r => isNamed(r, c) ? { ...r, ...(c.edits ? _applyExerciseEdits(r, c.edits) : _propagationRowFields(c.row)) } : r)
+    else if (c.op === 'add') {
+      if (rows.some(r => r.exercise_name === c.row.exercise_name)) continue
+      rows = [...rows, { ..._propagationRowFields(c.row), id: crypto.randomUUID(), order_index: rows.reduce((m, r) => Math.max(m, r.order_index ?? 0), -1) + 1 }]
+    } else if (c.op === 'reorder') {
+      const rank = new Map()
+      ;(c.names || []).forEach((n, i) => { if (!rank.has(n)) rank.set(n, i) })
+      const shared = rows.filter(r => rank.has(r.exercise_name)).sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+      const slots = shared.map(r => r.order_index)
+      const wanted = [...shared].sort((a, b) => rank.get(a.exercise_name) - rank.get(b.exercise_name))
+      const slotOf = new Map(wanted.map((r, i) => [r.id, slots[i]]))
+      rows = rows.map(r => slotOf.has(r.id) ? { ...r, order_index: slotOf.get(r.id) } : r)
+    } else if (c.op === 'rename') rename(c)
+    else if (c.op === 'whole') {
+      rows = c.rows.map((r, i) => ({ ..._propagationRowFields(r), id: crypto.randomUUID(), order_index: i }))
+      rename(c)
     }
   }
-  for (const tid of targetIds) {
-    if (change.op === 'delete') {
-      await propagate('delete', db.from('workout_template_exercises').delete().eq('template_id', tid).eq('exercise_name', change.matchName))
-    } else if (change.op === 'update' && change.edits) {
-      // Field-level (2026-11-14): read each matching row's OWN sets, lay only the edited fields/sets onto
-      // them, write back by id. A copy's week-specific loads, reps and RPE survive. The row was readable,
-      // so a write that returns no row was refused: counted, like the add branch.
-      const { data: rows, error } = await dbq('_propagateExerciseChange:read', db.from('workout_template_exercises').select('id, sets_json').eq('template_id', tid).eq('exercise_name', change.matchName), { showUserError: false })
-      if (error) { propagationFailures++; continue }
-      for (const r of rows || []) {
-        const patch = _applyExerciseEdits(r, change.edits)
-        if (!Object.keys(patch).length) continue
-        await propagate('update', db.from('workout_template_exercises').update(patch).eq('id', r.id).eq('template_id', tid).select('id'), { expectRows: true, tid })
-      }
-    } else if (change.op === 'update') {
-      // A change built without `edits` (a hand-built one, or a baseline row that was missing): the old
-      // whole-row write. Update every row in the target that matches the name (0 rows = a safe no-op when the target
-      // doesn't have that exercise). Acts on ALL same-named rows, matching the delete branch — so a
-      // session that happens to list an exercise name twice is treated consistently, never left
-      // half-updated. A rename is fine: change.row carries the new name.
-      await propagate('update', db.from('workout_template_exercises').update(_propagationRowFields(change.row)).eq('template_id', tid).eq('exercise_name', change.matchName))
-    } else if (change.op === 'add') {
-      const { data: exists } = await db.from('workout_template_exercises').select('id').eq('template_id', tid).eq('exercise_name', change.row.exercise_name).limit(1)
-      if (!exists?.length) {
-        const { data: last } = await db.from('workout_template_exercises').select('order_index').eq('template_id', tid).order('order_index', { ascending: false }).limit(1)
-        await propagate('add', db.from('workout_template_exercises').insert({ ..._propagationRowFields(change.row), template_id: tid, order_index: last?.length ? last[0].order_index + 1 : 0 }).select('id'), { expectRows: true, tid })
-      }
+  const kept = new Set(rows.map(r => r.id))
+  const out = {
+    template_id: copy.id,
+    seen: copy.updated_at ?? null,
+    remove: before.filter(r => !kept.has(r.id)).map(r => r.id),
+    exercises: rows.filter(r => !was.has(r.id) || JSON.stringify(pick(r)) !== JSON.stringify(pick(was.get(r.id)))).map(pick),
+    rename: name !== copy.name || description !== (copy.description ?? null) ? { name, description } : null,
+  }
+  return out.remove.length || out.exercises.length || out.rename ? out : null
+}
+
+// Every row for a list of ids: 100 ids per request (a longer list does not fit in a web address), each read past the API's 200-row cap.
+async function _fetchAllByIds(ids, makeQuery) {
+  const parts = []
+  for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100))
+  const got = await Promise.all(parts.map(part => _fetchAllRows(() => makeQuery(part))))
+  const error = got.find(g => g.error)?.error || null
+  return { data: error ? null : got.flatMap(g => g.data), error }
+}
+
+// The workouts with these ids and their exercises. One request per 100, so each copy's exercises and its updated_at are from the same moment:
+// apply_workout_changes() refuses a copy whose updated_at has moved since. Only the signed-in person's own (coach_id); one that does not come
+// back is gone or not theirs, and is said ('gone', with the ids that did come back) rather than skipped in silence.
+async function _readCopies(ids) {
+  const { data, error } = await _fetchAllByIds(ids, part => db.from('workout_templates')
+    .select(`id, name, description, updated_at, workout_template_exercises(${_COPY_FIELDS.join(', ')})`, { count: 'exact' })
+    .eq('coach_id', currentUser.id).in('id', part).order('id'))
+  if (!error && data.length === ids.length) return { copies: data }
+  log.quiet('_readCopies', 'copies not read', { asked: ids.length, got: data?.length, code: error?.code })
+  return { failed: error ? 'read' : 'gone', found: (data || []).map(c => c.id) }
+}
+
+// What the person reads when the other copies did not take a Save's changes. The workout they edited is saved by then, always.
+// `what` names the copies: "the other copies", "the copy in your plan", "your clients' copies".
+function _copiesFailedText(failed, what) {
+  if (failed === 'read') return `Your workout is saved. The app could not look up ${what}, so nothing was changed there.`
+  if (failed === 'gone') return `Your workout is saved. Nothing was changed in ${what}, because at least one can no longer be found.`
+  if (failed === 'changed') return `Your workout is saved. Nothing was changed in ${what}, because one changed somewhere else at the same time.`
+  if (failed === 'unanswered') return `Your workout is saved. No answer came back about ${what}: either all of them changed or none did.`
+  return `Your workout is saved. Nothing was changed in ${what}.`
+}
+
+// Runs `attempt` until it works or the person says "Not now". An attempt returns { failed: reason } or its result. Returns null for "Not now",
+// and undefined when they left the page or switched view meanwhile (`from`: where they were when it started): the caller must then stop, not reopen
+// the workout over where they are now. A failure after they left is a message, never a question about a workout no longer on screen.
+const _copyPlace = () => [currentProfile?.role, currentPage, history.state?.sub || ''].join('|')
+async function _untilItWorks(/** @type {() => Promise<any>} */ attempt, /** @type {string} */ what, from = _copyPlace()) {
+  for (;;) {
+    const r = await attempt()
+    if (!r.failed) return r
+    if (r.failed === 'none') { showToast(`Your workout is saved. Nothing was changed in ${what}, because none can be found any more.`, 'warn', 8000); return _copyPlace() === from ? null : undefined }
+    // Sent once with no answer, and now the copies have moved on: sending it again could add the same sets twice, so there is no Try again.
+    if (r.failed === 'unsure') { showToast(`Your workout is saved. Open ${what} to check: they may or may not have this change`, 'warn', 8000); return _copyPlace() === from ? null : undefined }
+    const text = _copiesFailedText(r.failed, what)
+    if (_copyPlace() !== from) { showToast(text, 'warn', 8000); return undefined }
+    const more = { gone: ' Try again updates the rest.', unanswered: ' Trying again is safe.' }[r.failed] || ''
+    if (!(await confirmDialog(text + more, { title: 'Copies not updated', confirmLabel: 'Try again', cancelLabel: 'Not now' }))) return _copyPlace() === from ? null : undefined
+  }
+}
+
+// Carries a Save's changes to these copies: ONE read, then ONE request that changes every copy or none (apply_workout_changes(),
+// scripts/add-apply-workout-changes-rpc-2026-12-24.sql). Until 2026-12-24 every copy was read and written on its own, so a dropped signal left
+// some weeks changed and others not. Returns { copies, ids } (how many changed; the ones there were), or null / undefined when it did not happen, as
+// _untilItWorks.
+async function _updateCopies(/** @type {string[]} */ templateIds, changes, /** @type {string} */ what, from = _copyPlace()) {
+  let ids = [...new Set(templateIds)]
+  if (!ids.length || !changes?.length) return { copies: 0, ids }
+  let /** @type {any} */ payload = null, unanswered = false
+  return _untilItWorks(async () => {
+    if (!payload) {
+      const read = await _readCopies(ids)
+      if (read.failed === 'gone') ids = read.found      // Try again goes on without the ones that are no longer there
+      if (read.failed === 'gone' && !ids.length) return { failed: 'none' }
+      if (read.failed) return read
+      payload = read.copies.map(c => _copyAfterChanges(c, changes)).filter(Boolean)
     }
-  }
-  // Propagation is best-effort by design — a target that can't be updated shouldn't abort the rest —
-  // but the coach still has to be told, because the whole point of this function is "your edit reached
-  // the assigned copies too". Reporting nothing meant it quietly reached only some of them.
-  if (propagationFailures) {
-    showToast(`${propagationFailures} assigned session${propagationFailures === 1 ? '' : 's'} did not pick up this change`, 'error')
-  }
-  // Returned so callers can avoid painting their own toast over this one — showToast keeps a single
-  // node with no queue, so a later info/success toast in the same tick erases this error entirely.
-  return propagationFailures
+    if (!payload.length) return { copies: 0, ids }      // no copy has the exercise that changed
+    const { data, error } = /** @type {any} */ (await db.rpc('apply_workout_changes', { p_copies: payload }))
+    if (!error && data?.copies) return { copies: data.copies, ids }
+    log.quiet('_updateCopies', 'copies not updated', { copies: payload.length, code: error?.code })
+    // No answer (or the database's own connection dropped): it may have worked. Keep the very same update to send again; working it out afresh
+    // from copies that already changed would add sets twice.
+    if (!error?.code || /^(08|57P|PGRST00)/.test(error.code)) unanswered = true
+    // Sent again and refused outright (they changed since, or one is gone): what the first one did can no longer be told from here.
+    if (unanswered) return { failed: /^(PT409|22|23|42)/.test(error?.code || '') ? 'unsure' : 'unanswered' }
+    payload = null      // refused, so nothing was written: read the copies again next time
+    return { failed: error.code === 'PT409' ? 'changed' : 'refused' }
+  }, what, from)
 }
 
 // For a set of MASTER program templates, finds every already-assigned client copy of those sessions
@@ -5104,9 +5172,14 @@ async function _propagateExerciseChangeToTemplates(change, targetIds) {
 // program edit WITHOUT re-assigning (Jake, 2026-07-12). Queries clients directly rather than via a
 // deep nested embed, so an unreadable embed level can't silently misclassify a copy.
 async function _assignedCopiesForSession(masterTemplateIds, roleOverride) {
+  /** @type {{soloSelfIds: string[], realClientIds: string[], realClientNames: string[], realClientCount: number, failed?: string}} */
   const out = { soloSelfIds: [], realClientIds: [], realClientNames: [], realClientCount: 0 }
   if (!masterTemplateIds?.length) return out
-  const { data: ppws } = await db.from('program_phase_workouts').select('id').in('template_id', masterTemplateIds)
+  // Until 2026-12-24 all four reads ignored their error, so a dropped signal looked like "nobody has this workout": the person's own plan kept
+  // the old version, no client question came, and the app said "Workout saved". `failed` makes the callers ask instead (_untilItWorks).
+  const unread = (error) => { log.quiet('_assignedCopiesForSession', 'who has copies was not read', { code: error?.code }); return { ...out, failed: 'read' } }
+  const { data: ppws, error: ppwErr } = await _fetchAllByIds(masterTemplateIds, part => db.from('program_phase_workouts').select('id', { count: 'exact' }).in('template_id', part).order('id'))
+  if (ppwErr) return unread(ppwErr)
   const ppwIds = (ppws || []).map(r => r.id)
   if (!ppwIds.length) return out
   // Two flat queries, NOT a nested embed. The comment above claimed this already — it didn't: the old
@@ -5115,11 +5188,13 @@ async function _assignedCopiesForSession(masterTemplateIds, roleOverride) {
   // NOBODY has this workout assigned. In the one function whose entire job is deciding who a write
   // fans out to, that fails SILENT and in the dangerous direction: the "Update assigned clients?"
   // confirm never appears. A flat join can't be silently nulled — a missing row is a missing row.
-  const { data: cpws } = await db.from('client_program_workouts')
-    .select('workout_template_id, client_program_id').in('program_phase_workout_id', ppwIds)
+  const { data: cpws, error: cpwErr } = await _fetchAllByIds(ppwIds, part => db.from('client_program_workouts')
+    .select('id, workout_template_id, client_program_id', { count: 'exact' }).in('program_phase_workout_id', part).order('id'))
+  if (cpwErr) return unread(cpwErr)
   const cpIds = [...new Set((cpws || []).map(r => r.client_program_id).filter(Boolean))]
   if (!cpIds.length) return out
-  const { data: assignments } = await db.from('client_programs').select('id, client_id').in('id', cpIds)
+  const { data: assignments, error: cpErr } = await _fetchAllByIds(cpIds, part => db.from('client_programs').select('id, client_id', { count: 'exact' }).in('id', part).order('id'))
+  if (cpErr) return unread(cpErr)
   const clientByCp = Object.fromEntries((assignments || []).map(a => [a.id, a.client_id]))
 
   const idsByClient = {}
@@ -5138,9 +5213,10 @@ async function _assignedCopiesForSession(masterTemplateIds, roleOverride) {
   // feature this function exists to drive. (I introduced exactly that regression writing this fix; the
   // pre-push review caught it. Solo's NULL coach_id defeats a coach_id filter every single time — it is
   // the most reliable way to break solo in this codebase.)
-  const { data: clients } = await db.from('clients').select('id, user_id, coach_id, full_name')
-    .in('id', clientIds)
-    .or(`coach_id.eq.${currentUser.id},user_id.eq.${currentUser.id}`)
+  const { data: clients, error: clErr } = await _fetchAllByIds(clientIds, part => db.from('clients').select('id, user_id, coach_id, full_name', { count: 'exact' })
+    .in('id', part)
+    .or(`coach_id.eq.${currentUser.id},user_id.eq.${currentUser.id}`).order('id'))
+  if (clErr) return unread(clErr)
   const names = new Set()
   // The Personal view must never reach a real client — not to write to their plan, and not even to
   // read their name. Solo and PT share one auth.uid(), so a program built in Personal view is
@@ -5181,7 +5257,7 @@ async function _assignedCopiesForSession(masterTemplateIds, roleOverride) {
 // switchView but didn't close this async window).
 // copiesRead is the _assignedCopiesForSession lookup saveTemplateDraft already started for this template and role. redrawn: Save has
 // just drawn this workout, so if nothing is asked there is nothing to draw again.
-async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverride, roleOverride, /** @type {{copiesRead?: Promise<any>, redrawn?: boolean}} */ { copiesRead, redrawn = false } = {}) {
+async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverride, roleOverride, /** @type {{copiesRead?: Promise<any>, redrawn?: boolean, from?: string}} */ { copiesRead, redrawn = false, from = _copyPlace() } = {}) {
   const ctx = ctxOverride || window._templateCtx
   const changes = changesOverride !== undefined ? changesOverride : window._lastExerciseChanges
   const role = roleOverride !== undefined ? roleOverride : currentProfile?.role
@@ -5190,6 +5266,7 @@ async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverr
   // dismissed prompt from an earlier Save can never be re-asked or applied with this Save's changes.
   ;/** @type {any} */ (window)._pendingClientCopyProp = null
   ;/** @type {any} */ (window)._propagateRole = role
+  ;/** @type {any} */ (window)._thisWeekUnread = false
 
   // (#2) Sync assigned copies of the edited session — master program edits only (a direct client-plan
   // edit is already editing the client's own copy, so there's nothing downstream to sync).
@@ -5200,36 +5277,45 @@ async function _checkClientPlanPropagation(templateId, ctxOverride, changesOverr
   // the explicit prompt below). Skipping the block removed the prompt AND stopped syncing solo's own
   // self-assigned plan — the only copy a solo user actually trains from. Caught by pre-push review.
   if (changes?.length && ctx?.programId && !ctx.isClientPlan) {
-    const copies = await (copiesRead || _assignedCopiesForSession([templateId], role))
-    let soloPropFailures = 0
-    if (copies.soloSelfIds.length) {
-      for (const change of changes) soloPropFailures += (await _applyChangeToTemplates(change, copies.soloSelfIds)) || 0
-    }
+    let early = copiesRead      // the first look-up is the one Save already started; a retry reads again
+    const copies = await _untilItWorks(() => { const p = early || _assignedCopiesForSession([templateId], role); early = undefined; return p }, 'the copies in assigned plans', from)
+    if (copies === undefined) return
+    // "Not now" to that look-up: if they go on to "Update all copies", this week's assigned copies are looked up there with the rest.
+    ;/** @type {any} */ (window)._thisWeekUnread = !copies
+    const own = copies?.soloSelfIds.length ? await _updateCopies(copies.soloSelfIds, changes, 'the copy in your plan', from) : { copies: 0 }
+    if (own === undefined) return
     // In Personal view, real clients are never a write target (_assignedCopiesForSession leaves
     // realClientIds empty). Say so rather than saying nothing: silently skipping the sync would let
     // the user assume their clients' plans had been updated, which is worse than the bug this fixes.
-    // `!soloPropFailures`: this info toast would otherwise erase the propagation ERROR toast fired
-    // moments earlier (single-node showToast, no queue). A failure outranks an FYI.
-    if (role === 'solo' && copies.realClientCount && !soloPropFailures) {
+    // Not over a warning about their own copy: showToast keeps one message.
+    if (role === 'solo' && copies?.realClientCount && own) {
       showToast(`Personal edit — ${copies.realClientCount} assigned client${copies.realClientCount === 1 ? "'s plan was" : "s' plans were"} not changed. Switch to PT view to update them.`, 'info', 6000)
     }
-    if (copies.realClientIds.length) {
+    if (copies?.realClientIds.length) {
       ;/** @type {any} */ (window)._pendingClientCopyProp = { changes, ids: copies.realClientIds, names: copies.realClientNames }
     }
   }
 
-  return _checkSiblingPropagation(templateId, ctx, changes, redrawn)
+  return _checkSiblingPropagation(templateId, ctx, changes, redrawn, from)
+}
+
+// Both questions can name a client, so neither opens in another view than the one the Save was made in. A view switch waits for them, but not for ever, and
+// not at all when it was tapped before the Save was answered. Says so and returns true when the view has changed.
+function _savedInAnotherView(/** @type {string} */ what) {
+  const savedAs = /** @type {any} */ (window)._propagateRole
+  if (!savedAs || savedAs === currentProfile?.role) return false
+  ;/** @type {any} */ (window)._pendingClientCopyProp = null
+  showToast(`Your workout is saved. Nothing was changed in ${what}, because you switched view.`, 'warn', 8000)
+  return true
 }
 
 // The last step of every Save that reaches the copies question (or would have, with no copies to offer):
 // "Just this session", ✕, "Update all copies", or nothing to offer at all. If real clients have this workout
 // — this week's copy, plus (after "Update all copies") their copies of the later weeks — ask once now;
 // otherwise reopen the workout. laterIds/laterNames come from _applyToAllSessions.
-// priorFailures: copies the "Update all copies" step failed to write. Carried into the clients answer so its
-// success toast cannot replace that error (showToast keeps one node).
 // redrawn: Save drew this workout just now and nothing was asked, so reading it back again would only flash "Loading…". The dialogue
 // buttons and _applyToAllSessions leave it false: the user has answered something first.
-function _afterSiblingStep(templateId, ctx, laterIds = [], laterNames = [], priorFailures = 0, redrawn = false) {
+function _afterSiblingStep(templateId, ctx, laterIds = [], laterNames = [], redrawn = false) {
   const p = /** @type {any} */ (window)._pendingClientCopyProp
   const thisWeek = new Set(p?.ids || [])
   const ids = [...new Set([...thisWeek, ...laterIds])]
@@ -5238,9 +5324,10 @@ function _afterSiblingStep(templateId, ctx, laterIds = [], laterNames = [], prio
     if (redrawn) return
     return openTemplate(templateId, ctx || window._templateCtx)
   }
+  if (_savedInAnotherView('your clients\' copies')) return
   const names = [...new Set([...(p?.names || []), ...laterNames])]
   const changes = p?.changes || /** @type {any} */ (window)._propagateChanges || window._lastExerciseChanges || []
-  ;/** @type {any} */ (window)._pendingClientCopyProp = { changes, ids, names, ctx: ctx || window._templateCtx, priorFailures }
+  ;/** @type {any} */ (window)._pendingClientCopyProp = { changes, ids, names, ctx: ctx || window._templateCtx }
   _showClientCopyPropagateModal(names, templateId, changes, laterIds.some(id => !thisWeek.has(id)))
 }
 
@@ -5285,12 +5372,17 @@ async function _continueAfterClientCopy(templateId, doIt) {
   closeModal('client-copy-modal')
   const p = /** @type {any} */ (window)._pendingClientCopyProp
   ;/** @type {any} */ (window)._pendingClientCopyProp = null
-  let failures = 0
-  if (doIt && p) for (const change of p.changes) failures += (await _applyChangeToTemplates(change, p.ids)) || 0
-  const prior = p?.priorFailures || 0
-  if (failures || prior) showToast([prior && `${prior} of your cop${prior === 1 ? 'y' : 'ies'}`, failures && `${failures} client cop${failures === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' and ') + ' did not pick up this change', 'error', 6000)
-  else if (doIt && p) showToast(`Updated ${p.ids.length} client cop${p.ids.length === 1 ? 'y' : 'ies'}`, 'success')
-  openTemplate(templateId, p?.ctx || window._templateCtx)
+  // In flight while it writes, like _applyToAllSessions: a view switch waits, so neither the "Try again" question nor the reopened workout lands on another view.
+  const from = _copyPlace()
+  ;/** @type {any} */ (window)._propagationInFlight = true
+  try {
+    const done = doIt && p ? await _updateCopies(p.ids, p.changes, 'your clients\' copies', from) : null
+    if (done === undefined) return
+    if (done) showToast(`Updated ${done.ids.length} client cop${done.ids.length === 1 ? 'y' : 'ies'}`, 'success')
+    if (_copyPlace() === from) openTemplate(templateId, p?.ctx || window._templateCtx)
+  } finally {
+    _settlePropagation()
+  }
 }
 
 // (#3) offer to apply the same change to other sessions that share this one's name. ctxOverride lets
@@ -5363,10 +5455,10 @@ function _propagateModalHtml ({ templateId, name, count, label, unlinked = 0, ch
     `
 }
 
-async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride, redrawn = false) {
+async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride, redrawn = false, from = _copyPlace()) {
   const ctx = ctxOverride || window._templateCtx
   // Every way out that has no question of its own about sibling copies.
-  const _noSiblingQuestion = () => _afterSiblingStep(templateId, ctx, [], [], 0, redrawn)
+  const _noSiblingQuestion = () => _afterSiblingStep(templateId, ctx, [], [], redrawn)
 
   // op-aware wording. The body used to hardcode "Only the exercise you changed will be applied", which
   // became a lie the moment renames started flowing through here — in the one dialogue that has to be
@@ -5408,7 +5500,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
     if (!fam) return []
     // De-duplicated by template id. `_propagateTargets` previously carried one entry per SLOT, so a
     // template sitting in 3 week-slots reported "3 other sessions" (it is one) and made
-    // _propagateExerciseChangeToTemplates write the same row three times.
+    // the update write the same rows three times.
     return [...new Set(rows
       .filter(r => idOf(r) !== templateId && r.workout_templates?.family_id === fam)
       .map(idOf))]
@@ -5445,16 +5537,29 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
     if (parts.length) showToast(parts.join(' · '), unlinked || unknown ? 'warn' : 'info')
   }
 
+  // A look-up that failed used to read as "there are no other copies" and skip the question in silence (2026-12-24).
+  const _lookUp = (read) => _untilItWorks(async () => {
+    const r = await read()
+    if (!r.error) return r
+    log.quiet('_checkSiblingPropagation', 'the other copies were not read', { templateId, code: r.error.code })
+    return { failed: 'read' }
+  }, 'the other copies', from)
+
   // Client plan propagation
   if (ctx?.isClientPlan && ctx.clientProgramId) {
     // Two reads that need nothing from each other, sent together.
-    const [{ data: tmpl }, { data: siblings }] = await Promise.all([
-      db.from('workout_templates').select('name').eq('id', templateId).single(),
-      db.from('client_program_workouts')
-        .select('workout_template_id, week_number, workout_templates(id, name, family_id), program_phase_workouts(phase_id, program_phases(order_index))')
-        .eq('client_program_id', ctx.clientProgramId),
-    ])
-    if (!tmpl) return _noSiblingQuestion()
+    const found = await _lookUp(async () => {
+      const [{ data: tmpl, error: tErr }, { data: siblings, error }] = await Promise.all([
+        db.from('workout_templates').select('name').eq('id', templateId).maybeSingle(),
+        _fetchAllRows(() => db.from('client_program_workouts')
+          .select('id, workout_template_id, week_number, workout_templates(id, name, family_id), program_phase_workouts(phase_id, program_phases(order_index))', { count: 'exact' })
+          .eq('client_program_id', ctx.clientProgramId).order('id')),
+      ])
+      return { error: tErr || error, tmpl, siblings }
+    })
+    if (found === undefined) return
+    if (!found?.tmpl) return _noSiblingQuestion()
+    const { tmpl, siblings } = found
     const linked = _targets(siblings || [], r => r.workout_template_id)
     const unlinked = _unlinkedSameNameCount(siblings || [], r => r.workout_template_id, templateId, tmpl.name, linked)
     // A client copy's slot carries its own week_number; its phase comes through the master slot it was cloned
@@ -5472,6 +5577,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
       _noTargetsNote(unlinked, earlier, unknown)
       return _noSiblingQuestion()
     }
+    if (_savedInAnotherView('the other copies')) return
     ;/** @type {any} */ (window)._propagateTargets = targets
     ;/** @type {any} */ (window)._propagateChanges = changes
     _showPropagateModal(tmpl.name, targets.length, `${ctx.clientName || 'this client'}'s plan`, unlinked, earlier, unknown)
@@ -5482,17 +5588,20 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
   // — Jake's explicit choice, 2026-08-14: a client's live assigned plan is never swept in here, it keeps
   // its own separate prompt (#2) which names the clients affected before touching anything.
   if (ctx?.programId) {
-    const [{ data: tmpl }, { data: phases }] = await Promise.all([
-      db.from('workout_templates').select('name').eq('id', templateId).single(),
-      db.from('program_phases').select('id, order_index').eq('program_id', ctx.programId),
-    ])
-    if (!tmpl) return _noSiblingQuestion()
-    const phaseIds = (phases || []).map(p => p.id)
-    if (!phaseIds.length) return _noSiblingQuestion()
-    const phaseOrder = new Map((phases || []).map(p => [p.id, p.order_index ?? 0]))
-    const { data: pws } = await db.from('program_phase_workouts')
-      .select('template_id, phase_id, week_number, workout_templates(id, name, family_id)')
-      .in('phase_id', phaseIds)
+    const found = await _lookUp(async () => {
+      const [{ data: tmpl, error: tErr }, { data: phases, error }] = await Promise.all([
+        db.from('workout_templates').select('name').eq('id', templateId).maybeSingle(),
+        _fetchAllRows(() => db.from('program_phases').select('id, order_index', { count: 'exact' }).eq('program_id', ctx.programId).order('id')),
+      ])
+      if (tErr || error) return { error: tErr || error }
+      const { data: pws, error: pwErr } = await _fetchAllByIds(phases.map(p => p.id), part => db.from('program_phase_workouts')
+        .select('id, template_id, phase_id, week_number, workout_templates(id, name, family_id)', { count: 'exact' }).in('phase_id', part).order('id'))
+      return { error: pwErr, tmpl, phases, pws }
+    })
+    if (found === undefined) return
+    if (!found?.tmpl || !found.phases.length) return _noSiblingQuestion()
+    const { tmpl, phases, pws } = found
+    const phaseOrder = new Map(phases.map(p => [p.id, p.order_index ?? 0]))
     // Note: a template still shared across multiple phase slots at this point would mean
     // Save's own-copy step didn't run (e.g. edited with no phaseWorkoutId context) —
     // that's a pre-existing edge case, not one this check needs to warn about separately.
@@ -5504,6 +5613,7 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
       _noTargetsNote(unlinked, earlier, unknown)
       return _noSiblingQuestion()
     }
+    if (_savedInAnotherView('the other copies')) return
     ;/** @type {any} */ (window)._propagateTargets = targets
     ;/** @type {any} */ (window)._propagateChanges = changes
     _showPropagateModal(tmpl.name, targets.length, 'this plan', unlinked, earlier, unknown)
@@ -5519,105 +5629,11 @@ async function _checkSiblingPropagation(templateId, ctxOverride, changesOverride
 // data, which uses "- week 1" as well as the code's own "— W1".
 const _WEEK_SUFFIX_RE = /\s*[-—–]\s*(week\s*\d+|w\d+)\s*$/i
 
-// Propagates a session RENAME to its sibling copies. Separate from the exercise-change path because
-// they touch different tables entirely: this writes workout_templates.name, that writes
-// workout_template_exercises. Added 2026-08-14 — renaming had NEVER been wired to propagation, which is
-// half of what Jake reported ("this includes ... chaning the session name").
-async function _propagateRenameToTemplates(change, targetIds) {
-  if (!targetIds?.length) return 0
-  const coachId = await _resolveTemplateOwnerCoachId()
-  const { data: rows, error } = await db.from('workout_templates').select('id, name').eq('coach_id', coachId).in('id', targetIds)
-  if (error) { log.error('_propagateRenameToTemplates', 'target fetch failed', error); return targetIds.length }
-  // Ids the SELECT did not return were refused by RLS (which yields { data: [], error: null }, not an
-  // error) — they must count as failures. Iterating only `rows` reported "Renamed N copies" for rows
-  // that were never touched: the same policy-blocked-counted-as-success shape, moved one query upstream.
-  let failures = Math.max(0, targetIds.length - (rows || []).length)
-  // The edit box is PREFILLED with the source's current name, so what the user typed usually still
-  // carries its own week marker. Appending the target's marker to that produced
-  // "Lower Strength - week 1 - week 2" — wrong names written to real rows, while the modal promised the
-  // marker would be kept. Strip first, then re-apply each target's own.
-  const base = (change.name || '').replace(_WEEK_SUFFIX_RE, '')
-  for (const r of (rows || [])) {
-    const suffix = (r.name.match(_WEEK_SUFFIX_RE) || [''])[0]
-    // coach_id anchor + rowcount check: a policy-blocked update returns { data: [], error: null }, so an
-    // error-only guard would count a silent refusal as a success.
-    const { data, error: uErr } = await db.from('workout_templates')
-      .update({ name: base + suffix, description: change.description ?? null })
-      .eq('id', r.id).eq('coach_id', coachId).select('id')
-    if (uErr || !data?.length) { failures++; log.error('_propagateRenameToTemplates', 'rename target not updated', { targetId: r.id }) }
-  }
-  return failures
-}
-
-// ONE dispatcher, so every propagation site handles both change shapes. The rename path was first
-// bolted on as an early return inside _applyToAllSessions plus a guard in _checkClientPlanPropagation,
-// and that combination silently skipped the user's OWN assigned copies at BOTH sites — for solo, whose
-// self-assigned plan is the only copy they actually train from. Every other op syncs those silently, so
-// a rename must too. Real clients are unaffected here: they are gated by the explicit
-// "Update assigned clients?" prompt, which is the only route that ever writes to a real client's plan.
-async function _applyChangeToTemplates(change, ids) {
-  if (!change || !ids?.length) return 0
-  if (change.op === 'rename') return await _propagateRenameToTemplates(change, ids)
-  if (change.op === 'reorder') return await _propagateReorderToTemplates(change, ids)
-  return await _propagateExerciseChangeToTemplates(change, ids)
-}
-
-// Applies a REORDER to sibling copies (2026-08-19).
-//
-// Reorder cannot use the by-name update path the add/update/delete ops share, because it is not a
-// property of one exercise — it is the relationship between all of them. And a target copy legitimately
-// holds a DIFFERENT SET of exercises (that is the whole reason propagation is opt-in per change rather
-// than a wholesale overwrite), so "copy the source's order_index values across" would collide with, or
-// silently displace, exercises the target has and the source does not.
-//
-// So: permute only the SHARED names, into the source's relative order, reusing THE SLOTS THEY ALREADY
-// OCCUPY. Exercises unique to the target never move and never collide, because the set of order_index
-// values in play is unchanged — only which row sits in each one.
-//
-//   source order:  A B C
-//   target has:    B  (0)   X  (1)   A  (2)        <- X is not in the source
-//   shared slots:  [0, 2]                          <- the positions B and A occupy
-//   desired:       A then B                        <- source's relative order
-//   result:        A  (0)   X  (1)   B  (2)        <- X untouched, no collision
-async function _propagateReorderToTemplates(change, targetIds) {
-  if (!targetIds?.length || !change?.names?.length) return 0
-  const rank = new Map()
-  change.names.forEach((n, i) => { if (!rank.has(n)) rank.set(n, i) })
-
-  let failures = 0
-  for (const tid of targetIds) {
-    const { data: rows, error } = await db.from('workout_template_exercises')
-      .select('id, order_index, exercise_name').eq('template_id', tid).order('order_index')
-    // A refused SELECT returns { data: [], error: null }, indistinguishable from an empty template —
-    // so an error is a failure, and an empty result is simply nothing to do.
-    if (error) { log.error('_propagateReorderToTemplates', 'target fetch failed', { templateId: tid }); failures++; continue }
-    if (!rows?.length) continue
-
-    const shared = rows.filter(r => rank.has(r.exercise_name))
-    if (shared.length < 2) continue                       // nothing to permute
-    const slots = shared.map(r => r.order_index)          // ascending: rows came back ordered
-    const desired = [...shared].sort((a, b) => rank.get(a.exercise_name) - rank.get(b.exercise_name))
-
-    for (let i = 0; i < desired.length; i++) {
-      if (desired[i].order_index === slots[i]) continue   // already in place, skip the write
-      const { data, error: uErr } = await db.from('workout_template_exercises')
-        .update({ order_index: slots[i] }).eq('id', desired[i].id).eq('template_id', tid).select('id')
-      if (uErr || !data?.length) {
-        log.error('_propagateReorderToTemplates', 'row update wrote nothing', { templateId: tid })
-        failures++
-        break                                             // a partial permutation is worse than none
-      }
-    }
-  }
-  if (failures) showToast(`${failures} session${failures === 1 ? '' : 's'} did not pick up the new order`, 'error')
-  return failures
-}
-
 // Applies the captured changes to the other copies of this session and to the user's OWN assigned copies of
 // them. Real clients' copies are NOT written here: they are collected and asked about once, afterwards, by
 // _afterSiblingStep (this comment used to claim they were updated here; they were silently skipped, 2026-11-15).
 // `mode` is the dialogue's choice: 'changes' (default) applies only the edits; 'whole' makes every copy an
-// exact copy of this workout (_replaceWholeWorkoutInTemplates). Same targets either way. Real clients only
+// exact copy of this workout (_wholeWorkoutChanges). Same targets either way. Real clients only
 // ever get the edits, whichever mode was picked.
 async function _applyToAllSessions(sourceTemplateId, mode = 'changes') {
   // In flight from BEFORE the dialogue closes until the clients question is mounted (or the workout reopened):
@@ -5637,86 +5653,44 @@ async function _applyToAllSessionsInner(sourceTemplateId, mode) {
   const changes = /** @type {any} */ (window)._propagateChanges || window._lastExerciseChanges
   if (!targetIds.length || !changes?.length) { _afterSiblingStep(sourceTemplateId, window._templateCtx); return }
   const whole = mode === 'whole'
-  const applyTo = async (ids) => {
-    if (whole) return await _replaceWholeWorkoutInTemplates(sourceTemplateId, ids)
-    let f = 0
-    for (const change of changes) f += (await _applyChangeToTemplates(change, ids)) || 0
-    return f
-  }
+  const from = _copyPlace()
 
-  let applyAllFailures = await applyTo(targetIds)
-  let laterClient = { ids: [], names: [] }
-
+  // Everyone who gets it is worked out first, so the later weeks and the user's own assigned copies change together, in one request.
+  let later = /** @type {any} */ ({ soloSelfIds: [], realClientIds: [], realClientNames: [] })
   // Not for a client plan (review, 2026-11-15): its copies ARE a client's, so they would come back as "real
   // clients" and the plan would be asked about itself. Its entry points pass no programId today; this keeps it so.
   if (window._templateCtx?.programId && !window._templateCtx.isClientPlan) {
     // Whole mode also replaces the user's own assigned copy of the EDITED workout: that copy was synced
     // before this dialogue with the edits only, and "every copy becomes an exact copy" must include the one
-    // a solo user trains from (multi-agent review, 2026-11-14). Changes mode leaves it, as before.
+    // a solo user trains from (multi-agent review, 2026-11-14). Changes mode leaves it, as before, unless it could not be looked up then.
     // Role snapshot from the Save, like _checkClientPlanPropagation: Personal view must never collect a client.
-    const copies = await _assignedCopiesForSession(whole ? [...targetIds, sourceTemplateId] : targetIds, /** @type {any} */ (window)._propagateRole)
-    applyAllFailures += await applyTo(copies.soloSelfIds)
-    laterClient = { ids: copies.realClientIds, names: copies.realClientNames }
+    later = await _untilItWorks(() => _assignedCopiesForSession(whole || /** @type {any} */ (window)._thisWeekUnread ? [...targetIds, sourceTemplateId] : targetIds, /** @type {any} */ (window)._propagateRole), 'the other copies', from)
   }
-  if (applyAllFailures) showToast(`${applyAllFailures} assigned session${applyAllFailures === 1 ? '' : 's'} did not pick up this change`, 'error', 6000)
-  else if (whole) showToast(`${targetIds.length} cop${targetIds.length === 1 ? 'y now matches' : 'ies now match'} this workout`, 'success')
-  else if (changes.length === 1 && changes[0].op === 'rename') showToast(`Renamed ${targetIds.length + 1} copies`, 'success')
-  else if (changes.length === 1 && changes[0].op === 'reorder') showToast(`Reordered ${targetIds.length + 1} copies`, 'success')
-  else showToast(`Updated ${targetIds.length + 1} copies`, 'success')
+  const toApply = !later ? later : whole ? await _wholeWorkoutChanges(sourceTemplateId, from) : changes
+  const done = toApply && await _updateCopies([...targetIds, ...later.soloSelfIds], toApply, 'the other copies', from)
+  if (done === undefined) return      // they left the page
+  if (!done) { _afterSiblingStep(sourceTemplateId, window._templateCtx); return }      // "Not now": nothing changed, so clients are asked about this week only
 
-  log.ok('_applyToAllSessions', `propagated ${whole ? 'whole workout' : changes.length + ' change(s)'} to ${targetIds.length} sessions`)
-  _afterSiblingStep(sourceTemplateId, window._templateCtx, laterClient.ids, laterClient.names, applyAllFailures)
+  const n = targetIds.filter(id => done.ids.includes(id)).length      // fewer than were offered if one was deleted meanwhile
+  if (whole) showToast(`${n} cop${n === 1 ? 'y now matches' : 'ies now match'} this workout`, 'success')
+  else if (changes.length === 1 && changes[0].op === 'rename') showToast(`Renamed ${n + 1} copies`, 'success')
+  else if (changes.length === 1 && changes[0].op === 'reorder') showToast(`Reordered ${n + 1} copies`, 'success')
+  else showToast(`Updated ${n + 1} copies`, 'success')
+
+  log.ok('_applyToAllSessions', `propagated ${whole ? 'whole workout' : changes.length + ' change(s)'} to ${n} sessions`)
+  if (_copyPlace() !== from && !later.realClientIds.length && !/** @type {any} */ (window)._pendingClientCopyProp) return      // they left, and there is no question to ask
+  _afterSiblingStep(sourceTemplateId, window._templateCtx, later.realClientIds, later.realClientNames)
 }
 
-// "Whole workout" (Jake, 2026-11-14): every target becomes an exact copy of the source's exercises, in the
-// source's order, and takes its name and description (each copy keeps its own week marker, via
-// _propagateRenameToTemplates). This is the wholesale overwrite that was REMOVED as the silent default on
-// 2026-07-12; it is back only as an explicit, warned choice in the dialogue.
-// Insert-then-delete per target, never delete-first: a refused insert leaves the copy exactly as it was,
-// and a refused delete removes the rows just inserted, so a copy is never left empty or doubled.
-// Returns the number of targets that did not end up matching.
-async function _replaceWholeWorkoutInTemplates(sourceTemplateId, targetIds) {
-  if (!targetIds?.length) return 0
-  const { data: src, error: sErr } = await dbq('_replaceWholeWorkout:source',
-    db.from('workout_template_exercises').select('exercise_id, exercise_name, exercise_type, metric_type, order_index, sets, sets_json, notes, superset_group').eq('template_id', sourceTemplateId).order('order_index'), { showUserError: false })
-  const { data: meta } = await dbq('_replaceWholeWorkout:meta', db.from('workout_templates').select('name, description').eq('id', sourceTemplateId).maybeSingle(), { showUserError: false })
-  if (sErr || !src || !meta) { log.error('_replaceWholeWorkout', 'source read failed', { templateId: sourceTemplateId }); return targetIds.length }
-  let failures = 0
-  const replaced = []
-  for (const tid of targetIds) {
-    const { data: old, error: oErr } = await dbq('_replaceWholeWorkout:old', db.from('workout_template_exercises').select('id').eq('template_id', tid), { showUserError: false })
-    if (oErr) { failures++; continue }
-    let newIds = []
-    if (src.length) {
-      const { data: ins, error: iErr } = await dbq('_replaceWholeWorkout:insert',
-        db.from('workout_template_exercises').insert(src.map((r, i) => ({ ...r, template_id: tid, order_index: i }))).select('id'), { showUserError: false })
-      if (iErr || (ins || []).length !== src.length) { log.error('_replaceWholeWorkout', 'insert refused', { templateId: tid }); failures++; continue }
-      newIds = ins.map(r => r.id)
-    }
-    const oldIds = (old || []).map(r => r.id)
-    if (oldIds.length) {
-      const { data: del, error: dErr } = await dbq('_replaceWholeWorkout:delete', db.from('workout_template_exercises').delete().in('id', oldIds).eq('template_id', tid).select('id'), { showUserError: false })
-      if (dErr || (del || []).length !== oldIds.length) {
-        // A short count is not proof the old rows are still there (another tab may have removed one in
-        // between), so re-read before deciding: rolling back when they are gone would EMPTY the copy.
-        const { data: still, error: rErr } = await dbq('_replaceWholeWorkout:recheck', db.from('workout_template_exercises').select('id').in('id', oldIds).eq('template_id', tid), { showUserError: false })
-        if (!rErr && !(still || []).length) { replaced.push(tid); continue }
-        failures++
-        // Roll back only when NONE of the old rows went: the copy is then exactly as it was. If some went,
-        // removing the new rows too would leave it emptier still, so it is left and logged.
-        if (!rErr && (still || []).length === oldIds.length && newIds.length) {
-          const { data: rb } = await dbq('_replaceWholeWorkout:rollback', db.from('workout_template_exercises').delete().in('id', newIds).eq('template_id', tid).select('id'), { showUserError: false })
-          if ((rb || []).length !== newIds.length) log.error('_replaceWholeWorkout', 'rollback incomplete; copy may hold both versions', { templateId: tid })
-          else log.error('_replaceWholeWorkout', 'old rows not removed; insert rolled back', { templateId: tid })
-        } else log.error('_replaceWholeWorkout', 'old rows only partly removed; copy left holding both', { templateId: tid })
-        continue
-      }
-    }
-    replaced.push(tid)
-  }
-  // Only the copies whose exercises were replaced take the name too, so one target is never counted twice.
-  failures += (await _propagateRenameToTemplates({ op: 'rename', name: meta.name, description: meta.description }, replaced)) || 0
-  return failures
+// "Whole workout" (Jake, 2026-11-14): every copy becomes an exact copy of this one's exercises, in its order, and takes its name and description
+// (each keeps its own week marker). This is the wholesale overwrite that was REMOVED as the silent default on 2026-07-12; it is back only as an
+// explicit, warned choice in the dialogue. Read from the database, not the screen: what is copied is what was saved.
+async function _wholeWorkoutChanges(sourceTemplateId, from) {
+  const read = await _untilItWorks(async () => { const r = await _readCopies([sourceTemplateId]); return r.failed ? { failed: 'read' } : r }, 'the other copies', from)
+  if (!read) return read
+  const src = read.copies[0]
+  const rows = [...(src.workout_template_exercises || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+  return [{ op: 'whole', rows, name: src.name, description: src.description }]
 }
 
 // Clones a shared master template (name + description + exercises), preserving its coach/program

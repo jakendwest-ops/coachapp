@@ -1,6 +1,6 @@
 // 2026-08-10 — behavioural RLS audit of every WRITE to workout_template_exercises.
 //
-// Why this exists: _propagateExerciseChangeToTemplates (app-workouts.js) does DELETE, UPDATE and
+// Why this exists: the copy writer (app-workouts.js, one database function since 2026-12-24) did DELETE, UPDATE and
 // INSERT keyed on template_id + exercise_name with NO ownership verification and NO error check on
 // any of the three, while both its siblings (saveEditTemplateExercise / deleteTemplateExercise) call
 // _verifyTemplateOwnership first. It has sat on the ledger since 2026-08-01 as "reasoned as
@@ -48,7 +48,8 @@ test.describe('workout_template_exercises write surface — behavioural RLS prob
         metric_type: 'weight_reps', order_index: 0, sets: 3,
         sets_json: [{ repsMin: '5', weight: '100' }], notes: 'original'
       }).select('id').single()
-      return { tmplId: tmpl.id, texId: tex.id, exName: TAG + ' Victim Lift' }
+      const { data: now } = await db.from('workout_templates').select('updated_at').eq('id', tmpl.id).single()
+      return { tmplId: tmpl.id, texId: tex.id, exName: TAG + ' Victim Lift', seen: now.updated_at }
     }, TAG)
 
     const results = {}
@@ -73,9 +74,9 @@ test.describe('workout_template_exercises write surface — behavioural RLS prob
           out.rawInsertRows = (ins.data || []).length
           out.rawInsertErr = !!ins.error
           // Through the REAL app function — the reachable path.
-          await _propagateExerciseChangeToTemplates({ op: 'delete', matchName: f.exName }, [f.tmplId])
-          await _propagateExerciseChangeToTemplates({ op: 'update', matchName: f.exName,
-            row: { exercise_name: f.exName, notes: 'PWNED-pt2-fanout' } }, [f.tmplId])
+          const apply = async (o) => (await db.rpc('apply_workout_changes', { p_copies: [{ template_id: f.tmplId, seen: f.seen, remove: [], exercises: [], rename: null, ...o }] })).error?.code
+          out.fnRemove = await apply({ remove: [f.texId] })
+          out.fnRename = await apply({ rename: { name: 'PWNED-pt2-fanout', description: null } })
           return out
         }, fx)
       } finally { await ptx2.close() }
@@ -98,6 +99,7 @@ test.describe('workout_template_exercises write surface — behavioural RLS prob
                       metric_type: 'weight_reps', order_index: 98 }).select()
           out.rawInsertRows = (ins.data || []).length
           out.rawInsertErr = !!ins.error
+          out.fnRemove = (await db.rpc('apply_workout_changes', { p_copies: [{ template_id: f.tmplId, seen: f.seen, remove: [f.texId], exercises: [], rename: null }] })).error?.code
           return out
         }, fx)
       } finally { await cctx.close() }
@@ -117,6 +119,9 @@ test.describe('workout_template_exercises write surface — behavioural RLS prob
       console.log('PT2   attempts:', JSON.stringify(results.pt2))
       console.log('CLIENT attempts:', JSON.stringify(results.client))
       console.log('AFTER  state   :', JSON.stringify(after))
+
+      // Refused as "not yours", not for some other reason (an unknown function would also leave the victim alone).
+      expect([results.pt2.fnRemove, results.pt2.fnRename, results.client.fnRemove]).toEqual(['42501', '42501', '42501'])
 
       // The victim must be untouched and nothing injected.
       expect(after.victimSurvives).toBe(true)          // not deleted by anyone

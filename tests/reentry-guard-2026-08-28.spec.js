@@ -36,8 +36,6 @@ const FROZEN_UNGUARDED = {
   _cloneTemplateForClient:            'internal — runs inside the clone/periodization callers',
   _saveMissingOneRMEntries:           'internal — runs inside the assign flow after it has succeeded',
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',
-  _propagateExerciseChangeToTemplates:'internal — runs inside _applyToAllSessions after a guarded save',
-  _replaceWholeWorkoutInTemplates:    'internal — runs inside _applyToAllSessions, which closes its dialogue synchronously before the first await, so the button is gone before a second tap',
   _cloneSharedMasterTemplate:         'internal — runs inside the workout copy paths, whose buttons are guarded',
   _createPersonalWorkout:             'internal — runs inside saveRunnerAsWorkout and createWorkoutFromPastSession, both guarded',
 
@@ -163,7 +161,8 @@ test.describe('A double-pressed write must not insert twice', () => {
     // assign_program() database function), which also takes them out of this scan's sight — see the next test.
     // 34 since 2026-10-29: saveRunnerSession and saveWorkoutSession write through _persistSession's skip-existing upserts
     // (R4a) and are pinned by their own test below.
-    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(34)
+    // 34 -> 32 on 2026-12-24: the two functions that copied exercises into other weeks became one database function.
+    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(32)
 
     for (const name of MUST_BE_GUARDED) {
       const fn = found.find(f => f.name === name)

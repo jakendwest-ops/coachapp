@@ -1,7 +1,7 @@
 // Adding an exercise to a program workout duplicated it once per propagation target, and the targets got
 // nothing (docs/bugs/2026-09-20-adding-an-exercise-to-a-program-workout-duplicates-it-several-times.md).
 //
-// The break these specs catch: _propagateExerciseChangeToTemplates's `add` branch built its row as
+// The break these specs catch: the `add` branch of the copy writer (_copyAfterChanges since 2026-12-24) built its row as
 // `{ template_id: tid, order_index: <target's next>, ...change.row }`. saveTemplateDraft puts the row it
 // just inserted into the EDITED template in `changes` — template_id and order_index included — so the
 // spread overrode the target's id and every propagated add landed back in the edited template. Since
@@ -108,7 +108,7 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
     const ids = await makeAB(page)
     try {
       const r = await page.evaluate(async ({ A, B }) => {
-        await _propagateExerciseChangeToTemplates(window.__pt.addChange('New', A, 5), [B])
+        await _updateCopies([B], [window.__pt.addChange('New', A, 5)], 'the other copies')
         return { A: await window.__pt.names(A), B: await window.__pt.names(B) }
       }, ids)
       expect(r.B, 'the target must receive the new exercise').toEqual(['Base', 'New'])
@@ -122,7 +122,7 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
     try {
       const rows = await page.evaluate(async ({ A, B }) => {
         // The saved row says order_index 99; B\'s last row is at 0, so its next is 1.
-        await _propagateExerciseChangeToTemplates(window.__pt.addChange('New', A, 99), [B])
+        await _updateCopies([B], [window.__pt.addChange('New', A, 99)], 'the other copies')
         const { data } = await db.from('workout_template_exercises').select('exercise_name, order_index').eq('template_id', B).order('order_index')
         return data.map(r => r.exercise_name.replace('[E2E] ', '') + '@' + r.order_index)
       }, ids)
@@ -136,8 +136,8 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
     try {
       const r = await page.evaluate(async ({ A, B }) => {
         const change = window.__pt.addChange('New', A, 5)
-        await _propagateExerciseChangeToTemplates(change, [B])
-        await _propagateExerciseChangeToTemplates(change, [B])
+        await _updateCopies([B], [change], 'the other copies')
+        await _updateCopies([B], [change], 'the other copies')
         return { A: await window.__pt.names(A), B: await window.__pt.names(B) }
       }, ids)
       expect(r.B).toEqual(['Base', 'New'])
@@ -155,7 +155,7 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
     try {
       const r = await page.evaluate(async ({ A, B }) => {
         const change = { op: 'update', matchName: '[E2E] Base', row: { template_id: A, order_index: 7, exercise_name: '[E2E] Base', exercise_type: 'strength', notes: 'changed' } }
-        await _propagateExerciseChangeToTemplates(change, [B])
+        await _updateCopies([B], [change], 'the other copies')
         const dump = async (tid) => (await db.from('workout_template_exercises').select('exercise_name, notes, order_index').eq('template_id', tid)).data
           .map(x => x.exercise_name.replace('[E2E] ', '') + ' notes=' + x.notes + ' order=' + x.order_index)
         return { A: await dump(A), B: await dump(B) }

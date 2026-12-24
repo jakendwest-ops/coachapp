@@ -687,7 +687,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
     // UPDATE propagation: change only "[E2E] Bench".
     await page.evaluate(async (t2) => {
       const change = { op: 'update', matchName: '[E2E] Bench', row: { exercise_id: null, exercise_name: '[E2E] Bench', exercise_type: 'strength', sets: 5, sets_json: null, notes: 'CHANGED', superset_group: null } }
-      await _propagateExerciseChangeToTemplates(change, [t2])
+      await _updateCopies([t2], [change], 'the other copies')
     }, setup.t2)
 
     const after = await page.evaluate(async (t2) => {
@@ -706,7 +706,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
 
     // DELETE propagation removes only the named exercise.
     await page.evaluate(async (t2) => {
-      await _propagateExerciseChangeToTemplates({ op: 'delete', matchName: '[E2E] Row', row: null }, [t2])
+      await _updateCopies([t2], [{ op: 'delete', matchName: '[E2E] Row', row: null }], 'the other copies')
     }, setup.t2)
     const afterDel = await page.evaluate(async (t2) => {
       const { data } = await db.from('workout_template_exercises').select('exercise_name').eq('template_id', t2).order('order_index')

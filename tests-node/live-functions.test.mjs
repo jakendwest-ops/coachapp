@@ -26,6 +26,7 @@ describe('finding the calls', () => {
 describe('asking without running', () => {
   test('arguments go empty', () => assert.equal(probePath(save), '/rest/v1/rpc/save_it?p_id=&p_rows='))
   test('a function whose arguments include no id is not asked at all: nothing would refuse the empty call', () => assert.throws(() => probePath({ name: 'rename_it', args: ['p_name'] }), /could run it/))
+  test('one whose jsonb argument refuses empty text can be asked too', () => assert.equal(probePath({ name: 'apply_workout_changes', args: ['p_copies'] }), '/rest/v1/rpc/apply_workout_changes?p_copies='))
   test('a function without arguments is never named exactly', () => assert.match(probePath(bare), /\/rpc\/delete_current_userx\?/))
 })
 

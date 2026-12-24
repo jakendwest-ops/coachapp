@@ -1686,7 +1686,7 @@ function updateViewSwitcherButtons(activeView) {
 }
 
 /** @param {string} view */
-function switchView(view) {
+function switchView(view, waited = false) {
   // Needs its own guard even though navigate() has one: switchView calls applyRoleUI() FIRST, which
   // paints the nav behind the modal before navigate() ever refuses. The overlay is z-index:1000 so
   // the "View as" buttons are not clickable, but nothing traps focus — they are reachable by Tab.
@@ -1718,6 +1718,9 @@ function switchView(view) {
     })
     return
   }
+  // "Update all copies" is still writing: finish it (and any question it asks) under the view it was started in. Once only, so a request that
+  // never ends cannot hold the switch for good.
+  if (!waited && /** @type {any} */ (window)._propagationInFlight) { _waitForPropagationModalsToClear().then(() => switchView(view, true)); return }
   currentProfile = { ...currentProfile, role: view }
   localStorage.setItem('_activeView', view)
   updateViewSwitcherButtons(view)
