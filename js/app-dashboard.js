@@ -414,6 +414,23 @@ function _dashBlockSetup(d, program, clientId, todayStr) {
   }
 }
 
+// The owner's nudge (2026-12-24): errors were captured but only seen by opening Settings. One line on the coach or Personal Home while any
+// reports are waiting; it goes when they are cleared. Filled after the page is drawn, so Home never waits for it. Nothing for anyone else (RLS would
+// return only their own rows anyway), nothing in "View as", and a failed read just shows no line. The count is the only thing read.
+async function _dashFillOwnerProblems(root) {
+  if (!root || !_isOwnerAccount() || /** @type {any} */ (window)._sudoClientId) return
+  const { count, error } = await db.from('app_errors').select('id', { count: 'exact', head: true })
+  if (error) { log.warn('_dashFillOwnerProblems', 'count failed', { code: error.code }); return }
+  if (!count || !root.isConnected || root.querySelector('[data-owner-problems]')) return
+  root.querySelector('.dash-head')?.insertAdjacentHTML('afterend',
+    `<div class="dash-blockhint" data-owner-problems><span><b>${_dashPlural(count, 'problem', 'problems')} recorded.</b></span>` +
+    `<button type="button" class="dash-block-link" onclick="_dashOpenProblems()">See what ›</button></div>`)
+}
+function _dashOpenProblems() {
+  _settingsScrollTo = 'error-reports-card'      // renderSettings scrolls to it once the page is drawn
+  navigate('settings')
+}
+
 function _dashBlockHintHtml() {
   return `<div class="dash-blockhint" data-block-hint><span><b>Last week of your block.</b> Ends Sunday.</span>` +
     `<button type="button" class="dash-block-link" data-block-action="plan-next" onclick="_dashBlockAction('plan-next')">Plan next block ›</button></div>`
@@ -971,6 +988,7 @@ async function renderDashboard(el) {
     </div>`
   const root = el.querySelector('#dash-root')
   if (root) root._dash = { todayStr, sel: null, hero: heroFor, week: weekFor }
+  _dashFillOwnerProblems(root)
   log.ok('renderDashboard', 'rendered', { clients: roster.length, sessionsThisWeek: logs.length, needAttention: attention.length })
 }
 
@@ -1343,6 +1361,7 @@ async function _dashRenderOwn(el, role) {
   const root = el.querySelector('#dash-root')
   if (root) root._dash = { todayStr, sel: null, hero: heroFor, week: weekFor, block, view, range }
   if (root && block && block.state === 'ended') _dashFillBlockCard(root, block)
+  _dashFillOwnerProblems(root)
 
   // After innerHTML, so the canvas exists. Oldest-first for a left-to-right time axis, and the 7-day rolling average via the
   // existing helper rather than a second implementation.

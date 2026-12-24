@@ -23,8 +23,8 @@ Each has its own `?v=N` cache-bust query string on its `<script>` tag in `index.
 | app-programs | Programmes, phases, periodization, assign/clone to clients; heaviest raw-query module, with its own ownership-anchor verification |
 | app-core | Auth, app shell/routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`), the `db` client, role + client-record resolution, consent versioning |
 | app-calendar-goals | Calendar (maps assigned programmes onto real dates) and goals |
-| app-dashboard | The three role dashboards (coach/client/solo), including fetch-failure-visibility banners |
-| app-clients | Client list + profile tabs; PB/weight/check-in forms |
+| app-dashboard | The three role dashboards (coach/client/solo), including fetch-failure-visibility banners and the owner's "problems recorded" line |
+| app-clients | Client list + profile tabs; weight/check-in forms |
 | starter-content | New-coach first-login seed data (~40 exercises + sample workout + programme) |
 
 `app-core` is the shared foundation every other module depends on for auth, escaping, and role/client-id resolution. The four

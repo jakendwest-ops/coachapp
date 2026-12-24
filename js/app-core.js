@@ -238,11 +238,21 @@ function _isNetworkError(err) {
 // ─── LOGGER ───────────────────────────────────────────────────────────────────
 // Structured console logging + user-visible error toasts.
 // Open DevTools → Console to trace any failure instantly.
+//
+// What the person sees is one plain sentence (2026-12-24). Until then log.error painted its own tag and message ("copyProgramToCoaching:
+// slot insert failed") and dbq painted the database's text. Both still go to the console, and the tag and message to the error report.
+// A caller with something more useful to say calls showToast after it: the toast keeps one node, so the last one wins.
+function _plainErrorText() {
+  return navigator.onLine === false ? 'No connection. Please try again when you have signal.' : 'Something went wrong. Please try again.'
+}
 const log = {
   info:  (tag, msg, data) => console.log(`[${tag}]`, msg, data ?? ''),
   warn:  (tag, msg, data) => console.warn(`[${tag}]`, msg, data ?? ''),
-  error: (tag, msg, data) => { console.error(`[${tag}] ❌`, msg, data ?? ''); showToast(`${tag}: ${msg}`, 'error'); _reportProblem('log', tag, msg, data, new Error().stack) },
+  error: (tag, msg, data) => { console.error(`[${tag}] ❌`, msg, data ?? ''); showToast(_plainErrorText(), 'error'); _reportProblem('log', tag, msg, data, new Error().stack) },
   ok:    (tag, msg, data) => console.log(`[${tag}] ✓`, msg, data ?? ''),
+  // Recorded like error, but the person is not told: for a tidy-up that failed AFTER what they asked for had worked. "Please try again" there
+  // would send them to repeat something already done.
+  quiet: (tag, msg, data) => { console.error(`[${tag}] ❌`, msg, data ?? ''); _reportProblem('log', tag, msg, data, new Error().stack) },
 }
 
 // ─── WEEKLY CHECK-IN METRICS ──────────────────────────────────────────────────
@@ -419,7 +429,7 @@ async function dbq(label, query, { showUserError = true } = {}) {
     if (error.code === 'PGRST116') log.warn(label, 'no row found', { code: error.code, ms })
     else {
       console.error(`[${label}] ❌ ${error.code ?? 'ERR'}: ${error.message}`, error)
-      if (showUserError) showToast(`Save failed — ${error.message}`, 'error')
+      if (showUserError) showToast(_plainErrorText(), 'error')
       // dbq does not go through log.error, so without this every failed save it wraps (1RMs, consent, phase
       // generation, deletes) was invisible to the owner. Every label is a developer literal; the message is
       // deliberately NOT passed (see ERROR CAPTURE) — only the label, the code and the caller's location.
@@ -518,69 +528,6 @@ function _ymdLocal(d) {
 function _dateOnly(ymd) {
   const s = String(ymd == null ? '' : ymd).slice(0, 10)
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T00:00:00') : new Date(NaN)
-}
-
-// ─── The PB entry form (2026-08-17) ──────────────────────────────────────────
-// ONE definition. It was hand-copied into three places — renderProgressPBs, and both the coach and
-// solo dashboard cards — and they had already drifted: the SOLO copy never rendered #cpb-notes, but
-// saveClientPB read `document.getElementById('cpb-notes').value` unconditionally, so saving a PB
-// from your own dashboard threw before the insert and showed nothing. The page Jake wanted deleted
-// was, because of that, the only working PB capture path on his own account.
-//
-// The unit is a SELECT driven by the category, not a free-text box. PERF_CATEGORIES has carried the
-// correct per-category unit lists all along (app-runner.js) and this form simply ignored them, with
-// a `kg / min / reps` placeholder instead. On Jake's own 30 entries that produced `Kg` (capital K,
-// which matches nothing in _PERF_UNIT_BASE and falls through unconverted) and a Skierg row whose
-// unit is `5km` — a distance in the unit field, with the value holding seconds.
-//
-// STRENGTH IS DELIBERATELY ABSENT from the category list. Barbell lifts belong on the Personal Bests
-// (1RM) tab, which superseded this form for strength: 4 exercises here, last used 25 June, against
-// 12 exercises there from 1 July onward. Historical strength rows are kept — nothing is deleted —
-// but the Progress page that displayed them was deleted 2026-09-19, so they now show only within the
-// dashboard cards' four-record cut. They cannot be added here any more, so the two stop diverging.
-const _PB_FORM_CATEGORIES = ['cardio', 'benchmark', 'body_metric']
-
-function _pbUnitOptions(categoryId) {
-  const cat = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : []).find(c => c.id === categoryId)
-  return (cat?.units || []).map(u => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('')
-}
-
-// Repopulates the unit list when the category changes, so the two can never disagree.
-function _pbSyncUnits() {
-  const cat = document.getElementById('cpb-category')?.value
-  const unitEl = document.getElementById('cpb-unit')
-  if (!cat || !unitEl) return
-  unitEl.innerHTML = _pbUnitOptions(cat)
-  _perfValueInputSync(document.getElementById('cpb-value'), /** @type {HTMLSelectElement} */ (unitEl).value)      // a time takes 22:50 (app-progress.js)
-  const ph = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : []).find(c => c.id === cat)?.placeholder
-  const nameEl = document.getElementById('cpb-name')
-  if (nameEl && ph) nameEl.placeholder = ph
-}
-
-function _pbFormHtml(clientId, { todayStr } = {}) {
-  const cats = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : [])
-    .filter(c => _PB_FORM_CATEGORIES.includes(c.id))
-  const first = cats[0]
-  const today = todayStr || _ymdLocal(new Date())
-  return `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-      <div><label class="form-label">Exercise</label><input type="text" id="cpb-name" class="form-input" placeholder="${escapeHtml(first?.placeholder || 'e.g. 5k Run')}"></div>
-      <div><label class="form-label">Category</label><select id="cpb-category" class="form-input" onchange="_pbSyncUnits()">
-        ${cats.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('')}
-      </select></div>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
-      <div><label class="form-label">Value</label><input type="text" id="cpb-value" class="form-input" autocomplete="off" inputmode="${_perfIsTime(first?.units?.[0]) ? 'text' : 'decimal'}" placeholder="${_perfIsTime(first?.units?.[0]) ? 'e.g. 22:50' : 'e.g. 120'}"></div>
-      <div><label class="form-label">Unit</label><select id="cpb-unit" class="form-input" onchange="_perfValueInputSync(document.getElementById('cpb-value'), this.value)">${_pbUnitOptions(first?.id)}</select></div>
-      <div><label class="form-label">Date</label><input type="date" id="cpb-date" class="form-input" value="${escapeHtml(today)}"></div>
-    </div>
-    <div style="margin-bottom:8px"><label class="form-label">Notes <span style="color:var(--text-muted)">(optional)</span></label><input type="text" id="cpb-notes" class="form-input" placeholder="Any notes…"></div>
-    <p style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin:0 0 6px">Logging a lift? Records go on the <strong>Personal Bests</strong> tab.</p>
-    <p id="cpb-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:0 0 6px"></p>
-    <div style="display:flex;gap:8px">
-      <button class="btn btn-primary" style="font-size:var(--text-base, 13px);padding:6px 14px" onclick="saveClientPB('${escapeAttr(clientId)}')">Save</button>
-      <button class="btn-secondary" style="font-size:var(--text-base, 13px);padding:6px 14px" onclick="document.getElementById('client-pb-form').style.display='none'">Cancel</button>
-    </div>`
 }
 
 function _mondayOfWeek(dateStr) {
@@ -2077,7 +2024,7 @@ async function _reopenSubView(state) {
 // NULL` row, so the whole page became "Unable to load your profile. Please contact your coach."
 // Reproduced live 2026-08-11 by tapping a goal milestone in Personal view.
 //
-// Two of the four (saveClientPB / saveClientWeight, app-clients.js) already branched correctly, so
+// Two of the four (one since removed, and saveClientWeight in app-clients.js) already branched correctly, so
 // this had drifted rather than never been known — exactly the shape the standing rule is about:
 // put the branch in ONE shared helper so the copies cannot disagree again.
 //

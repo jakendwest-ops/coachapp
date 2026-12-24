@@ -1,0 +1,59 @@
+# Codebase audit: the six phases and where each one stands
+
+From the "Comprehensive codebase audit" session (December 2026). Until 2026-12-24 this list existed only in that conversation. Each phase gets its
+own plain-English plan and Jake's "approved" before it is built; this file only says what is left. Update it when a phase moves.
+
+| Phase | About | State |
+|---|---|---|
+| 1 | Safety and quick fixes | done with v2026.12.11 |
+| 2 | Database blueprint, release speed | nearly done |
+| 3 | One safe way to do common jobs | not started |
+| 4 | Saves and deletes as one database step | step 1 of 3 live |
+| 5 | Backups and running it for others | not started |
+| 6 | Structure of the code | not started |
+
+## Phase 1, the last pieces (2026-12-24)
+
+Deletes stop on a failed check; plain error messages; the owner's "problems recorded" line on Home; a daily check of the live site and its database
+(`.github/workflows/site-check.yml`); unused functions removed; every GitHub action locked to one version; `context-mode` off for this project.
+Dropped after measuring: loading scripts with `defer` (page start on a simulated slow phone, median of 5: 2,510 ms today, 2,463 with it).
+Moved to Phase 5: recognising the owner by account id instead of email.
+
+## Phase 2, left
+
+- A two-test browser smoke run on every push to master (today a push runs no browser tests).
+- Optional: one list of exercise types, and no figure stored in two places.
+- Tidying: the unused `TEST_ENV_FILE` secret, the branch `ci/temporary-database`, the unused hosted project `coachapp-test`.
+
+Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [release speed](2026-12-21-release-speed-test-project.md) (67 min to 18).
+
+## Phase 3
+
+- Text put on a page is made safe by default, instead of each place remembering to do it.
+- Shared helpers for reading and writing data, and the 56 remaining reads that ignore their error (counted 2026-12-24;
+  first [the ones that decide what is saved](../../bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md)).
+- About 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24).
+- Rules written in more than one place merged into one.
+- A release fails on tests that were quietly skipped or that keep needing a second try.
+
+## Phase 4
+
+1. Save workout as one request: live in v2026.12.9, waiting on Jake's phone.
+2. `apply_workout_changes`: "Update all copies" as one request. **Next.**
+3. `delete_phase_week`: deleting a week as one request.
+
+Also here: [assign_program raises an error code the database retries](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
+
+## Phase 5
+
+Supabase Pro (daily backups, leaked-password check; a monthly cost, Jake's call); a restore tried for real; a custom domain; database changes
+released together with the app; the owner recognised by account id.
+
+## Phase 6
+
+Split the biggest files, or move to modules; a content security policy; update only the changed row instead of redrawing the page; the app
+opening with no signal.
+
+## Across all phases
+
+Clear the bug list: 84 open, 63 fixed and waiting on Jake (counted 2026-12-24).

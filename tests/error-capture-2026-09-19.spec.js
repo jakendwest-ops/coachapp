@@ -238,7 +238,7 @@ test.describe('error capture — what gets reported, and what never does', () =>
       } catch (e) { return { threw: true } }
     })
     expect(r1.threw).toBe(false)
-    expect(r1.toast, 'the user still sees the ORIGINAL error, not one about reporting').toBe('[E2E-ERR] insert-fails: original')
+    expect(r1.toast, 'the user sees the one plain sentence, not a second message about reporting').toBe('Something went wrong. Please try again.')
     expect(await inserts(page), 'one attempt so far').toHaveLength(1)
 
     // A report that failed to store (offline at the gym) is retried when the same failure recurs — but only a
@@ -483,6 +483,56 @@ test.describe('the owner card and the feedback card', () => {
     await page.evaluate(() => navigate('settings'))
     await expect(page.locator('#feedback-card a[href^="mailto:"]')).toBeVisible()
   })
+
+  test('what a person sees when something fails is plain words: no function name, no database text (2026-12-24)', async ({ page, context }) => {
+    await loginAsPT(page)
+    const toast = () => page.evaluate(() => document.getElementById('app-toast')?.textContent)
+    const plain = 'Something went wrong. Please try again.'
+    await page.evaluate(() => log.error('copyProgramToCoaching', 'slot insert failed', { code: '42501' }))
+    expect(await toast()).toBe(plain)
+    await page.evaluate(() => dbq('e2e-probe:save', Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "x"' } })))
+    expect(await toast()).toBe(plain)
+    await context.setOffline(true)
+    try {
+      await page.evaluate(() => log.error('saveEvent', 'insert failed', { code: '' }))
+      expect(await toast()).toBe('No connection. Please try again when you have signal.')
+    } finally { await context.setOffline(false) }
+  })
+
+  // The owner's line on Home (2026-12-24). The count is faked: no spec can log in as the owner, and this account's own rows are not the subject.
+  for (const view of ['coach', 'solo']) {
+    test(`OWNER: Home (${view}) says how many problems are recorded and opens them; nobody else sees it`, async ({ page }) => {
+      await loginAsPT(page)
+      test.skip(view === 'solo' && !(await page.evaluate(() => !!window._soloClientId)), 'no solo client record on this account')
+      await page.evaluate((v) => switchView(v), view)
+      const root = page.locator(`#dash-root[data-dash="${view}"]`), line = page.locator('[data-owner-problems]')
+      await expect(root).toBeVisible()
+      const fill = (count, { owner = true, sudo = false, fail = false } = {}) => page.evaluate(async ({ count, owner, sudo, fail }) => {
+        document.querySelector('[data-owner-problems]')?.remove()
+        const realFrom = db.from.bind(db), realUser = currentUser
+        let asked = 0
+        db.from = t => t !== 'app_errors' ? realFrom(t) : { select: () => { asked++; return Promise.resolve(fail ? { count: null, error: { code: 'X' } } : { count, error: null }) } }
+        if (owner) currentUser = { ...currentUser, email: OWNER_EMAIL }
+        if (sudo) window._sudoClientId = 'x'
+        try { await _dashFillOwnerProblems(document.getElementById('dash-root')) } finally { db.from = realFrom; currentUser = realUser; delete window._sudoClientId }
+        return asked
+      }, { count, owner, sudo, fail })
+
+      expect(await fill(3, { owner: false }), 'not the owner: not even asked').toBe(0)
+      await expect(line).toHaveCount(0)
+      expect(await fill(3, { sudo: true }), 'viewing as a client: not asked').toBe(0)
+      await fill(0); await expect(line, 'nothing recorded, no line').toHaveCount(0)
+      await fill(3, { fail: true }); await expect(line, 'a failed count shows nothing').toHaveCount(0)
+      await fill(1); await expect(line).toContainText('1 problem recorded.')
+      await fill(3); await expect(line).toContainText('3 problems recorded.')
+      expect(await page.evaluate(() => [renderDashboard, _dashRenderOwn].every(f => /_dashFillOwnerProblems\(root\)/.test(f.toString()))), 'both Home pages ask for it').toBe(true)
+
+      await page.evaluate(() => { currentUser = { ...currentUser, email: OWNER_EMAIL } })
+      await line.getByRole('button').click()
+      await expect(page.locator('#error-reports-card')).toBeInViewport()
+      expect(await page.evaluate(() => _settingsScrollTo), 'used once: the next visit to Settings opens at the top').toBe('')
+    })
+  }
 
   test('OWNER: the error reports card renders for the owner account and survives a load that returns nothing', async ({ page }) => {
     await loginAsPT(page)

@@ -34,7 +34,6 @@ const FROZEN_UNGUARDED = {
   //    guard the same gesture twice and add a second flag that can disagree with the first.
   _archiveAssignmentBlock:            'internal — runs inside unassignProgram / deleteProgram / removeFromMyPlan / saveAssignProgramToClient, via _removeAssignmentAndClones (confirm-gated, or guarded by its caller)',
   _cloneTemplateForClient:            'internal — runs inside the clone/periodization callers',
-  _cloneProgramForClient:             'no app caller since 2026-09-27 (the assign buttons use assign_program()); kept only for the specs that call it',
   _saveMissingOneRMEntries:           'internal — runs inside the assign flow after it has succeeded',
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',
   _propagateExerciseChangeToTemplates:'internal — runs inside _applyToAllSessions after a guarded save',
@@ -53,7 +52,6 @@ const FROZEN_UNGUARDED = {
   //    the user is already looking at, so a duplicate is visible and one tap to delete. Fails (c).
   saveEvent:                          'one row, modal closes, immediately visible and deletable',
   saveClientEvent:                    'one row, modal closes, immediately visible and deletable',
-  saveClientPB:                       'one row, appears in the PB list, deletable',
   saveClientCheckIn:                  'one row, appears in the check-in list, deletable',
   saveClientWeight:                   'one row, appears in the weight history, deletable',
   saveNewClient:                      'one row, lands in the client list, deletable',

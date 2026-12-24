@@ -63,8 +63,8 @@ test.describe('Add-workout picker — pool, usage and failure states', () => {
   // NOT-A-CAUSE, pinned so it does not get "fixed" again. It looks obvious that the usage lookup should
   // ALSO read client_program_workouts — a template used only in an assigned plan would otherwise read
   // "Not used yet". I built that, then checked the only writer of that table and removed it: the state
-  // is unreachable. _cloneProgramForClient inserts a cpw row ONLY with the id returned by
-  // _cloneTemplateForClient, which always stamps client_id; on clone failure it skips the row entirely.
+  // is unreachable. The writers insert a cpw row only with the id of a copy that carries client_id: assign_program() in the database
+  // (scripts/sql-verify/assign-program.verify.mjs), and _cloneTemplateForClient for weeks added to an assigned plan.
   // So every cpw row points at a client-owned clone, and the pool excludes those. This test asserts the
   // structural fact, not the rendering — if it ever goes red, the premise changed and the extra query
   // becomes correct.
@@ -80,12 +80,10 @@ test.describe('Add-workout picker — pool, usage and failure states', () => {
         masters: withTmpl.filter(r => r.workout_templates.client_id === null).length,
         // The writer itself, read from source — the structural guarantee, independent of current data.
         writerAlwaysClones: /client_id:\s*clientId/.test(_cloneTemplateForClient.toString()),
-        writerSkipsOnFailure: /if \(!newTemplateId\)/.test(_cloneProgramForClient.toString()),
       }
     })
     expect(r.error).toBeUndefined()
     expect(r.writerAlwaysClones, '_cloneTemplateForClient must always stamp client_id').toBe(true)
-    expect(r.writerSkipsOnFailure, 'a failed clone must skip the cpw row, never fall back to the master').toBe(true)
     if (r.checked > 0) {
       expect(r.masters, 'no cpw row may point at a master template — that is what would make the extra query necessary').toBe(0)
     }

@@ -144,8 +144,9 @@ const fns = functionIndex()
 describe('FROZEN_UNGUARDED — every exemption states a reason that is actually true', () => {
   test('the list is found and non-trivial', () => {
     // A regex that stopped matching would make every assertion below pass over an empty set. The floor follows the list down as inserters get guarded and delisted
-    // (21 -> 18 on 2026-10-14, when the goal writers saveNewGoal / saveNewMilestone / saveCheckIn were guarded: a duplicate step or update has no delete button).
-    assert.ok(frozen.size >= 17, `expected 17+ exemptions, parsed ${frozen.size}`)
+    // (21 -> 18 on 2026-10-14, when the goal writers saveNewGoal / saveNewMilestone / saveCheckIn were guarded: a duplicate step or update has no delete button;
+    // -> 16 on 2026-12-24, when two exempted functions with no caller were deleted).
+    assert.ok(frozen.size >= 16, `expected 16+ exemptions, parsed ${frozen.size}`)
   })
 
   test('every exempted name is a function that still exists', () => {
@@ -213,7 +214,7 @@ describe('FROZEN_UNGUARDED — every exemption states a reason that is actually 
     // it wrote workout_logs, workout_log_exercises AND workout_log_sets — so a double tap duplicated
     // an entire session, not one deletable line.
     const oneRow = [...frozen].filter(([, r]) => /one row/.test(r))
-    assert.ok(oneRow.length >= 9, `expected the bulk of the list to be "one row", found ${oneRow.length}`)
+    assert.ok(oneRow.length >= 8, `expected the bulk of the list to be "one row", found ${oneRow.length}`)
     for (const [name, reason] of oneRow) {
       const fn = fns.get(name)
       const inserts = insertCalls(fn.node)

@@ -3,7 +3,7 @@ const { loginAsPT, loginAsClient } = require('./helpers')
 
 // ─── Goal / milestone writes verify ownership, per ROLE (2026-08-12 audit) ────────────────────────
 //
-// saveGoalProgress, saveCheckIn's goal-update, toggleMilestone and toggleClientMilestone all wrote
+// saveCheckIn's goal-update and toggleMilestone (and two dashboard twins, removed 2026-12-24) all wrote
 // with `.eq('id', X)` and nothing else. `goal_milestones` has no owner column at all.
 //
 // The reason this needed a helper rather than an anchor: goal ownership means different things per
@@ -77,12 +77,13 @@ test.describe('goal + milestone writes verify ownership per role', () => {
   test('a CLIENT can still save progress on their own goal (the role-asymmetry happy path)', async ({ page }) => {
     await loginAsClient(page)
     const r = await page.evaluate(async (gid) => {
-      const mk = (id) => { let e = document.getElementById(id); if (!e) { e = document.createElement('input'); e.id = id; document.body.appendChild(e) } return e }
-      mk('gpf-val-' + gid).value = '42'
-      const err = document.createElement('p'); err.id = 'gpf-err-' + gid; document.body.appendChild(err)
-      const orig = window._renderOwnDashboard
-      window._renderOwnDashboard = () => {}
-      try { await saveGoalProgress(gid) } finally { window._renderOwnDashboard = orig }
+      const mk = (id, v = '') => { let e = document.getElementById(id); if (!e) { e = document.createElement('input'); e.id = id; document.body.appendChild(e) } e.value = v; return e }
+      mk('ci-value', '42'); mk('ci-notes'); mk('ci-date')
+      let err = document.getElementById('ci-error'); if (!err) { err = document.createElement('p'); err.id = 'ci-error'; document.body.appendChild(err) }
+      err.textContent = ''
+      const orig = window.openGoal
+      window.openGoal = () => {}
+      try { await saveCheckIn(gid, null) } finally { window.openGoal = orig }
       const { data } = await db.from('goals').select('current_value').eq('id', gid).maybeSingle()
       return { err: err.textContent, current: data?.current_value ?? null }
     }, goalId)
@@ -94,18 +95,20 @@ test.describe('goal + milestone writes verify ownership per role', () => {
   test('a client is refused on a goal that is not theirs', async ({ page }) => {
     await loginAsClient(page)
     const err = await page.evaluate(async (gid) => {
-      const e = document.createElement('input'); e.id = 'gpf-val-' + gid; e.value = '99'; document.body.appendChild(e)
-      const p = document.createElement('p'); p.id = 'gpf-err-' + gid; document.body.appendChild(p)
-      const orig = window._renderOwnDashboard
-      window._renderOwnDashboard = () => {}
-      try { await saveGoalProgress(gid) } finally { window._renderOwnDashboard = orig }
-      return p.textContent
+      const mk = (id, v = '') => { let e = document.getElementById(id); if (!e) { e = document.createElement('input'); e.id = id; document.body.appendChild(e) } e.value = v; return e }
+      mk('ci-value', '99'); mk('ci-notes'); mk('ci-date')
+      let err = document.getElementById('ci-error'); if (!err) { err = document.createElement('p'); err.id = 'ci-error'; document.body.appendChild(err) }
+      err.textContent = ''
+      const orig = window.openGoal
+      window.openGoal = () => {}
+      try { await saveCheckIn(gid, null) } finally { window.openGoal = orig }
+      return err.textContent
     }, FOREIGN_GOAL)
 
     expect(err, 'the app must refuse at its own guard').toContain('permission denied')
   })
 
-  test('toggleClientMilestone refuses a milestone whose parent goal is not the caller\'s', async ({ browser }) => {
+  test('toggleMilestone refuses a milestone whose parent goal is not the caller\'s', async ({ browser }) => {
     // HONEST SCOPE: this exercises _verifyMilestoneAccess's "milestone not visible" branch, not its
     // parent-goal-ownership branch. Verified by neutering each in turn — neutering _verifyGoalAccess
     // leaves this test GREEN; neutering the not-visible branch turns it RED (it falls through to the
@@ -124,15 +127,15 @@ test.describe('goal + milestone writes verify ownership per role', () => {
         const captured = []
         const orig = log.error
         log.error = (fn, msg, meta) => { captured.push(fn + '|' + msg); return orig(fn, msg, meta) }
-        const origRender = window._renderOwnDashboard
-        window._renderOwnDashboard = () => {}
+        const origOpen = window.openGoal
+        window.openGoal = () => {}
         try {
-          await toggleClientMilestone('00000000-0000-0000-0000-0000000000fd')
-        } finally { log.error = orig; window._renderOwnDashboard = origRender }
+          await toggleMilestone('00000000-0000-0000-0000-0000000000fd', null, null)
+        } finally { log.error = orig; window.openGoal = origOpen }
         return captured.join(',')
       })
       expect(seen, 'must refuse at the milestone ownership guard, not fall through to the update')
-        .toContain('toggleClientMilestone|ownership check failed')
+        .toContain('toggleMilestone|ownership check failed')
     } finally { await ctx.close().catch(() => {}) }
   })
 

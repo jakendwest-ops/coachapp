@@ -193,9 +193,9 @@ test.describe('"Update all copies" reaches only this week and later ones (2026-1
     const S = await setupTwoPhases(page)
     try {
       const C = await page.evaluate(async ({ progId, pwA, pwB, pwC }) => {
-        const { data: cp, error } = await db.from('client_programs').insert({ client_id: window._soloClientId, program_id: progId, start_date: null }).select('id').single()
+        const { ok } = await _assignProgramTx('e2e fixture', window._soloClientId, progId, null, false)      // the same call the Assign button makes
+        const { data: cp, error } = await db.from('client_programs').select('id').eq('client_id', window._soloClientId).eq('program_id', progId).single()
         if (error) throw new Error(error.message)
-        const ok = await _cloneProgramForClient(cp.id, progId, window._soloClientId)
         const { data: cpws } = await db.from('client_program_workouts').select('program_phase_workout_id, workout_template_id').eq('client_program_id', cp.id)
         const copyOf = (pw) => (cpws || []).find(r => r.program_phase_workout_id === pw)?.workout_template_id
         return { cpId: cp.id, ok, a: copyOf(pwA), b: copyOf(pwB), c: copyOf(pwC) }

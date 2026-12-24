@@ -185,7 +185,7 @@ test.describe('Workouts page hero card + Recent sessions rename (2026-07-08)', (
         const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, name: '[E2E] Hero Card Program' }).select('id').single()
         const { data: phase } = await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 4, order_index: 0 }).select('id').single()
         // client_program_workouts always points at a client-owned clone of the master template
-        // (client_id set, program_id null) -- matches _cloneProgramForClient's real shape, since
+        // (client_id set, program_id null) -- matches the real shape assign_program() writes, since
         // the client-side read of this row goes through RLS as the client, not the coach.
         const { data: tmpl } = await db.from('workout_templates').insert({ coach_id: currentUser.id, client_id: clientId, program_id: null, name: '[E2E] Hero Card Session' }).select('id').single()
         const { data: pw } = await db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: tmpl.id, week_number: 1 }).select('id').single()

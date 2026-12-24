@@ -184,8 +184,8 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
       await one(db.from('workout_template_exercises').insert(['Bench', 'Row', 'Press'].map((n, i) => ({ template_id: t.id, exercise_name: '[E2E] ' + n, exercise_type: 'strength', order_index: i }))).select('id'))
       const pws = []
       for (const w of [1, 2, 3, 4]) pws.push(await one(db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: w }).select('id').single()))
-      const cp = await one(db.from('client_programs').insert({ client_id: window._soloClientId, program_id: prog.id, start_date: null }).select('id').single())
-      const ok = await _cloneProgramForClient(cp.id, prog.id, window._soloClientId)
+      const { ok } = await _assignProgramTx('e2e fixture', window._soloClientId, prog.id, null, false)      // the same call the Assign button makes
+      const cp = await one(db.from('client_programs').select('id').eq('client_id', window._soloClientId).eq('program_id', prog.id).single())
       return { progId: prog.id, phaseId: phase.id, tId: t.id, pw1: pws[0].id, cpId: cp.id, cloneOk: ok, cleanupIds: { cpId: cp.id, progId: prog.id, phaseId: phase.id } }
     })
     try {
@@ -236,8 +236,8 @@ test.describe('Propagating an added exercise (2026-09-20)', () => {
       const t = await one(db.from('workout_templates').insert({ coach_id: uid, program_id: prog.id, name: '[E2E] Prop Coached Upper' }).select('id').single())
       await one(db.from('workout_template_exercises').insert(['Bench', 'Row', 'Press'].map((n, i) => ({ template_id: t.id, exercise_name: '[E2E] ' + n, exercise_type: 'strength', order_index: i }))).select('id'))
       const pw = await one(db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t.id, week_number: 1 }).select('id').single())
-      const cp = await one(db.from('client_programs').insert({ client_id: clientId, program_id: prog.id, start_date: null }).select('id').single())
-      const ok = await _cloneProgramForClient(cp.id, prog.id, clientId)
+      const { ok } = await _assignProgramTx('e2e fixture', clientId, prog.id, null, false)
+      const cp = await one(db.from('client_programs').select('id').eq('client_id', clientId).eq('program_id', prog.id).single())
       const cpw = await one(db.from('client_program_workouts').select('workout_template_id').eq('client_program_id', cp.id))
       return { progId: prog.id, tId: t.id, pwId: pw.id, cpId: cp.id, cloneOk: ok, clientTemplateId: cpw[0]?.workout_template_id, cleanupIds: { cpId: cp.id, progId: prog.id, phaseId: phase.id } }
     }, clientRowId)

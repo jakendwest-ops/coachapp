@@ -1,6 +1,6 @@
 # Roadmap
 
-A curated current-state summary. History: [archive/roadmap-2026-09-08.md](archive/roadmap-2026-09-08.md) and
+Old: [archive/roadmap-2026-09-08.md](archive/roadmap-2026-09-08.md) and
 [archive/roadmap-2026-10-05.md](archive/roadmap-2026-10-05.md). Releases: [current-sprint.md](current-sprint.md).
 
 ## GDPR consent capture: 5 of 6 steps live, the row still says `deferred`
@@ -14,6 +14,7 @@ Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh`
 
 ## Current priorities
 
+- **The codebase audit:** [what is left](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 - **Open product question:** should Sign out end only this device's session? Today it ends every session for the account
   ([row](bugs/2026-10-03-sign-out-ends-every-device-session.md)).
 - **The release plans:** R1, R2a/b/d and R4b shipped; the rest is not started

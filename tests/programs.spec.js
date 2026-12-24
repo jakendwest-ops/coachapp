@@ -476,7 +476,7 @@ test.describe('Assignment-time 1RM check', () => {
       await page.waitForSelector('#apc-modal', { state: 'detached', timeout: 8000 })
 
       // Modal-detach is NOT a barrier on the clone. js/app-programs.js:758 removes the modal, and
-      // only THEN does :763 await _cloneProgramForClient -- which clones each template inside its
+      // only THEN does :763 await the browser-side copy (since 2026-09-27 assign_program() in the database) -- which clones each template inside its
       // loop but inserts the client_program_workouts rows in ONE batch at the very end (:473).
       // The finally below discovers clones solely via those cpw rows, so racing ahead of that batch
       // made it read an empty list, delete nothing, and then delete the parent client_programs row --

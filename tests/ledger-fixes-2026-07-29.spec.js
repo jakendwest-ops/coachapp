@@ -9,31 +9,6 @@ const { loginAsPT, clickVisible, navTo } = require('./helpers')
 // `window._runner = {...}` (that just creates an unrelated window property the real code never reads).
 
 test.describe('B — assigning a program with no phases yet fails loud, not silent', () => {
-  test('_cloneProgramForClient toasts instead of silently leaving the assignment empty', async ({ page }) => {
-    await loginAsPT(page)
-    await page.evaluate(() => localStorage.setItem('_activeView', 'solo'))
-    await page.goto('/')
-    await page.waitForSelector('h1', { timeout: 15000 })
-
-    const res = await page.evaluate(async () => {
-      const soloId = window._soloClientId
-      const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, is_personal: true, name: '[E2E] Zero Phase' }).select('id').single()
-
-      let toastMsg = null, toastKind = null
-      const origToast = window.showToast
-      window.showToast = (msg, kind) => { toastMsg = msg; toastKind = kind }
-
-      await _cloneProgramForClient('00000000-0000-0000-0000-000000000001', prog.id, soloId)
-
-      window.showToast = origToast
-      await db.from('programs').delete().eq('id', prog.id)
-      return { toastMsg, toastKind }
-    })
-
-    expect(res.toastMsg).toBeTruthy() // NOT silent — this is the whole point of the fix
-    expect(res.toastKind).toBe('warn')
-  })
-
   test('saveAssignProgramToClient does not clobber that toast with its own unconditional success message', async ({ page }) => {
     await loginAsPT(page)
     await page.evaluate(() => localStorage.setItem('_activeView', 'solo'))

@@ -28,8 +28,8 @@ async function setup(page) {
       ({ template_id: t.id, exercise_name: '[E2E] Bench', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 0, sets: 2, sets_json: sets(w) }))).select('id'))
     const slot = (t, week) => one(db.from('program_phase_workouts').insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: t, week_number: week }).select('id').single())
     const pw1 = await slot(w1.id, 1), pw2 = await slot(w2.id, 2), pw3 = await slot(w3.id, 3)
-    const cp = await one(db.from('client_programs').insert({ client_id: cl[0].id, program_id: prog.id, start_date: null }).select('id').single())
-    const ok = await _cloneProgramForClient(cp.id, prog.id, cl[0].id)
+    const { ok } = await _assignProgramTx('e2e fixture', cl[0].id, prog.id, null, false)      // the same call the Assign button makes
+    const cp = await one(db.from('client_programs').select('id').eq('client_id', cl[0].id).eq('program_id', prog.id).single())
     const cpws = await one(db.from('client_program_workouts').select('program_phase_workout_id, workout_template_id').eq('client_program_id', cp.id))
     const copyOf = (pw) => cpws.find(r => r.program_phase_workout_id === pw.id)?.workout_template_id
     return { progId: prog.id, phaseId: phase.id, cpId: cp.id, ok, w2: w2.id, pw2: pw2.id, c1: copyOf(pw1), c2: copyOf(pw2), c3: copyOf(pw3), w3: w3.id }

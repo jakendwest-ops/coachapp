@@ -35,7 +35,7 @@ jobs:
     name: Code quality checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
         with:
           fetch-depth: 0
 
@@ -47,7 +47,7 @@ jobs:
       # The Node major comes from .nvmrc, the ONE place it is written (2026-12-10). It was 22 here and 24 locally until 2026-10-05,
       # and that gap cost a release: v2026.09.12 was tagged but never deployed because a self-test passed on 24 and failed on 22.
       # scripts/checks.sh now FAILS when the machine running it is not on the .nvmrc major.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
         with:
           node-version-file: .nvmrc
           # No npm cache: with the install skipped (below) and nothing cached, setup-node's own clean-up step can fail the job.
@@ -122,8 +122,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/configure-pages@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b   # v5
       # PUBLISH ONLY WHAT THE APP SERVES (2026-12-10). Until then this uploaded the whole checkout: tests/, scripts/, docs/, .claude/
       # and two old HTML pages (modal-preview.html, a docs/archive page) were served beside the app. Anything new the app loads
       # must be added to the copy below. The next step refuses the deploy if a file index.html, the manifest or a stylesheet's url()
@@ -149,9 +149,9 @@ jobs:
           if (missing.length) { console.log('::error::Not in the published site: ' + missing.join(', ')); process.exit(1) }
           console.log(`All ${all.length} files the app loads are in _site.`)
           EOF
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa   # v3
         with:
           path: '_site'
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5

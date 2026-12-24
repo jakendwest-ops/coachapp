@@ -75,7 +75,7 @@ const ROW_SPREAD = /\.\.\.\s*(row|client|data|profile|user|session|payload|curre
 const ROW_NAMES = WHOLE_ROW.source.slice(2, -2)
 const ROW_AS_VALUE = new RegExp(String.raw`[:]\s*(?:${ROW_NAMES})\s*[,}]|[{,]\s*(?:${ROW_NAMES})\s*[,}]|\.\s*(?:row|clientRow)\s*[,}]|JSON\s*\.\s*stringify\s*\(\s*(?:${ROW_NAMES})\s*[,)]`)
 
-const CALL = /\b(log\.(?:info|ok|warn|error)|console\.(?:log|info|warn|error|debug|table|dir|trace))\s*\(/g
+const CALL = /\b(log\.(?:info|ok|warn|error|quiet)|console\.(?:log|info|warn|error|debug|table|dir|trace))\s*\(/g
 
 /**
  * The text of a call from its open paren to the matching close, across lines. Parens inside strings do not count, and neither do

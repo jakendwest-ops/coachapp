@@ -3,7 +3,7 @@ const { loginAsClient } = require('./helpers')
 
 // ─── Client self-service writes verify the id belongs to the caller (2026-08-12 audit) ────────────
 //
-// saveClientPB / saveClientCheckIn / saveClientWeight each took `clientId` as a bare parameter,
+// saveClientCheckIn / saveClientWeight (and saveClientPB, removed 2026-12-24) each took `clientId` as a bare parameter,
 // embedded into an inline onclick at render time and never re-checked at save time — so nothing in
 // the APP stopped `saveClientWeight('<another clients uuid>')` from devtools.
 //
@@ -17,7 +17,7 @@ const { loginAsClient } = require('./helpers')
 const FOREIGN = '00000000-0000-0000-0000-0000000000ff'
 
 test.describe('client self-service writes refuse a foreign client_id at the app layer', () => {
-  test('all three refuse a client_id that is not the caller\'s own', async ({ page }) => {
+  test('both refuse a client_id that is not the caller\'s own', async ({ page }) => {
     await loginAsClient(page)
     const r = await page.evaluate(async (foreign) => {
       const mk = (id, t = 'input') => { let e = document.getElementById(id); if (!e) { e = document.createElement(t); e.id = id; document.body.appendChild(e) } return e }
@@ -35,28 +35,15 @@ test.describe('client self-service writes refuse a foreign client_id at the app 
       await saveClientCheckIn(foreign)
       const ciErr = document.getElementById('ci-error').textContent
 
-      // saveClientPB
-      mk('cpb-error', 'div')
-      // cpb-unit and cpb-category are SELECTs already rendered by the real PB form on this page —
-      // assigning .value to a select with no matching <option> silently yields '', which sent this
-      // straight to the required-fields branch and never reached the guard. Populate, then select.
-      setv('cpb-name', '[E2E] Never Lands'); setv('cpb-value', '10')
-      const unitSel = mk('cpb-unit', 'select'); unitSel.innerHTML = '<option value="kg">kg</option>'; unitSel.value = 'kg'
-      setv('cpb-date', '2026-01-01'); setv('cpb-notes', '')
-      const cat = mk('cpb-category', 'select'); cat.innerHTML = '<option value="strength">s</option>'; cat.value = 'strength'
-      await saveClientPB(foreign)
-      const pbErr = document.getElementById('cpb-error').textContent
-
       // Nothing may have landed on the foreign id. Read it back from our own session: a client cannot
       // see another client's rows, so this is a weak signal on its own — the load-bearing assertions
-      // are the three error strings above. Included because a zero here is still a necessary condition.
+      // are the two error strings above. Included because a zero here is still a necessary condition.
       const { data: leaked } = await db.from('weight_logs').select('id').eq('client_id', foreign)
-      return { weightErr, ciErr, pbErr, leaked: (leaked || []).length }
+      return { weightErr, ciErr, leaked: (leaked || []).length }
     }, FOREIGN)
 
     expect(r.weightErr, 'saveClientWeight must refuse at its own guard').toContain('permission denied')
     expect(r.ciErr, 'saveClientCheckIn must refuse at its own guard').toContain('permission denied')
-    expect(r.pbErr, 'saveClientPB must refuse at its own guard').toContain('permission denied')
     expect(r.leaked, 'no row may exist against the foreign client id').toBe(0)
   })
 

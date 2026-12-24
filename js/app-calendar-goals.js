@@ -264,9 +264,9 @@ async function renderCalendar(el) {
     ])
     // A scheduled workout is drawn as a session; listing it again as an event would show it twice.
     events = (evRes.data || []).filter(e => !e.template_id)
-    if (schedRes.error) log.error('renderCalendar', 'scheduled workouts read failed', schedRes.error)
+    if (schedRes.error) { log.error('renderCalendar', 'scheduled workouts read failed', schedRes.error); showToast('Could not load the workouts you scheduled. Open the calendar again.', 'error') }
     const scheduled = _scheduledByDate(schedRes.data)
-    if (logRes.error) log.error('renderCalendar', 'sessions read failed', logRes.error)
+    if (logRes.error) { log.error('renderCalendar', 'sessions read failed', logRes.error); showToast('Could not load your logged sessions, so done and missed marks are not shown.', 'error') }
     else {
       logsByDate = {}
       ;(logRes.data || []).filter(l => (l.workout_log_exercises?.length || 0) > 0).forEach(l => { (logsByDate[l.date] ||= []).push(l) })
@@ -1543,8 +1543,8 @@ guardReentry('addStep')   // a double tap (or Enter then a tap) added the step t
 //   - a COACH owns a goal via `created_by` (they wrote it)
 //   - a CLIENT or SOLO user owns it via `client_id` — their coach created it, so `created_by` is
 //     someone else entirely
-// saveGoalProgress and toggleClientMilestone are self-service paths (both end in _renderOwnDashboard),
-// so anchoring them on created_by would refuse every client their own progress save. That is the
+// saveCheckIn is a self-service path (a client tracks the goal their coach set), so anchoring it on
+// created_by would refuse every client their own progress save. That is the
 // coach_id-excludes-solo trap in a different coat, and this project has shipped four of those.
 //
 // `goal_milestones` has no owner column at all, so it resolves through its parent goal. The parent id
@@ -1599,41 +1599,6 @@ async function toggleMilestone(milestoneId, goalId, clientId) {
   await _repaintGoal(goalId, clientId)
 }
 guardReentry('toggleMilestone')   // a double tap toggled it twice - on, then off again
-
-async function toggleClientMilestone(milestoneId) {
-  if (!(await _verifyMilestoneAccess('toggleClientMilestone', milestoneId))) return
-  const { data: m, error: fetchErr } = await db.from('goal_milestones').select('completed_at').eq('id', milestoneId).single()
-  if (fetchErr) { log.error('toggleClientMilestone', 'fetch failed', fetchErr); return }
-  const newVal = m.completed_at ? null : new Date().toISOString()
-  const { error } = await db.from('goal_milestones').update({ completed_at: newVal }).eq('id', milestoneId)
-  if (error) { log.error('toggleClientMilestone', 'update failed', error); return }
-  // Repaint the dashboard the user is ACTUALLY on. The milestone chips this powers are rendered on
-  // BOTH dashboards (app-dashboard.js:424 client, :753 solo), so hardcoding renderClientDashboard
-  // sent a solo user into the client dashboard, whose coached-record lookup finds nothing for a
-  // `coach_id IS NULL` row -- the page became "Unable to load your profile. Please contact your
-  // coach." on a plain milestone tap. Same pattern saveClientPB/saveClientWeight already use.
-  _renderOwnDashboard()
-}
-
-function showGoalProgressForm(goalId, currentVal) {
-  const form = document.getElementById(`gpf-${goalId}`)
-  const input = document.getElementById(`gpf-val-${goalId}`)
-  if (!form || !input) return
-  input.value = currentVal || ''
-  form.style.display = 'block'
-  input.focus()
-}
-
-async function saveGoalProgress(goalId) {
-  const input  = document.getElementById(`gpf-val-${goalId}`)
-  const errEl  = document.getElementById(`gpf-err-${goalId}`)
-  const val    = parseFloat(input?.value)
-  if (isNaN(val)) { if (errEl) errEl.textContent = 'Enter a valid number'; return }
-  if (!(await _verifyGoalAccess('saveGoalProgress', goalId))) { if (errEl) errEl.textContent = 'Save failed — permission denied.'; return }
-  const { error } = await db.from('goals').update({ current_value: val }).eq('id', goalId)
-  if (error) { log.error('saveGoalProgress', 'update failed', error); if (errEl) errEl.textContent = error.message; return }
-  _renderOwnDashboard()   // see app-core.js — hardcoding the client dashboard breaks solo
-}
 
 // ─── UPDATE PROGRESS SHEET (the check-in) ─────────────────────────────────────
 // A number and a note: the old "Log check-in" without the dialog's four fields. The number starts from where the goal stands, with − and + for a quick nudge (the step

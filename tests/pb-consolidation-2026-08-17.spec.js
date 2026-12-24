@@ -12,16 +12,17 @@
 // So: the 1RM tab takes the name, the old page keeps its data as "Benchmarks", and the entry form
 // stops offering strength so the two cannot diverge again.
 //
-// UPDATED 2026-09-19: Jake had the "Benchmarks" tab deleted regardless (see docs/decisions.md). The
-// form and saveClientPB tests below still stand — the form lives on both dashboards — and the first
+// UPDATED 2026-09-19: Jake had the "Benchmarks" tab deleted regardless (see docs/decisions.md). The first
 // test now pins that Benchmarks is no longer a tab and that a stored 'Benchmarks' migrates forward.
 //
 // UPDATED 2026-09-30: Jake — "personal bests page should be the only page that contains all of this
 // data." The form now lives on the CLIENT dashboard only (js/app-dashboard.js's renderClientDashboard,
 // untouched here); the SOLO dashboard's own copy is gone, and the Personal Bests tab now mounts
 // renderClientPerformance (js/app-progress.js) alongside the 1RM grid so it genuinely is the one place
-// with all of it. "the form lives on both dashboards" above is stale for solo specifically — see the
-// tests below this note for the current, real state.
+// with all of it.
+//
+// UPDATED 2026-12-24: that dashboard form had no caller left, so it, saveClientPB and their tests here are removed. The live path is
+// Progress -> Personal Bests (savePerformanceLog), driven end to end below.
 const { test, expect } = require('./fixtures')
 const { loginAsPT, loginAsClient } = require('./helpers')
 
@@ -49,74 +50,6 @@ test.describe('Personal Bests consolidation', () => {
     expect(r.migrated['Benchmarks'], 'a stored Benchmarks must become Personal Bests').toEqual({ tab: 'Personal Bests', selected: 'Personal Bests' })
     expect(r.migrated['NoSuchTab'], 'an unknown name must fall back to Body Weight with a chip selected').toEqual({ tab: 'Body Weight', selected: 'Body Weight' })
     expect(r.tabs).toEqual(['Body Weight', 'Personal Bests', 'Performance'])
-  })
-
-  test('the PB form is ONE definition, and every field it needs is present', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(() => {
-      const host = document.createElement('div')
-      host.innerHTML = _pbFormHtml('abc-123')
-      const ids = ['cpb-name', 'cpb-category', 'cpb-value', 'cpb-unit', 'cpb-date', 'cpb-notes', 'cpb-error']
-      return {
-        present: ids.filter(id => host.querySelector('#' + id)),
-        unitTag: host.querySelector('#cpb-unit')?.tagName,
-        categories: [...(host.querySelector('#cpb-category')?.options || [])].map(o => o.value),
-        units: [...(host.querySelector('#cpb-unit')?.options || [])].map(o => o.value),
-        date: host.querySelector('#cpb-date')?.getAttribute('value'),
-      }
-    })
-    // #cpb-notes is the one the SOLO copy never rendered — saveClientPB read it unconditionally and
-    // threw before the insert, silently, making the page Jake wanted deleted the only working path.
-    expect(r.present).toEqual(['cpb-name', 'cpb-category', 'cpb-value', 'cpb-unit', 'cpb-date', 'cpb-notes', 'cpb-error'])
-    // The unit was a free-text box despite PERF_CATEGORIES carrying the right lists all along.
-    expect(r.unitTag, 'unit must be a dropdown, not free text').toBe('SELECT')
-    expect(r.categories, 'strength belongs on the Personal Bests tab now').not.toContain('strength')
-    // Canonical PERF_CATEGORIES order, minus strength — not the order of the allow-list constant.
-    expect(r.categories).toEqual(['cardio', 'body_metric', 'benchmark'])
-    expect(r.units, 'units must come from the chosen category').toEqual(['min', 'sec', 'km', 'mi'])
-    // Seeded from _ymdLocal, not toISOString — the latter reports yesterday between 00:00-01:00 BST.
-    expect(r.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-  })
-
-  test('changing the category repopulates the units', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(() => {
-      const host = document.createElement('div')
-      host.innerHTML = _pbFormHtml('abc-123')
-      document.body.appendChild(host)
-      try {
-        const before = [...document.getElementById('cpb-unit').options].map(o => o.value)
-        document.getElementById('cpb-category').value = 'benchmark'
-        _pbSyncUnits()
-        const after = [...document.getElementById('cpb-unit').options].map(o => o.value)
-        return { before, after }
-      } finally { host.remove() }
-    })
-    expect(r.before).toEqual(['min', 'sec', 'km', 'mi'])          // cardio
-    expect(r.after).toEqual(['min', 'sec', 'reps'])               // benchmark
-  })
-
-  test('saving from a form with NO notes field does not throw', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(async () => {
-      // The exact shape of the old solo dashboard form: every field EXCEPT #cpb-notes.
-      const host = document.createElement('div')
-      host.innerHTML = '<div id="client-pb-form">' +
-        '<input id="cpb-name" value=""><select id="cpb-category"><option value="cardio">Cardio</option></select>' +
-        '<input id="cpb-value" value=""><select id="cpb-unit"><option value="min">min</option></select>' +
-        '<input id="cpb-date" value=""><p id="cpb-error"></p></div>'
-      document.body.appendChild(host)
-      try {
-        // Left blank on purpose: this exercises the VALIDATION path, not a real insert. Before the
-        // fix it threw a TypeError on #cpb-notes before reaching validation, and showed nothing.
-        await saveClientPB('00000000-0000-0000-0000-000000000000')
-        return { threw: false, error: document.getElementById('cpb-error').textContent }
-      } catch (e) {
-        return { threw: true, message: e.message }
-      } finally { host.remove() }
-    })
-    expect(r.threw, 'saveClientPB threw: ' + r.message).toBe(false)
-    expect(r.error, 'it must reach validation and tell the user what is wrong').toContain('required')
   })
 
   // SUPERSEDED 2026-09-30 (Jake: "personal bests page should be the only page that contains all of
@@ -338,22 +271,4 @@ test.describe('Personal Bests consolidation', () => {
     }
   })
 
-  test('a unit that does not belong to the category is rejected', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(async () => {
-      const host = document.createElement('div')
-      host.innerHTML = '<div id="client-pb-form">' +
-        '<input id="cpb-name" value="Skierg"><select id="cpb-category"><option value="cardio" selected>Cardio</option></select>' +
-        '<input id="cpb-value" value="2250"><input id="cpb-unit" value="5km">' +
-        '<input id="cpb-date" value="2026-07-08"><input id="cpb-notes" value=""><p id="cpb-error"></p></div>'
-      document.body.appendChild(host)
-      try {
-        await saveClientPB('00000000-0000-0000-0000-000000000000')
-        return document.getElementById('cpb-error').textContent
-      } finally { host.remove() }
-    })
-    // Jake's real Skierg row: unit "5km" is a DISTANCE, and the value held seconds.
-    expect(r).toContain('Unit must be one of')
-    expect(r).toContain('sec')
-  })
 })

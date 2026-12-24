@@ -434,12 +434,18 @@ async function _archiveAssignmentBlock(clientProgramId, reason) {
   return true
 }
 
+// READS THAT DECIDE A DELETE, FAIL CLOSED (2026-12-24). In every delete path below, a read that failed used to look like "none found":
+// nobody is on this plan, no other week uses this workout. A failed read now stops the function before it deletes, or, where the main
+// delete has already happened, keeps the workouts it could not check. tests/deletes-fail-closed-2026-12-24.spec.js.
 async function _removeAssignmentAndClones(clientProgramId, reason) {
-  // Archive FIRST. Everything below is destructive and irreversible.
+  // Before the archive: stopping after it would leave a history row for a plan that is still assigned, and a second one on the retry.
+  const { data: cpws, error: cpwErr } = await db.from('client_program_workouts')
+    .select('workout_template_id').eq('client_program_id', clientProgramId)
+  if (cpwErr) { log.error('_removeAssignmentAndClones', 'session copies lookup failed; nothing removed', cpwErr); return false }
+
+  // Archive before anything is deleted. Everything below is destructive and irreversible.
   if (!await _archiveAssignmentBlock(clientProgramId, reason)) return false
 
-  const { data: cpws } = await db.from('client_program_workouts')
-    .select('workout_template_id').eq('client_program_id', clientProgramId)
   const cloneIds = [...new Set((cpws || []).map(r => r.workout_template_id).filter(Boolean))]
 
   // ROWCOUNT: one assignment, by id, that the caller has already verified access to. Zero rows means
@@ -456,10 +462,16 @@ async function _removeAssignmentAndClones(clientProgramId, reason) {
   if (cloneIds.length) {
     // Only clones nothing else still needs: not referenced by any surviving assignment, and never
     // trained from. Same two-guard shape as _deleteOwnedUnreferencedTemplates.
-    const { data: stillUsed } = await db.from('client_program_workouts')
+    const { data: stillUsed, error: usedErr } = await db.from('client_program_workouts')
       .select('workout_template_id').in('workout_template_id', cloneIds)
-    const { data: logged } = await db.from('workout_logs')
-      .select('template_id').in('template_id', cloneIds)
+    // Paged: a long plan can have more logged sessions than the API's 200 rows, and a cut list would read as "never trained".
+    const { data: logged, error: loggedErr } = await _fetchAllRows(() => db.from('workout_logs')
+      .select('id, template_id', { count: 'exact' }).in('template_id', cloneIds).order('id'))
+    // The assignment is already gone, so this is not a failed removal: keep every copy rather than guess which are unused.
+    if (usedErr || loggedErr) {
+      log.quiet('_removeAssignmentAndClones', 'could not check which copies are in use; all kept', usedErr || loggedErr)
+      return true
+    }
     const keep = new Set([
       ...(stillUsed || []).map(r => r.workout_template_id),
       ...(logged || []).map(r => r.template_id)
@@ -473,7 +485,7 @@ async function _removeAssignmentAndClones(clientProgramId, reason) {
       // turning a correct no-op into an error toast is the false-refusal failure this project ships.
       const { data: cleaned, error: tErr } = await db.from('workout_templates')
         .delete().in('id', dead).not('client_id', 'is', null).select('id')
-      if (tErr) log.error('_removeAssignmentAndClones', 'clone cleanup failed', tErr) // assignment is gone either way
+      if (tErr) log.quiet('_removeAssignmentAndClones', 'clone cleanup failed', tErr) // assignment is gone either way
       else if (!cleaned?.length) log.warn('_removeAssignmentAndClones', 'clone cleanup removed nothing — all candidates were masters, or refused', { candidates: dead.length })
       else log.ok('_removeAssignmentAndClones', 'cleaned clones', { count: cleaned.length, candidates: dead.length })
     }
@@ -580,7 +592,7 @@ async function _takeOtherPlansOff(fnName, others) {
 // exactly the plan they had. Until 2026-09-27 both assign paths did this as a chain of ~2 requests per session
 // from the browser, and a dropped connection or one refused write left permanent partial state.
 // Returns { ok, result } or { ok: false, message } with a message fit for the modal's error line. On success it
-// shows the "no phases yet" warning itself, as _cloneProgramForClient did.
+// shows the "no phases yet" warning itself.
 async function _assignProgramTx(fnName, clientId, programId, startDate, restart) {
   const { data, error } = await db.rpc('assign_program', {
     p_client_id: clientId, p_program_id: programId, p_start_date: startDate || null, p_restart: !!restart,
@@ -654,68 +666,6 @@ async function _cloneTemplateForClient(tmpl, clientId) {
     }
   }
   return newTmpl.id
-}
-
-// NO APP CALLER since 2026-09-27: both assign buttons copy sessions inside assign_program() (one transaction).
-// Kept only because four older specs call it directly; retire it together with them. Do not wire it back into a
-// flow — it is the browser-side, non-transactional chain the database function replaced.
-async function _cloneProgramForClient(clientProgramId, programId, clientId) {
-  const { data: phases, error: phErr } = await db
-    .from('program_phases')
-    .select('id, program_phase_workouts(id, template_id, week_number, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*)))')
-    .eq('program_id', programId)
-    .order('order_index')
-
-  // FAIL LOUD, same reasoning as the `skipped` counter below: a bare return here left the
-  // client_programs row sitting there with zero client_program_workouts and NOTHING telling either
-  // side why — the Workouts page's hasProgram check (Object.keys(cpwMap).length > 0) treats it
-  // identically to "no program assigned at all", so "assign a program with no phases yet" reproduced
-  // exactly as "assign a program, then it's not there" with no error anywhere. Reported live 2026-07-29.
-  // Return value is a plain success flag the CALLER must check before showing its own "done" toast —
-  // every early-return/failure branch below already shows its own toast, and showToast (app-core.js)
-  // keeps a single DOM node with no queue, so an unconditional caller-side success toast would
-  // instantly clobber whatever this function just told the user. Bit solo's self-assign flow exactly
-  // this way until fixed 2026-07-29 (multi-agent review, Agent B).
-  if (phErr) { log.error('_cloneProgramForClient', 'phase fetch failed', phErr); showToast('Could not copy this plan’s sessions — try assigning it again', 'error', 8000); return false }
-  if (!phases?.length) {
-    log.error('_cloneProgramForClient', 'program has no phases yet — nothing to assign', { clientId, programId })
-    showToast('Assigned — but this plan has no blocks or workouts yet, so there’s nothing to do until you add some', 'warn', 8000)
-    return false
-  }
-
-  const cpwInserts = []
-
-  let skipped = 0
-  for (const phase of phases) {
-    for (const pw of (phase.program_phase_workouts || [])) {
-      // FAIL LOUD. A slot that HAS a template_id but whose `workout_templates` embed came back null
-      // means PostgREST silently NULLed that level (an RLS gap), not that the slot is empty. The old
-      // code did a bare `continue` and then logged "cloned N workouts" as a success — so the client
-      // got a program with sessions quietly missing and nobody, on either side, was told. This exact
-      // detection already exists in copyProgramToCoaching; four siblings, one guard.
-      if (pw.template_id && !pw.workout_templates) { skipped++; continue }
-      const newTemplateId = await _cloneTemplateForClient(pw.workout_templates, clientId)
-      if (!newTemplateId) { if (pw.template_id) skipped++; continue }
-      cpwInserts.push({ client_program_id: clientProgramId, program_phase_workout_id: pw.id, workout_template_id: newTemplateId, week_number: pw.week_number })
-    }
-  }
-
-  let insertError = false
-  if (cpwInserts.length) {
-    const { error } = await db.from('client_program_workouts').insert(cpwInserts)
-    if (error) {
-      insertError = true
-      log.error('_cloneProgramForClient', 'cpw insert failed', error)
-      showToast('Could not save this plan’s sessions — try assigning it again', 'error', 8000)
-    }
-  }
-
-  if (skipped) {
-    log.error('_cloneProgramForClient', `${skipped} session(s) could not be copied`, { clientId, programId, skipped })
-    showToast(`${skipped} session${skipped > 1 ? 's' : ''} could not be copied to this client — do not rely on this assignment`, 'error', 8000)
-  }
-  log.ok('_cloneProgramForClient', `cloned ${cpwInserts.length} workouts`, { clientId, programId, skipped })
-  return !insertError && !skipped
 }
 
 // Which exercises a programme needs a STORED 1RM for, keyed by name, each with the exercise_id to
@@ -1244,7 +1194,7 @@ async function _buildProgramTemplatePool(templates) {
   // Deliberately queries program_phase_workouts ONLY, and that is correct — checked 2026-08-14 rather
   // than assumed. It looks like client_program_workouts belongs here too (a template used only in an
   // assigned plan would read "Not used yet"), but that state cannot exist: the assign writer (since
-  // 2026-09-27 the assign_program() database function; before that _cloneProgramForClient) inserts a cpw row
+  // 2026-09-27 the assign_program() database function; before that a browser-side copy) inserts a cpw row
   // ONLY with the id of a copy it just created with `client_id` set — and on failure it writes nothing rather than falling back
   // to the master. So every cpw row points at a client-owned clone, and this pool already excludes those
   // via `.is('client_id', null)`. Adding that query would match nothing. Do not "fix" this again.
@@ -1905,8 +1855,10 @@ function _pgmOnMyPlan(mine) {
 // clients. Extracted from deleteProgram so deleteProgram and moveProgramToPersonal share ONE
 // definition of "a real client is blocking this". The 2026-07-11 data-loss bug happened because a
 // guard was fixed in one function and not its sibling — a shared helper cannot silently diverge.
+// Returns null when the read failed: "could not check" must never read as "nobody is on it".
 async function _programAssignments(programId) {
-  const { data: rows } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
+  const { data: rows, error } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
+  if (error) { log.error('_programAssignments', 'lookup failed', error); return null }
   const soloId = window._soloClientId || null
   const all = rows || []
   return {
@@ -1953,7 +1905,9 @@ async function moveProgramToPersonal(programId) {
   // proves a Personal view exists. Caught by review, 2026-07-13.
   if (!window._soloClientId) { showToast('You have no Personal view to move this into.', 'warn'); return }
 
-  const { realClients } = await _programAssignments(programId)
+  const assigned = await _programAssignments(programId)
+  if (!assigned) { showToast('Could not check who is on this plan. Nothing was changed. Try again.', 'error'); return }
+  const { realClients } = assigned
   if (realClients.length) {
     const names = await _blockingClientNames(realClients)
     showToast(`Assigned to ${names || `${realClients.length} client${realClients.length === 1 ? '' : 's'}`} — a plan a client is training on can't be personal. Remove them first.`, 'warn', 6000)
@@ -2112,7 +2066,9 @@ async function deleteProgram(programId) {
   // 2026-08-22-resolveeditabletemplateid-writes-before-the-ownership-check: a guard that is present,
   // visible, and simply not first reads as protection while protecting nothing.
   if (!(await _verifyProgramOwnership('deleteProgram', programId))) { showToast('Could not delete this plan', 'error'); return }
-  const { realClients: blocking, soloOwnIds } = await _programAssignments(programId)
+  const assigned = await _programAssignments(programId)
+  if (!assigned) { showToast('Could not check who is on this plan. Nothing was deleted. Try again.', 'error'); return }
+  const { realClients: blocking, soloOwnIds } = assigned
 
   if (blocking.length) {
     const names = await _blockingClientNames(blocking)
@@ -2122,6 +2078,17 @@ async function deleteProgram(programId) {
 
   if (!(await confirmDialog('Delete this plan and its blocks? Workouts that live only in this plan go too; workouts in your library stay. This cannot be undone.', { title: 'Delete plan?', confirmLabel: 'Delete', danger: true }))) return
   log.info('deleteProgram', 'deleting', { programId })
+
+  // Everything this delete needs to know, read before anything is removed, so a failed read can still change nothing.
+  const { data: phases, error: phErr } = await db.from('program_phases').select('id').eq('program_id', programId)
+  const phaseIds = (phases || []).map(p => p.id)
+  const { data: pws, error: pwErr } = phErr || !phaseIds.length ? { data: [], error: null }
+    : await db.from('program_phase_workouts').select('template_id').in('phase_id', phaseIds)
+  if (phErr || pwErr) {
+    log.error('deleteProgram', 'could not read the plan; nothing deleted', phErr || pwErr)
+    showToast('Could not read this plan. Nothing was deleted. Try again.', 'error')
+    return
+  }
 
   // The only remaining assignment at this point (if any) is the user's own solo self-assignment.
   // This was a bare `client_programs.delete()`, which is exactly the bug _removeAssignmentAndClones
@@ -2141,10 +2108,7 @@ async function deleteProgram(programId) {
     }
   }
 
-  const { data: phases } = await db.from('program_phases').select('id').eq('program_id', programId)
-  const phaseIds = (phases || []).map(p => p.id)
   if (phaseIds.length) {
-    const { data: pws } = await db.from('program_phase_workouts').select('template_id').in('phase_id', phaseIds)
     const templateIds = [...new Set((pws || []).map(p => p.template_id).filter(Boolean))]
 
     // Drop our own slot rows BEFORE the ownership sweep, so the helper's still-referenced check sees
@@ -2249,11 +2213,12 @@ async function deletePhase(programId, phaseId) {
   // null, so NO other code path can ever find them again), plus any template this program created that
   // only this phase referenced. One 4-week periodized phase with 4 sessions/week = 12 templates
   // stranded forever. Collect the ids and the client copies BEFORE the cascade destroys the trail.
-  const { data: pws } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId)
+  const { data: pws, error: pwErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId)
+  if (pwErr) { log.error('deletePhase', 'sessions lookup failed; nothing removed', pwErr); showToast('Could not read this block. Nothing was removed. Try again.', 'error'); return }
   const templateIds = [...new Set((pws || []).map(p => p.template_id).filter(Boolean))]
   const pwIds = (pws || []).map(p => p.id)
 
-  await _deleteClientCopiesForSlots(pwIds, programId)
+  if (!(await _deleteClientCopiesForSlots(pwIds, programId))) { showToast('Could not check who is on this plan. Nothing was removed. Try again.', 'error'); return }
   // ZERO ROWS IS LEGITIMATE HERE — a phase with no sessions in it has no slot rows to remove. Not
   // rowcount-checked on purpose; a `length` guard would refuse the perfectly ordinary case of deleting
   // an empty phase, which is the false-refusal failure this project keeps shipping.
@@ -2787,7 +2752,7 @@ async function generatePhasePeriodization(phaseId, programId) {
   let propagated = 0
   if (newInserts.length) {
     const { data: insertedPws, error } = await db.from('program_phase_workouts').insert(newInserts).select('id, week_number, template_id')
-    if (error) { log.error('generatePhasePeriodization', 'insert failed', error); showToast('Generation failed — see console', 'error'); return }
+    if (error) { log.error('generatePhasePeriodization', 'insert failed', error); showToast('Could not generate the weeks. Please try again.', 'error'); return }
 
     // Propagate the newly generated weeks to any clients already assigned to this program —
     // otherwise their calendar/workouts page would show weeks 2+ as "Not set up" until reassigned.
@@ -2891,14 +2856,16 @@ async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId
   if (!clauses.length) return
 
   const { data: owned, error } = await db.from('workout_templates').select('id').in('id', ids).or(clauses.join(','))
-  if (error) { log.error('_deleteOwnedUnreferencedTemplates', 'ownership lookup failed', error); return }
+  if (error) { log.quiet('_deleteOwnedUnreferencedTemplates', 'ownership lookup failed', error); return }
   const ownedIds = (owned || []).map(t => t.id)
   if (!ownedIds.length) return
 
   // (2) LIVE REFERENCES — a DIFFERENT question from ownership, and the pair is why this helper exists.
   // "Duplicate week" is cheap by design: the new week's rows share the SOURCE week's template_id until
   // someone forks on edit. So a template we genuinely own may still be needed by a surviving row.
-  const { data: stillUsed } = await db.from('program_phase_workouts').select('template_id').in('template_id', ownedIds)
+  // Paged: a cut list (the API returns 200 rows at most) would make a workout that is still in use look unused.
+  const { data: stillUsed, error: usedErr } = await _fetchAllRows(() => db.from('program_phase_workouts').select('id, template_id', { count: 'exact' }).in('template_id', ownedIds).order('id'))
+  if (usedErr) { log.quiet('_deleteOwnedUnreferencedTemplates', 'could not check which workouts are in use; all kept', usedErr); return }
   const stillUsedIds = new Set((stillUsed || []).map(r => r.template_id))
   const safeToDelete = ownedIds.filter(id => !stillUsedIds.has(id))
   // ROWCOUNT: this branch only runs once safeToDelete has been narrowed to templates we own AND that
@@ -2909,7 +2876,7 @@ async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId
   if (safeToDelete.length) {
     const { data: sweptTmpls } = await db.from('workout_templates').delete().in('id', safeToDelete).select('id')
     if (!sweptTmpls?.length) {
-      log.error('_deleteOwnedUnreferencedTemplates', 'delete removed no rows — templates stranded', { expected: safeToDelete.length, programId })
+      log.quiet('_deleteOwnedUnreferencedTemplates', 'delete removed no rows — templates stranded', { expected: safeToDelete.length, programId })
     } else if (sweptTmpls.length !== safeToDelete.length) {
       log.warn('_deleteOwnedUnreferencedTemplates', 'partial delete — some templates stranded', { removed: sweptTmpls.length, expected: safeToDelete.length })
     }
@@ -2927,54 +2894,75 @@ async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId
 // weeks 2+ and then rebuilt only the solo copy — the delete was wide and the restore was narrow, and
 // real clients silently lost their program. Both halves of the fan-out live in one helper now so they
 // cannot diverge again. (Fix the class, not the instance — the 5th time this exact drift has bitten.)
+//
+// Returns FALSE when it could not read what to remove; it has then removed nothing and the caller must stop too. Deleting the plan's own
+// slots after that would cascade the copies' rows away and strand their workouts, including ones the Personal-view rule spares.
 async function _deleteClientCopiesForSlots(stalePwIds, programId) {
-  if (!stalePwIds?.length) return
+  if (!stalePwIds?.length) return true
 
-  const { data: staleCpws } = await db.from('client_program_workouts')
-    .select('id, workout_template_id, client_program_id')
-    .in('program_phase_workout_id', stalePwIds)
-  if (!staleCpws?.length) return
+  // Paged: many clients times many sessions passes the API's 200 rows, and a copy missed here is stranded when its slot goes.
+  const { data: staleCpws, error: cpwErr } = await _fetchAllRows(() => db.from('client_program_workouts')
+    .select('id, workout_template_id, client_program_id', { count: 'exact' })
+    .in('program_phase_workout_id', stalePwIds).order('id'))
+  if (cpwErr) { log.error('_deleteClientCopiesForSlots', 'client copies lookup failed; nothing removed', cpwErr); return false }
+  if (!staleCpws?.length) return true
 
-  const { data: allAssignments } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
+  const { data: allAssignments, error: asgErr } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
+  if (asgErr) { log.error('_deleteClientCopiesForSlots', 'assignments lookup failed; nothing removed', asgErr); return false }
   const allowed = new Set(_propagationTargets(allAssignments).map(a => a.id))
   const deletable = staleCpws.filter(c => allowed.has(c.client_program_id))
-  if (!deletable.length) return
+  if (!deletable.length) return true
 
-  // ROWCOUNT on both. `deletable` was proven non-empty above, so zero removed means refused — and a
+  // In batches of 100: the ids travel in the request's address, and hundreds of them in one would be refused for its length.
+  // ROWCOUNT on both. Every row was just read, so fewer removed than asked for means refused — and a
   // refusal here is the destructive half of the fan-out failing silently, which leaves assigned
   // clients holding stale week copies that the rebuild will then sit on top of. Logged, not toasted:
   // this runs inside a larger operation whose own success reporting is the caller's job.
-  const { data: cpwGone } = await db.from('client_program_workouts')
-    .delete().in('id', deletable.map(c => c.id)).select('id')
-  if (!cpwGone?.length) {
-    log.error('_deleteClientCopiesForSlots', 'client copy delete removed no rows — refused; clients keep stale copies',
-      { expected: deletable.length, programId })
+  const copyIds = deletable.map(c => c.id)
+  let copiesGone = 0
+  for (let i = 0; i < copyIds.length; i += 100) {
+    const { data } = await db.from('client_program_workouts').delete().in('id', copyIds.slice(i, i + 100)).select('id')
+    copiesGone += (data || []).length
+  }
+  if (copiesGone < copyIds.length) {
+    log.error('_deleteClientCopiesForSlots', 'client copy delete removed too few rows — refused; clients keep stale copies',
+      { expected: copyIds.length, removed: copiesGone, programId })
   }
   // Client clones are per-slot by construction (never shared), so these are always safe to remove.
   const cloneIds = deletable.map(c => c.workout_template_id).filter(Boolean)
   if (cloneIds.length) {
-    const { data: clonesGone } = await db.from('workout_templates').delete().in('id', cloneIds).select('id')
-    if (!clonesGone?.length) {
-      log.error('_deleteClientCopiesForSlots', 'clone delete removed no rows — refused; clones stranded',
-        { expected: cloneIds.length, programId })
+    let clonesGone = 0
+    for (let i = 0; i < cloneIds.length; i += 100) {
+      const { data } = await db.from('workout_templates').delete().in('id', cloneIds.slice(i, i + 100)).select('id')
+      clonesGone += (data || []).length
+    }
+    if (clonesGone < cloneIds.length) {
+      log.quiet('_deleteClientCopiesForSlots', 'clone delete removed too few rows — refused; clones stranded',
+        { expected: cloneIds.length, removed: clonesGone, programId })
     }
   }
+  return true
 }
 
 // phase, along with any client-side copies already propagated from a previous generation.
 // Returns TRUE when there was nothing to clear or the clear succeeded, FALSE when the delete was
-// REFUSED. Callers must not proceed on false: generatePhasePeriodization rebuilds weeks 2+ on top of
+// REFUSED or a read it depends on failed. Callers must not proceed on false: generatePhasePeriodization rebuilds weeks 2+ on top of
 // whatever survives, so continuing past a refused clear is how a phase ends up holding two sets of
 // week-2 content — the toast alone would tell the user something went wrong while the app did the
 // damaging thing anyway.
 async function _cleanupPhaseWeeksBeyond(phaseId, maxWeek, programId) {
-  const { data: staleRows } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).gt('week_number', maxWeek)
+  const { data: staleRows, error: staleErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).gt('week_number', maxWeek)
+  if (staleErr) {
+    log.error('_cleanupPhaseWeeksBeyond', 'old weeks lookup failed; nothing removed', staleErr)
+    showToast('Could not clear the old weeks. None were removed.', 'error')
+    return false
+  }
   if (!staleRows?.length) return true
 
   const stalePwIds = staleRows.map(r => r.id)
   const staleMasterTemplateIds = staleRows.map(r => r.template_id).filter(Boolean)
 
-  await _deleteClientCopiesForSlots(stalePwIds, programId)
+  if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not clear the old weeks. None were removed.', 'error'); return false }
 
   // deletePhaseWeek's byte-identical delete was routed through dbq(); this one is explicitly named as
   // its must-not-diverge pair (see deletePhaseWeek's own comment) and they HAVE diverged before — this
@@ -3354,7 +3342,7 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
   }
 
   // Propagate to already-assigned clients — clone a fresh client-owned copy per new slot, same
-  // pattern as _cloneProgramForClient/generatePhasePeriodization (never share a client clone across slots).
+  // pattern as generatePhasePeriodization (never share a client clone across slots).
   const programId = window._openProgramId
   const { data: allAssignments } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
   const assignments = _propagationTargets(allAssignments)
@@ -3370,7 +3358,7 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
       const cpwInserts = []
       for (const srcRow of (fullSourceRows || [])) {
         const newPw = insertedPws.find(p => p.day_of_week === srcRow.day_of_week && p.session_order === srcRow.session_order)
-        // Mirrors _cloneProgramForClient's guard: a slot that HAS a template_id but whose embed came
+        // Fails loud: a slot that HAS a template_id but whose embed came
         // back null means PostgREST silently NULLed that level (an RLS gap), NOT that the slot is empty.
         // Both of these were bare `continue`s, so a run where every row was skipped left cpwInserts empty,
         // never entered the counting block below, and reported success. Solo makes that a 100% failure:
@@ -3494,12 +3482,21 @@ async function deletePhaseWeek(phaseId, weekNumber) {
   }
 
   const programId = window._openProgramId
-  const { data: staleRows } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).eq('week_number', weekNumber)
+  // All three reads come before the first delete, so one that fails leaves the week exactly as it was. The later weeks used to be read
+  // after it: a failed read there skipped the renumbering and still shortened the block, hiding its last week.
+  const { data: staleRows, error: staleErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).eq('week_number', weekNumber)
+  const { data: laterMaster, error: laterErr } = await db.from('program_phase_workouts').select('id, week_number').eq('phase_id', phaseId).gt('week_number', weekNumber)
+  const laterPwIds = (laterMaster || []).map(r => r.id)
+  const { data: laterCpws, error: laterCpwErr } = laterPwIds.length
+    ? await _fetchAllRows(() => db.from('client_program_workouts').select('id, week_number', { count: 'exact' }).in('program_phase_workout_id', laterPwIds).order('id'))      // paged: a copy missed here would keep its old week number
+    : { data: [], error: null }
+  const readErr = staleErr || laterErr || laterCpwErr
+  if (readErr) { log.error('deletePhaseWeek', 'could not read the weeks; nothing deleted', readErr); showToast(`Could not read Week ${weekNumber}. Nothing was deleted. Try again.`, 'error'); return }
   const stalePwIds = (staleRows || []).map(r => r.id)
   const staleTemplateIds = [...new Set((staleRows || []).map(r => r.template_id).filter(Boolean))]
 
   if (stalePwIds.length) {
-    await _deleteClientCopiesForSlots(stalePwIds, programId)
+    if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not check who is on this plan. Nothing was deleted. Try again.', 'error'); return }
     // expectRows: this branch only runs when stalePwIds.length proved there ARE rows for this week.
     await step('deleteWeek',
       db.from('program_phase_workouts').delete().eq('phase_id', phaseId).eq('week_number', weekNumber).select('id'),
@@ -3518,16 +3515,11 @@ async function deletePhaseWeek(phaseId, weekNumber) {
   // expectRows on both renumbers (2026-10-31): each row was just read, so an update that changes nothing was REFUSED. Personal view's renumber
   // of its own copies was refused for weeks with no symptom (no solo UPDATE policy on client_program_workouts; docs/bugs/2026-10-31-personal-
   // view-delete-of-client-copies-refused-three-times.md), leaving the plan's later weeks on their old numbers.
-  const { data: laterMaster } = await db.from('program_phase_workouts').select('id, week_number').eq('phase_id', phaseId).gt('week_number', weekNumber)
   for (const row of laterMaster || []) {
     await step('renumberMaster', db.from('program_phase_workouts').update({ week_number: row.week_number - 1 }).eq('id', row.id).select('id'), { expectRows: true })
   }
-  const laterPwIds = (laterMaster || []).map(r => r.id)
-  if (laterPwIds.length) {
-    const { data: laterCpws } = await db.from('client_program_workouts').select('id, week_number').in('program_phase_workout_id', laterPwIds)
-    for (const cpw of laterCpws || []) {
-      await step('renumberClientCopy', db.from('client_program_workouts').update({ week_number: cpw.week_number - 1 }).eq('id', cpw.id).select('id'), { expectRows: true })
-    }
+  for (const cpw of laterCpws || []) {
+    await step('renumberClientCopy', db.from('client_program_workouts').update({ week_number: cpw.week_number - 1 }).eq('id', cpw.id).select('id'), { expectRows: true })
   }
 
   const phase = (window._openProgramPhases || []).find(p => p.id === phaseId)
@@ -3771,10 +3763,11 @@ async function removePhaseWorkout(pwId, phaseId) {
   // "+ Create new workout (this day only)" it carries program_id, which EXCLUDES it from the reusable
   // library list — so it became unreachable debris the moment its only slot was removed. deleteProgram
   // could not clean it up later either: that sweep only collects template_ids from SURVIVING slot rows.
-  const { data: pw } = await db.from('program_phase_workouts').select('template_id').eq('id', pwId).maybeSingle()
+  const { data: pw, error: pwErr } = await db.from('program_phase_workouts').select('template_id').eq('id', pwId).maybeSingle()
+  if (pwErr) { log.error('removePhaseWorkout', 'session lookup failed; nothing removed', pwErr); showToast('Could not read that session. Nothing was removed. Try again.', 'error'); return }
   const programId = window._openProgramId || null
 
-  await _deleteClientCopiesForSlots([pwId], programId)
+  if (!(await _deleteClientCopiesForSlots([pwId], programId))) { showToast('Could not check who is on this plan. Nothing was removed. Try again.', 'error'); return }
   // ROWCOUNT, not just `error`. PostgREST returns error:null for a DELETE that matched ZERO rows, so
   // an RLS refusal and a successful removal are indistinguishable without .select(). This one is keyed
   // on a single id the user just pressed Remove on, so zero rows is never legitimate here — it means

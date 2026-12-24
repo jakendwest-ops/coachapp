@@ -498,9 +498,9 @@ test.describe('deleteEvent/deleteGoal — anchored by created_by, an unrelated c
 // Follow-on to the CRITICAL workout_logs fix, same session's proposed next step: probe the two child
 // tables (reasoned-safe isn't proven-safe) and anchor the remaining goals/milestone writes of the same
 // shape. Confirmed: workout_log_exercises/workout_log_sets, goals, and goal_milestones ALL already
-// reject a cross-tenant write at the RLS layer — none needed a policy fix. saveGoalProgress (client-
+// reject a cross-tenant write at the RLS layer — none needed a policy fix. Goal progress (client-
 // reachable — a client updates progress on a goal THEIR COACH created, so anchoring on created_by would
-// break that legitimate path) and toggleMilestone/toggleClientMilestone (goal_milestones has no direct
+// break that legitimate path) and toggleMilestone (goal_milestones has no direct
 // owner column) are deliberately left without a JS-level anchor: RLS already protects them, and getting
 // a role-aware anchor right risks a real regression for zero remaining security gain. saveEditGoal IS
 // coach-only reachable, so it got the same anchor as deleteGoal.

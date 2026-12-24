@@ -1106,7 +1106,7 @@ async function sendClientInvite(clientId, email) {
   // braces on a cosmetic stamp. One clause costs nothing; leaving the only unanchored write in
   // the family behind would just invite the next reader to copy it.
   const { error: stampErr } = await db.from('clients').update({ invited_at: new Date().toISOString() }).eq('id', clientId).eq('coach_id', currentUser.id)
-  if (stampErr) log.error('sendClientInvite', 'failed to stamp invited_at', stampErr)
+  if (stampErr) log.quiet('sendClientInvite', 'failed to stamp invited_at', stampErr)
 
   btn.textContent = '✓ Invite sent'
   btn.style.color = 'var(--success-fg)'
@@ -4794,7 +4794,12 @@ async function renderSettings(el) {
 
     </div>
   `
+  const scrollTo = _settingsScrollTo
+  _settingsScrollTo = ''
+  if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView()
 }
+
+let _settingsScrollTo = ''      // the id of the Settings card to open at, set by whoever sends the person there; used once
 
 // ─── Settings: error reports (owner) and Send feedback (everyone) ──────────────────────────────────
 // See ERROR CAPTURE at the top of app-core.js for what a report holds and why. Both cards are styled by class,

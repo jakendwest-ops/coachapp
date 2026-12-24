@@ -1,0 +1,40 @@
+name: Daily site check
+
+# Once a day: is the live site serving the last release, and is its database answering? A failed run is the alarm: GitHub emails the person who last
+# edited the schedule below, if their notification settings allow it (github.com > Settings > Notifications > Actions).
+#
+# Read-only: no secrets, no sign-in, nothing written. The log is public and names no person, row or key.
+# GitHub switches schedules off in a public repo after 60 days with no activity. Turn it back on in the Actions tab.
+on:
+  schedule:
+    - cron: '23 6 * * *'      # 06:23 UTC. Not on the hour: GitHub delays or drops runs then.
+  workflow_dispatch:
+    inputs:
+      fail_on_purpose:
+        description: 'Check an address that does not exist, to prove a failure is reported'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ inputs.fail_on_purpose && 'Live site and database (failing on purpose)' || 'Live site and database' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SITE: ${{ inputs.fail_on_purpose && 'https://jakendwest-ops.github.io/coachapp-no-such-site' || 'https://jakendwest-ops.github.io/coachapp' }}
+      WAIT: ${{ inputs.fail_on_purpose && '0' || '900' }}      # a release going out at this moment gets 15 minutes to arrive
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version-file: .nvmrc
+      - name: The site serves the last release
+        run: node scripts/verify-live.mjs "$(git tag --list 'v*' --sort=-version:refname | head -n 1)" --base "$SITE" --wait "$WAIT"
+      - name: The database answers
+        if: always()      # a site that is up but not on the last release must not hide a broken database
+        run: node scripts/site-check.mjs --base "$SITE"

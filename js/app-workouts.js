@@ -4443,7 +4443,7 @@ function _rememberExerciseMetricType(libId, metricType) {
   // .select('id'): a client's update matches no row and returns no error, so only a row that came back is copied into the kept library.
   db.from('exercises').update({ metric_type: metricType }).eq('id', libId).eq('coach_id', currentUser.id).select('id')
     .then(({ data, error }) => {
-      if (error) { log.error('_rememberExerciseMetricType', 'update failed', error); return }
+      if (error) { log.quiet('_rememberExerciseMetricType', 'update failed', error); return }
       const kept = (data || []).length ? _exerciseLibCache?.rows.find(r => r.id === libId) : null
       if (kept) kept.metric_type = metricType   // the picker's next open defaults to it without a re-read
     })
@@ -5956,8 +5956,8 @@ async function deleteTemplate(id) {
   const coachId = await _resolveTemplateOwnerCoachId()
   log.info('deleteTemplate', 'deleting template', { id })
   const { data, error } = await db.from('workout_templates').delete().eq('id', id).eq('coach_id', coachId).select()
-  if (error) { log.error('deleteTemplate', 'delete failed', error); return }
-  if (!data?.length) { log.error('deleteTemplate', 'no rows deleted — permission denied or already gone', { id }); return }
+  if (error) { log.error('deleteTemplate', 'delete failed', error); showToast('Could not delete this workout. Please try again.', 'error'); return }
+  if (!data?.length) { log.error('deleteTemplate', 'no rows deleted — permission denied or already gone', { id }); showToast('This workout could not be deleted. It may already be gone.', 'error'); return }
   log.ok('deleteTemplate', 'template deleted', { id })
   closeModal('edit-template-modal')
 

@@ -23,10 +23,7 @@ so check `docs/bugs/` and `docs/releases/` first.
   different queries, so for a renamed lift they could in principle disagree. If a full card per exercise proves too long a scroll on a real
   history, `_fetchExerciseSessions` is the building block for loading one on demand.
 - **Dashboard rework (2026-10-04):** the coach's Today card is logged-only ("2 of 5 done" needs a new database view of what was PLANNED, SQL for Jake);
-  the coach page's logs and weigh-ins are scoped by the `clients` read the API cuts at 200 rows; and the rework left handlers with no caller
-  (`showClientPBForm`, `saveClientPB`, `showGoalProgressForm`, `saveGoalProgress`, `toggleClientMilestone`, `showClientWeightForm`, and in
-  `app-core.js` `_pbFormHtml`, `_PB_FORM_CATEGORIES`, `_pbUnitOptions`, `_pbSyncUnits`). Remove them together with the tests that pin their
-  ownership checks (`tests/own-client-writes-2026-08-21.spec.js`), not one at a time.
+  the coach page's logs and weigh-ins are scoped by the `clients` read the API cuts at 200 rows.
 - **Carried from the 2026-10-04 pre-push review (non-blocking, none fixed):** the "Up next" button puts
   raw uuids in its inline handler; the Stats sheet matches history by NAME only while the Last time panel matches by exercise id first;
   "View as client" works only on the dashboard ([row](bugs/2026-10-04-view-as-client-only-works-on-the-dashboard.md)); `_renderMetricChart` leaves
@@ -60,7 +57,7 @@ priority order:
 - **No transactions on the programme lifecycle, half done.** Assign, restart and clone are one `assign_program()` transaction (shape in
   [archive/decisions-2026-09-26-to-2026-10-04.md](archive/decisions-2026-09-26-to-2026-10-04.md), 2026-09-27), with the first fault-injection spec.
   `deleteProgram` and `deletePhaseWeek` are still browser-orchestrated chains; `deletePhaseWeek` only touches the client copies the current view may
-  touch, which the database cannot see, so it needs its own design. `_cloneProgramForClient` has no app caller but four older specs still call it.
+  touch, which the database cannot see, so it needs its own design.
 - **Escaping is opt-in** (181 `innerHTML` writes, stored XSS x8): an auto-escaping `html` tagged template, ratcheted.
 - **`dbq()` at 8% adoption** (26 of 318 `db.from` calls), and raw writes whose `error` is ignored never reach the error-report card: make it
   mandatory with a ratchet, or delete it.

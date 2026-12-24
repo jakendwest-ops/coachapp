@@ -1,62 +1,4 @@
-﻿function showClientPBForm(clientId) {
-  const form = document.getElementById('client-pb-form')
-  if (!form) return
-  form.style.display = form.style.display === 'none' ? 'block' : 'none'
-}
-
-async function saveClientPB(clientId) {
-  const errorEl  = document.getElementById('cpb-error')
-  // Every field read through the optional chain. This function was called from THREE forms (two since
-  // 2026-09-19, when the Progress → Benchmarks tab that hosted the third was deleted) and used to
-  // read #cpb-notes unconditionally — the SOLO dashboard's copy never rendered it, so saving a PB from
-  // your own dashboard threw a TypeError before the insert and reported nothing at all. Every form now
-  // comes from _pbFormHtml (app-core.js), but a missing element must degrade, not explode: this
-  // function cannot see which form invoked it.
-  const val = (id) => document.getElementById(id)?.value ?? ''
-  const name     = val('cpb-name').trim()
-  const category = val('cpb-category')
-  const unit     = val('cpb-unit').trim()
-  const value    = _perfParseValue(val('cpb-value'), unit)      // 22:50 for a time (app-progress.js), a plain number otherwise
-  const date     = val('cpb-date')
-  const notes    = val('cpb-notes').trim()
-
-  if (!errorEl) { log.error('saveClientPB', 'no error element — form not mounted'); return }
-  if (!name || isNaN(value) || !unit || !date) { errorEl.textContent = _perfIsTime(unit) && val('cpb-value').trim() ? 'Enter the time as minutes:seconds, e.g. 22:50.' : 'Name, value, unit and date are required.'; return }
-
-  // The unit must belong to the chosen category. It was a free-text box, which is how one real
-  // account ended up with `Kg` (matching nothing in _PERF_UNIT_BASE, so it falls through unconverted)
-  // and a cardio row whose unit was `5km` — a distance, with the value holding seconds. The form now
-  // offers a category-driven dropdown; this is the backstop for anything that bypasses it.
-  const allowed = (typeof PERF_CATEGORIES !== 'undefined' ? PERF_CATEGORIES : []).find(c => c.id === category)?.units
-  if (allowed?.length && !allowed.includes(unit)) {
-    errorEl.textContent = `Unit must be one of: ${allowed.join(', ')}`
-    return
-  }
-  errorEl.textContent = ''
-
-  // Deliberately AFTER input validation, not before. Authorization-first reads tidier, but two
-  // existing tests (in pb-consolidation-2026-08-17.spec.js: "saving from a form with NO notes field
-  // does not throw" and "a unit that does not belong to the category is rejected") drive this
-  // function with a dummy client id precisely to exercise the validation path without an insert, and the guard's
-  // job is to stop the WRITE. For a real caller the id is always their own, so ordering changes
-  // nothing they see; the only thing authz-first would hide is 'these fields are required',
-  // which is not a disclosure worth breaking two tests' stated intent for.
-  if (!(await _verifyClientAccess('saveClientPB', clientId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
-  const row = { client_id: clientId, logged_by: currentUser.id, category, name, value, unit, date }
-  if (notes) row.notes = notes
-
-  log.info('saveClientPB', 'inserting', { clientId: row.client_id, date: row.date })
-  const { error } = await db.from('performance_logs').insert(row)
-  if (error) { log.error('saveClientPB', 'insert failed', error); errorEl.textContent = error.message; return }
-
-  log.ok('saveClientPB', 'PB logged', { clientId: row.client_id, date: row.date })
-  showToast('PB logged ✓', 'success', 2000)
-  // The form only lives on the two dashboards now (client vs solo) — the My Progress → Benchmarks tab
-  // that used to host a third copy was deleted 2026-09-19 — so the redraw is always the dashboard.
-  _renderOwnDashboard()   // shared helper (app-core.js)
-}
-
-// The three client self-service writes (saveClientPB / saveClientCheckIn / saveClientWeight) route
+﻿// The client self-service writes (saveClientCheckIn / saveClientWeight) route
 // through _verifyClientAccess (app-core.js) -- the SAME helper the app-progress and app-runner
 // writes use. They briefly had their own strict "clientId must equal my own client record" copy.
 // Two things were wrong with that, both found by pre-push review, both worth keeping written down:
@@ -120,7 +62,7 @@ async function saveClientWeight(clientId) {
   showToast('Weight logged ✓', 'success', 2000)
   // Refresh whichever view is actually showing this form — the client/solo My Progress page
   // (progress-tab-content) or the correct Dashboard (client vs solo) — same fix shape as
-  // saveClientPB earlier this session, which had the identical wrong-dashboard bug.
+  // a sibling form (since removed), which had the identical wrong-dashboard bug.
   const progressEl = document.getElementById('progress-tab-content')
   if (progressEl) renderProgressWeight(progressEl)
   else _renderOwnDashboard()   // shared helper (app-core.js) — was correct but hand-rolled here

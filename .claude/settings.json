@@ -1,6 +1,6 @@
 {
   "enabledPlugins": {
-    "context-mode@context-mode": true,
+    "context-mode@context-mode": false,
     "superpowers@claude-plugins-official": false
   },
   "hooks": {

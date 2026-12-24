@@ -46,7 +46,7 @@ Each has its own `?v=N` on its `<script>` tag in `index.html`; the pre-commit ho
 
 - **app-core** — auth, app shell, routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`, the `db` client, `_getCurrentClientId`).
 - **app-dashboard** — the three role dashboards (coach / client / solo).
-- **app-clients** — client list + profile tabs; PB / weight / check-in forms.
+- **app-clients** — client list + profile tabs; weight / check-in forms.
 - **app-programs** — programmes, phases, periodization, assign & clone to clients, client-programme views.
 - **app-calendar-goals** — calendar and goals.
 - **app-workouts** — workout templates / library, the template editor, session-detail drawer.
