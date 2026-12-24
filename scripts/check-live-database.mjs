@@ -11,7 +11,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { rpcCalls, probePath, readAnswer } from './lib/live-functions.mjs'
+import { appCalls, askAbout } from './lib/live-functions.mjs'
 import { summariseSuite } from './lib/github-suite.mjs'
 
 const { constantsOf, LIVE_REF } = createRequire(import.meta.url)('./lib/supabase-target.cjs')
@@ -19,27 +19,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SPECS = ['tests/template-draft-save-2026-09-13.spec.js', 'tests/rpe-e2e-roles-2026-10-01.spec.js']
 const stop = (why) => { console.log(`  [FAIL] live database: ${why}`); process.exit(1) }
 
-const sources = fs.readdirSync(path.join(ROOT, 'js')).filter(f => f.endsWith('.js')).map(f => [f, fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')])
-const { url, key } = constantsOf(sources.find(([f]) => f === 'app-core.js')[1])
+const { url, key } = constantsOf(fs.readFileSync(path.join(ROOT, 'js', 'app-core.js'), 'utf8'))
 if (url !== `https://${LIVE_REF}.supabase.co` || !key) stop('js/app-core.js does not point at the live project')
 
-const calls = new Map(sources.flatMap(([f, src]) => rpcCalls(src, `js/${f}`)).map(c => [`${c.name}(${c.args})`, c]))
-if (!calls.size) stop('no database function calls were found in js/, which cannot be right')
-for (const call of calls.values()) {
-  let status, body
-  const address = probePath(call)
-  try {
-    const res = await fetch(url + address, { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) })
-    status = res.status
-    body = await res.json()
-  } catch (e) { stop(`could not ask about ${call.name} (${e.name})`) }
-  const verdict = readAnswer(call, status, body)
-  if (!verdict.ok) stop(verdict.why)
-}
-console.log(`  live database: all ${calls.size} functions the app calls are there, with the same arguments`)
+const calls = appCalls(path.join(ROOT, 'js'))
+const verdict = await askAbout(calls, { url, key, where: 'live' })
+if (!verdict.ok) stop(verdict.why)
+console.log(`  live database: all ${calls.length} functions the app calls are there, with the same arguments`)
 
 if (!process.argv.includes('--functions-only')) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^E2E_/.test(k)))   // the live project, whatever the shell says
+  // The live project by name, whatever the shell says. No other script here sends tests to it (scripts/lib/supabase-target.cjs).
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(E2E_|BASE_URL$)/.test(k))), E2E_TARGET: 'live' }
   const run = spawnSync('npx', ['playwright', 'test', ...SPECS, '--reporter=list'], { cwd: ROOT, env, shell: true, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   const s = summariseSuite(run.stdout || '')
   if (run.status !== 0 || !s.passed || s.failed || s.skipped) {

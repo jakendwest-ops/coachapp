@@ -55,12 +55,10 @@ Two Edge Functions, `invite-client` and `invite-solo-user`: copies in `supabase/
 Playwright E2E (`tests/`) plus a Node-native unit layer (`tests-node/`, `node --test`) for pure logic. Current counts: the
 latest release receipt (`.release-receipt.json`), not this file.
 
-The suite runs single-worker/sequential (shared Supabase test-account auth state), with a
-global-setup that asserts the preview server is real, is CoachApp, and is serving **this**
-checkout, and a global-teardown that reports (without failing on) leftover `[E2E]`-tagged fixture
-rows. That last assertion exists because `.claude/launch.json` is git-tracked: a worktree used to
-inherit the main checkout's server root and test code its author never wrote (2026-09-30, see
-[the decisions archive](archive/decisions-2026-09-26-to-2026-10-04.md)).
+Tests use the separate test database `coachapp-test` (`.env.test`, port 3002). `E2E_TARGET=live` is for a short check: three named spec
+files at most (`scripts/lib/supabase-target.cjs`). One worker by default. Global-setup asserts the server serves **this** checkout
+([why](archive/decisions-2026-09-26-to-2026-10-04.md)) and the test database is awake with every function the app calls;
+global-teardown reports leftover `[E2E]` rows.
 
 `_estimate1RM` (`app-workouts.js`) is RPE-aware: given an effort value it reads the RTS/Tuchscherer
 reps x RPE -> %1RM chart instead of Epley, which assumes every set went to failure. The chart itself

@@ -63,7 +63,7 @@ if (violations.length) {
   for (const f of violations) console.log(`    ${f}`)
   console.log(`
     Rows a spec creates must carry "${TAG}" in a name/title/full_name, or
-    scripts/reap-e2e-debris.mjs can never find them and they accumulate in the live database
+    scripts/reap-e2e-debris.mjs can never find them and they accumulate in the test database
     forever. Prefix the fixture name — e.g. name: \`${TAG}] my fixture \${Date.now()}\`.
     A tag inside a comment does not count.`)
   process.exit(1)

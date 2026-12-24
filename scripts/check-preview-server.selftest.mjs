@@ -30,6 +30,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
+process.env.E2E_TARGET = 'live'   // nothing here talks to a database, and 'test' would need .env.test, which GitHub's check does not have
 const { assertPreviewServer } = require('../tests/global-setup.js')
 
 const PORT = 34117 // deliberately NOT 3001 — this must never collide with a real preview server; nothing ever listens here

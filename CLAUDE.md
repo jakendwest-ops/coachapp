@@ -28,7 +28,8 @@ Live: https://jakendwest-ops.github.io/coachapp
 
 - **Plain vanilla JavaScript** (ES6+). **No TypeScript, no framework, no build step:** `index.html` loads `css/main.css` and `js/`.
 - **Supabase** (Postgres + RLS + Auth + Storage), `supabase-js` v2, project `avilxuiacmtgeoxxhfhc` (eu-west-1). SQL in `scripts/`.
-- **Tests:** Playwright E2E (`npm test`) and `node:test` for pure functions (`tests-node/*.test.mjs`, `npm run test:unit`).
+- **Tests:** Playwright E2E (`npm test`) and `node:test` for pure functions (`tests-node/*.test.mjs`, `npm run test:unit`). Browser tests
+  use the test database `coachapp-test`, never the live one; `E2E_TARGET=live` allows up to three named spec files (`scripts/lib/supabase-target.cjs`).
 - **Deploy: a `v*` tag → GitHub Actions → GitHub Pages.** Pushing to master does not deploy; a push runs the static checks
   only, so master can hold a browser regression. Committing straight to master is normal.
 - **Release: `node scripts/release.mjs vYYYY.MM.N --push`.** Write and commit `docs/releases/<version>.md` from `TEMPLATE.md`
@@ -36,7 +37,7 @@ Live: https://jakendwest-ops.github.io/coachapp
   `multi-agent-review` saw this code, `checks.sh` passes and the full suite is green; it pushes the tag only after GitHub's
   check is green. Then confirm with `gh run list --limit 4` and `node scripts/verify-live.mjs <tag>`. It takes about 20 min
   start to live (the suite runs on GitHub, `suite.yml`), so run it in the background; `--laptop` runs the suite here (about 1.6 h, `timeout: 7200000`). After
-  SQL goes live, update its database copy: `scripts/make-temp-db-load.mjs`. Solo-view specs use `soloReady()`
+  SQL goes live, run it on `coachapp-test` too and update GitHub's copy: `scripts/make-temp-db-load.mjs`. Solo-view specs use `soloReady()`
   (`tests/helpers.js`); a throwaway probe runs with `-c playwright.probe.config.js`.
 
 ## The 9 modules (`js/`)

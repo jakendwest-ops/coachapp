@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ════════════════════════════════════════════════════════════════════════════════════════════════
-// Reap leftover [E2E] fixture rows from the live database.
+// Reap leftover [E2E] fixture rows from the test database, or from the live one when E2E_TARGET=live.
 //
 //   node scripts/reap-e2e-debris.mjs            → DRY RUN. Counts only. Deletes nothing.
 //   node scripts/reap-e2e-debris.mjs --delete   → actually deletes.
@@ -12,7 +12,7 @@
 // files", gets worse deep into a long run, and disappears when a spec is run in isolation. One
 // incident left 242 rows behind; 39 were reaped the day this was written.
 //
-// SAFETY GUARDS, because this deletes from PRODUCTION:
+// SAFETY GUARDS, because this can delete from PRODUCTION:
 //   1. Dry run by default. It cannot delete unless you pass --delete.
 //   2. It signs in as the E2E TEST ACCOUNT and deletes through PostgREST, so RLS applies. It is
 //      incapable of touching a row that account does not own. This is the strongest guard and the
@@ -41,7 +41,7 @@ import { createClient } from '@supabase/supabase-js'
 import target from './lib/supabase-target.cjs'
 import { TAG_PREFIXES, prefixesFor, likePattern, isDebrisName } from './lib/debris-patterns.mjs'
 
-target.loadEnv()   // E2E_TARGET=test reads .env.test instead of .env
+target.loadEnv()   // .env.test, or .env when E2E_TARGET=live
 
 const DELETE = process.argv.includes('--delete')
 const AGE_HOURS = Number(process.env.REAP_AGE_HOURS ?? 2)
@@ -100,10 +100,12 @@ if (!url || !key) {
   process.exit(1)
 }
 
+console.log(`Database: ${target.targetIsTest() ? 'TEST' : 'LIVE'} (${url})`)
+
 // REAP_WORKER picks which parallel worker's coach account to clean (0 = the plain PT_EMAIL, as before).
 const { email, password } = target.account('PT', Number(process.env.REAP_WORKER || 0))
 if (!email || !password) {
-  console.error('PT_EMAIL / PT_PASSWORD are not set (.env). Refusing to run — with no session, RLS')
+  console.error('PT_EMAIL / PT_PASSWORD are not set in this database\'s env file. Refusing to run — with no session, RLS')
   console.error('would not scope anything and guard 2 would be absent.')
   process.exit(1)
 }

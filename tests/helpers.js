@@ -1,4 +1,4 @@
-// .env, or .env.test when E2E_TARGET=test (scripts/lib/supabase-target.cjs). The accounts are looked up per login, by parallel worker:
+// .env.test, or .env when E2E_TARGET=live (scripts/lib/supabase-target.cjs). The accounts are looked up per login, by parallel worker:
 // worker 0 keeps PT_EMAIL / PT_PASSWORD and friends, worker i > 0 reads the same names with _i appended.
 const { loadEnv, account } = require('../scripts/lib/supabase-target.cjs')
 loadEnv()

@@ -22,8 +22,8 @@ npm run test:unit                        # pure-function tests; no browser or lo
 npm test                                 # end-to-end suite; needs test accounts, see below
 ```
 
-The preview server answers only on your own machine. The end-to-end suite starts its own server and signs in to a real Supabase project, so copy
-`.env.example` to `.env` and fill in your own test accounts first. It is slow: a full run takes the better part of an hour.
+The preview server answers only on your own machine. The end-to-end suite starts its own server and signs in to a separate test
+database, so copy `.env.example` to `.env.test` and fill it in first. It is slow: a full run takes about an hour and a half on one computer.
 
 ## Where to read next
 

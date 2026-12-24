@@ -5,17 +5,18 @@ description: Run the Playwright E2E test suite and report results in plain Engli
 
 # Run Playwright tests
 
-## Step 1 — Ensure the local server is running
+## Step 1 — Know which database
 
-The tests hit `http://localhost:3001`. Confirm it's up and serving the right app:
+Tests start their own server on `http://localhost:3002` and use the separate test database `coachapp-test`. The first line of the run says
+which: `[e2e] target: TEST database ...`. If it stops with "NOT ANSWERING", the free project is paused: ask Jake to restore it in the
+Supabase dashboard. "NOT READY" means a SQL script was not run there. Never point a long run at the live database instead.
 
-```bash
-curl -s http://localhost:3001/ | grep -o '<title>[^<]*</title>'   # must be <title>CoachApp</title>
-```
+The live database takes a short check only, up to three spec files named in full:
+`E2E_TARGET=live npx playwright test tests/rls-audit.spec.js`, in Bash, where the setting ends with the command. (Left behind in a
+PowerShell window it would also send the seed and the clean-up script to the live database.)
 
-If it isn't, start it via the `run-coachapp` skill first. (A mass failure — most/all tests red — is almost
-always a dead server, not a code regression. Check this before diagnosing anything else; it cost a whole
-false investigation on 2026-07-08.)
+(A mass failure, most or all tests red, is almost always the server or the database, not a code regression. Check that first; it cost a
+whole false investigation on 2026-07-08.)
 
 ## Step 2 — Run the suite
 
@@ -24,7 +25,8 @@ cd C:\Users\jaken\coachapp
 npm test
 ```
 
-Timeout: allow up to 3 minutes. Tests run headless with retries: 1.
+The whole suite takes about 1.6 hours here; name the spec files you need, or let GitHub run it (`suite.yml`, about 15 minutes).
+Tests run headless with retries: 1.
 
 ## Step 3 — Report results
 
@@ -71,7 +73,7 @@ held live account passwords in plaintext until 2026-07-13 (when it lived at `~/.
 before moving into this repo 2026-09-16 — the same rule applies wherever the file lives).
 `os-lint`'s `skills-pii` check now goes RED on any email or UUID in any skill.
 
-If tests fail at login, run `node scripts/seed-test-data.js` to recreate the accounts.
+If tests fail at login, run `node scripts/create-test-logins.mjs`, then `node scripts/seed-test-data.js` (both use the test database).
 
 ## Key files
 

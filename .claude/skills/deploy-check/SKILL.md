@@ -36,7 +36,7 @@ Do not skip because "the grep scan was clean" — they check different things.
 
 ## 3. Playwright suite
 
-Run `/playwright` (or `npm test` in `C:\Users\jaken\coachapp`).
+Run `/playwright` (or `npm test` in `C:\Users\jaken\coachapp`). It uses the test database; §5 and §5b below ask the LIVE one, on purpose.
 
 - ✅ PASS if the whole suite passes with no console error annotations — read the actual total from the run output, do not assume a fixed count (the suite grows; it was 56 as of 2026-07-03)
 - ⚠️ NEEDS ATTENTION if flaky tests (passed on retry) — note which ones
@@ -60,8 +60,10 @@ Go to: Supabase dashboard → project `avilxuiacmtgeoxxhfhc` → Authentication 
 
 ## 5. RLS — run the behavioural audit (NOT a pg_policies grep)
 
-```
-cd C:\Users\jaken\coachapp && npx playwright test rls-audit.spec.js
+In Bash, from the repo folder:
+
+```bash
+E2E_TARGET=live npx playwright test tests/rls-audit.spec.js
 ```
 
 - ✅ PASS if all probes green **including the SELF-TEST** (see below)
@@ -92,8 +94,10 @@ So the audit is **behavioural**: it logs in as each tenant and actually attempts
 
 ## 5b. Storage — run the behavioural probe (NOT a `buckets.public` read)
 
-```
-cd C:\Users\jaken\coachapp && npx playwright test storage-privacy.spec.js
+In Bash, from the repo folder:
+
+```bash
+E2E_TARGET=live npx playwright test tests/storage-privacy.spec.js
 ```
 
 - ✅ PASS if both tests green

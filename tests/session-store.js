@@ -18,7 +18,7 @@ const fs = require('fs')
 const path = require('path')
 
 const DIR = path.join(__dirname, '.sessions')
-const { account, workerIndex } = require('../scripts/lib/supabase-target.cjs')
+const { account, workerIndex, baseUrl } = require('../scripts/lib/supabase-target.cjs')
 
 // Written by capture, read by inject. Deliberately NOT in git: these are real access tokens for the
 // test accounts. tests/.sessions/ is in .gitignore.
@@ -47,8 +47,7 @@ async function refreshIfOld (page, role, saved) {
     const who = ENV_ROLE[role] ? account(ENV_ROLE[role]) : null
     const browser = page.context().browser()
     if (!who || !browser || !who.email || !who.password) return saved
-    const base = process.env.BASE_URL || 'http://localhost:3001' // same default as tests/global-setup.js
-    if (!(await captureSession(browser, base, role, who.email, who.password))) return saved
+    if (!(await captureSession(browser, baseUrl(), role, who.email, who.password))) return saved
     return JSON.parse(fs.readFileSync(fileFor(role), 'utf8'))
   } catch {
     return saved

@@ -21,6 +21,7 @@ Supabase project (many specs use fixed fixture names, so two tests at once would
 - `scripts/lib/supabase-target.cjs` is the one place that decides the project and the worker's accounts.
 - The shipped app is untouched. `scripts/preview-server.mjs` rewrites the two constants in `js/app-core.js` as it serves them;
   `tests/global-setup.js` compares the served bytes with the same rewrite, so a reused server still pointed at the live project is refused.
+- **Since 2026-12-24 the test project is the default** and `E2E_TARGET=live` must be asked for (three named spec files at most).
 - `E2E_TARGET=test` reads `.env.test` **instead of** `.env`, so live accounts can never mix with the test project. `E2E_ENV_FILE` names another file.
 - Refused at config load: a test URL that is the live project, a key that is not `anon`, a key from another project, `E2E_WORKERS` above 1
   without `E2E_TARGET=test`, a worker with no accounts of its own.
@@ -37,7 +38,7 @@ PT_EMAIL / PT_PASSWORD / CLIENT_EMAIL / CLIENT_PASSWORD / PT2_EMAIL / PT2_PASSWO
 PT_EMAIL_1 ... PT2_PASSWORD_1                                                         # worker 1, and so on
 ```
 
-Run: `$env:E2E_TARGET='test'; $env:E2E_WORKERS='2'; npx playwright test` (PowerShell).
+Run: `$env:E2E_WORKERS='2'; npx playwright test` (PowerShell).
 
 ## Risks and limits
 

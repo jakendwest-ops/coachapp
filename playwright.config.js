@@ -4,18 +4,19 @@ const fs = require('fs')
 const path = require('path')
 const supabaseTarget = require('./scripts/lib/supabase-target.cjs')
 
-// E2E_TARGET=test points the whole run at the separate test Supabase project and reads .env.test instead of .env; E2E_WORKERS=N runs N
-// parallel workers, each with its own account set. Both are opt-in (nothing set = the live project, one worker, exactly as before). Loaded
-// FIRST so the webServer command and every worker process inherit the right environment. See scripts/lib/supabase-target.cjs.
+// Tests use the separate test database (.env.test). E2E_TARGET=live is for a short check of the live one: up to three spec files, named.
+// E2E_WORKERS=N runs N parallel workers, each with its own account set (test database only). Loaded FIRST so the webServer command and every
+// worker process inherit the right environment. See scripts/lib/supabase-target.cjs.
+process.env.E2E_TARGET = supabaseTarget.targetName()   // written out for every child process; an unknown value stops here
+supabaseTarget.assertRunAllowed()
 supabaseTarget.loadEnv()
 supabaseTarget.parseTarget()                 // a bad or half-set target stops the run here, before anything starts
 const WORKERS = supabaseTarget.workerCount() // more than 1 outside the test project is refused here
 
 // The preview-server command lives in ONE place: .claude/launch.json. Copying it in here would be
 // two fields carrying one fact, and they would drift the first time either is edited.
-// BASE_URL moves the whole run to another port (e.g. when :3001 is held by the plain preview server, which has the LIVE address in it; global-setup refuses
-// that one for a test-project run). Default unchanged.
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3001'
+// BASE_URL moves the whole run to another port. The default is 3002, and 3001 for a live run (the preview server there serves the live app).
+const BASE_URL = supabaseTarget.baseUrl()
 
 function previewServerCommand () {
   // CI runs on Linux, where launch.json's PowerShell HttpListener cannot start at all. The override
@@ -24,7 +25,7 @@ function previewServerCommand () {
   // equivalent (python3 -m http.server). Without this the e2e job cannot boot the app under test.
   if (process.env.PREVIEW_SERVER_CMD) return process.env.PREVIEW_SERVER_CMD
   // The test project needs the server that rewrites js/app-core.js (launch.json's PowerShell server cannot): scripts/preview-server.mjs.
-  if (supabaseTarget.targetIsTest()) return `node scripts/preview-server.mjs . ${new URL(BASE_URL).port || 3001}`
+  if (supabaseTarget.targetIsTest()) return `node scripts/preview-server.mjs . ${new URL(BASE_URL).port || 80}`
 
   const p = path.join(__dirname, '.claude', 'launch.json')
   let cfg
@@ -78,7 +79,7 @@ module.exports = defineConfig({
   globalTeardown: require.resolve('./tests/global-teardown.js'),
 
   fullyParallel: false,      // tests inside ONE spec file stay in order; whole files are spread across workers
-  // One worker by default — prevents Supabase contention between test files on the live project. E2E_WORKERS=N (test project only) gives each worker its own accounts.
+  // One worker by default — prevents contention between test files. E2E_WORKERS=N (test database only) gives each worker its own accounts.
   workers: WORKERS,
   retries: 1,
   timeout: 60000,
@@ -91,6 +92,7 @@ module.exports = defineConfig({
     screenshot: 'only-on-failure',
     trace: 'on-first-retry',
     video: 'retain-on-failure',
+    launchOptions: supabaseTarget.browserOptions(),   // a last wall behind the checks in global-setup
   },
   projects: [
     // devices['Desktop Chrome'] carries its own viewport (1280x720), which silently overrode a

@@ -1,4 +1,4 @@
-// Preconditon for the whole suite: :3001 must be serving CoachApp SPECIFICALLY.
+// Preconditon for the whole suite: the preview server must be serving CoachApp SPECIFICALLY.
 //
 // Why this exists (2026-08-29). A full-suite run against a dead :3001 produced 39 identical
 // `ERR_CONNECTION_REFUSED` failures, which read exactly like a catastrophic regression — it took a
@@ -17,9 +17,7 @@
 // and every spec quietly falls back to the form login -- the speed-up would be claimed and not
 // delivered. Caught on the first probe run, which reported "captured 0/3" rather than staying silent.
 const supabaseTarget = require('../scripts/lib/supabase-target.cjs')
-supabaseTarget.loadEnv()   // .env, or .env.test when E2E_TARGET=test
-
-const DEFAULT_BASE = 'http://localhost:3001'
+supabaseTarget.loadEnv()   // .env.test, or .env when E2E_TARGET=live
 
 // The index.html THIS checkout expects to be served. In a git worktree __dirname is the worktree's
 // tests/, so this resolves to the worktree's own index.html — which is the entire point of the
@@ -41,7 +39,7 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
     throw new Error(
       `\n\nPREVIEW SERVER UNREACHABLE at ${base}\n` +
       `This is NOT a test failure — no test has run yet.\n` +
-      `Start the CoachApp entry in .claude/launch.json, or let Playwright's webServer start it.\n` +
+      `Playwright starts its own server when nothing listens there, so nothing needs starting by hand.\n` +
       `Underlying error: ${err.message}${err.cause ? ` (${err.cause.code || err.cause.name}: ${err.cause.message})` : ''}\n`
     )
   }
@@ -102,12 +100,9 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
       `    ${vers(local) || '(no module version tags found)'}\n` +
       `  being served  :\n` +
       `    ${vers(body) || '(no module version tags found)'}\n\n` +
-      `Usual cause: running from a git worktree while .claude/launch.json points at another root.\n` +
-      `The server prints the directory it serves on startup — check that line, or set\n` +
-      `PREVIEW_SERVER_CMD to a PLAIN static server rooted in this directory — \`node scripts/preview-server.mjs . 3001\`\n` +
-      `is one that refuses dotfiles and binds loopback only (one that injects a\n` +
-      `live-reload snippet — live-server, browser-sync, vite — serves bytes that differ from the files\n` +
-      `and will trip this same check).\n`
+      `Usual cause: a server already listening there that serves another checkout. Stop it: Playwright then starts its\n` +
+      `own, rooted in this one. (A server that injects a live-reload snippet — live-server, browser-sync, vite — serves\n` +
+      `bytes that differ from the files and trips this same check.)\n`
     )
   }
 
@@ -132,7 +127,8 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
   // index.html yields the nine modules and the stylesheet, so a pattern that has gone blind fails there.
   if (!refs.length) console.log('  [preview-server] WARNING: no js/ or css/ references found in index.html — the module comparison compared NOTHING.')
   const different = []
-  // E2E_TARGET=test: the server rewrites js/app-core.js to the TEST project, so this checkout's copy is rewritten the same way before
+  let otherDatabase = ''
+  // A test-database run: the server rewrites js/app-core.js to the TEST project, so this checkout's copy is rewritten the same way before
   // comparing. A server still pointed at the live project (a reused one on this port) then differs and is refused -- the guard that stops a
   // "test" run from quietly driving the live database. Computed OUTSIDE the read's try/catch below: a bad target must stop the run, not be skipped as "unreadable".
   const testTarget = supabaseTarget.parseTarget()
@@ -148,11 +144,24 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
     try {
       const r = await fetch(`${base}/${rel}`)
       if (!r.ok) { different.push(`${rel} (server answered HTTP ${r.status})`); return }
-      if (norm(await r.text()) !== norm(mine)) different.push(rel)
+      const served = await r.text()
+      if (norm(served) !== norm(mine)) different.push(rel)
+      if (rel === 'js/app-core.js') {
+        const { url } = supabaseTarget.constantsOf(served)
+        if (url && url !== supabaseTarget.constantsOf(mine).url) otherDatabase = url
+      }
     } catch (err) {
       different.push(`${rel} (${err.message})`)
     }
   }))
+  // Never excused, not even by the flag below: older code is a choice, another database is a mistake.
+  if (otherDatabase) {
+    throw new Error(
+      `\n\nWRONG DATABASE: the server on ${base} serves an app that uses ${otherDatabase}, not this run's database.\n` +
+      `This is NOT a test failure: no test has run. Stop that server; Playwright then starts its own. One started by\n` +
+      `hand for a test run (scripts/preview-server.mjs, e.g. with OVERRIDE_DIR) needs E2E_TARGET=test.\n`
+    )
+  }
   // The ONE deliberate way past the module comparison: a red / neuter run serves this tree's index.html over an OLDER
   // copy of specific modules (scripts/preview-server.mjs OVERRIDE_DIR) to watch a test fail on the code it guards.
   // Opt-in by name, loud, and it excuses only the module bytes — never the index.html comparison above.
@@ -167,11 +176,9 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
       `This is NOT a test failure — the server is serving ${different.length} of ${refs.length} script/stylesheet file(s) that\n` +
       `differ from this checkout's, so every result would describe code you are not editing.\n\n` +
       different.map(f => `    ${f}`).join('\n') + '\n\n' +
-      `Usual cause: running from a git worktree while .claude/launch.json (or a server already\n` +
-      `listening on this port) points at another root. The server prints the directory it serves on\n` +
-      `startup. A plain static server rooted in this directory is the fix (\`node scripts/preview-server.mjs . 3001\`\n` +
-      `— loopback only, refuses dotfiles; do not write a throwaway one that binds every interface); one that injects a\n` +
-      `live-reload snippet serves bytes that differ from the files and will trip this check too.\n`
+      `Usual cause: a server already listening there that serves another checkout. Stop it: Playwright then starts its\n` +
+      `own, rooted in this one. (A server that injects a live-reload snippet serves bytes that differ from the files\n` +
+      `and trips this check too.)\n`
     )
   }
 }
@@ -259,7 +266,7 @@ async function captureSessions (base) {
   // refresh token was rotated, then failing somewhere unrelated.
   fs.rmSync(DIR, { recursive: true, force: true })
 
-  const browser = await chromium.launch()
+  const browser = await chromium.launch(supabaseTarget.browserOptions())
   try {
     const got = []
     for (const [role, email, password, w] of roles) {
@@ -308,17 +315,39 @@ async function reapDebris () {
   }
 }
 
+// Is the test database awake, and has it every function the app calls? A paused one would fail every test at sign-in, and a missing function reads
+// like broken code. Nothing here falls back to the live database.
+async function assertTestDatabase (target, { calls, get, pause } = {}) {
+  const { appCalls, askAbout } = await import('../scripts/lib/live-functions.mjs')
+  const verdict = await askAbout(calls || appCalls(require('path').join(__dirname, '..', 'js')), { url: target.url, key: target.key, where: 'test', get, pause })
+  if (verdict.ok) return
+  if (verdict.unreachable) {
+    throw new Error(
+      `\n\nTHE TEST DATABASE IS NOT ANSWERING (${verdict.why})\n` +
+      `This is NOT a test failure: no test has run, and nothing was sent to the live database.\n` +
+      `A free Supabase project is paused when nobody uses it for a while: open coachapp-test in the Supabase\n` +
+      `dashboard and restore it. If it is awake, check the internet connection.\n`
+    )
+  }
+  throw new Error(
+    `\n\nTHE TEST DATABASE IS NOT READY: ${verdict.why}\n` +
+    `This is NOT a test failure: no test has run.\n` +
+    `A function missing there: run its SQL script (scripts/) on coachapp-test too, in the Supabase dashboard.\n`
+  )
+}
+
 module.exports = async () => {
   // Cleared FIRST. The flag is set at the end of a successful setup and read by global-teardown; in a
   // long-lived process (npm run test:ui) a stale '1' from an earlier successful run would otherwise
   // survive into a later run whose setup fails, and the teardown would scan anyway.
   delete process.env.COACHAPP_SETUP_COMPLETE
-  const base = process.env.BASE_URL || DEFAULT_BASE
+  const base = supabaseTarget.baseUrl()
   // Said out loud on every run, so a transcript always shows which database it drove and with how many workers.
   const testTarget = supabaseTarget.parseTarget()
-  console.log(`  [e2e] target: ${testTarget ? `TEST project ${testTarget.ref}` : 'LIVE project'} · ${supabaseTarget.workerCount()} worker(s)`)
+  console.log(`  [e2e] target: ${testTarget ? `TEST database ${testTarget.ref}` : 'LIVE database'} · ${supabaseTarget.workerCount()} worker(s)`)
   // assertNoOverlappingCiRun() used to run here — retired 2026-09-27, see its definition above.
   await assertPreviewServer(base)
+  if (testTarget) await assertTestDatabase(testTarget)
   // Before any fixture exists.
   await reapDebris()
   // NO_SESSION_REUSE=1 forces every spec back onto the form login. Kept as an escape hatch for
@@ -339,3 +368,4 @@ module.exports = async () => {
 // A precondition nobody has watched fail is indistinguishable from one that does nothing.
 module.exports.assertPreviewServer = assertPreviewServer
 module.exports.moduleRefsOf = moduleRefsOf
+module.exports.assertTestDatabase = assertTestDatabase

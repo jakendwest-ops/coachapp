@@ -512,7 +512,7 @@ SAVED_IFS=$IFS; IFS='
 node scripts/check-fixture-tagging.mjs $SPEC_LIST; TAG_STATUS=$?
 set +f; IFS=$SAVED_IFS
 if [ "$TAG_STATUS" -ne 0 ]; then
-  fail "a spec creates rows it never tags -- they cannot be reaped and will accumulate in the live database."
+  fail "a spec creates rows it never tags -- they cannot be reaped and will accumulate in the test database."
 fi
 
 # -- 9h. Cross-module references must resolve, and must not read a const/let declared LATER --
@@ -899,7 +899,7 @@ else
   echo "Running Playwright smoke tests..."
   # (NO_CI_CHECK used to be set here to skip global-setup's CI-overlap refusal; that refusal was retired
   # 2026-09-27 along with CI's browser job, so there is nothing left to skip.)
-  if npx playwright test tests/runner.spec.js tests/solo-account.spec.js --reporter=line 2>&1; then
+  if E2E_TARGET=test npx playwright test tests/runner.spec.js tests/solo-account.spec.js --reporter=line 2>&1; then
     echo "  Playwright: passed"
   else
     echo ""

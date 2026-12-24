@@ -4,19 +4,20 @@
  * Safe to re-run — skips creation if accounts already exist.
  */
 
-// Usage:  node scripts/seed-test-data.js                                   the live project's three test accounts (as before)
-//         E2E_TARGET=test SEED_WORKER=1 node scripts/seed-test-data.js     the TEST project, worker 1's accounts (default worker 0)
+// Usage:  SEED_WORKER=1 node scripts/seed-test-data.js      the TEST project, worker 1's accounts (default worker 0)
+//         E2E_TARGET=live node scripts/seed-test-data.js    the live project's three test accounts
 // The logins must already exist (scripts/create-test-logins.mjs makes them in the test project).
 const fs = require('fs')
 const path = require('path')
 const target = require('./lib/supabase-target.cjs')
-target.loadEnv()   // .env, or .env.test when E2E_TARGET=test
+target.loadEnv()   // .env.test, or .env when E2E_TARGET=live
 const { createClient } = require('@supabase/supabase-js')
 
-// The project's URL and anon key are read out of the shipped app (the test project's pair when E2E_TARGET=test), not kept as a third hard-coded copy.
+// The project's URL and anon key are read out of the shipped app (the test project's pair unless E2E_TARGET=live), not kept as a third hard-coded copy.
 const { url: SUPABASE_URL, key: SUPABASE_KEY } = target.constantsOf(
   target.retarget(fs.readFileSync(path.join(__dirname, '..', 'js', 'app-core.js'), 'utf8'), target.parseTarget()))
-const WORKER = Number(process.env.SEED_WORKER || 0)   // which parallel worker's account set to seed
+console.log(`Database: ${target.targetIsTest() ? 'TEST' : 'LIVE'} (${SUPABASE_URL})`)
+const WORKER = Number(process.env.SEED_WORKER || 0)  // which parallel worker's account set to seed
 
 // The three test logins come from .env (git-ignored) and nowhere else. They were literals in this file
 // until 2026-10-18, and the repo is PUBLIC: the password of three real accounts in the live project sat in
@@ -36,7 +37,7 @@ const { email: PT2_EMAIL, password: PT2_PASSWORD } = target.account('PT2', WORKE
 const MISSING = Object.entries({ PT_EMAIL, PT_PASSWORD, CLIENT_EMAIL, CLIENT_PASSWORD, PT2_EMAIL, PT2_PASSWORD })
   .filter(([, v]) => !v).map(([k]) => k)
 if (MISSING.length) {
-  console.error('Seed needs these set in .env (see .env.example): ' + MISSING.join(', '))
+  console.error(`Seed needs these set in ${target.targetIsTest() ? '.env.test' : '.env'} (see .env.example): ` + MISSING.join(', '))
   process.exit(1)
 }
 
@@ -223,7 +224,7 @@ async function run() {
   // ── 5b. MASTER ACCOUNT rows (the TEST project only) ─────────────────────────
   // 63 spec files (207 uses) rely on the coach account having a PERSONAL record, window._soloClientId (js/app-core.js loadUserInfo). clients.user_id is UNIQUE
   // (clients_user_id_idx), so a login has ONE row: the coach's is the personal one (coach_id null), never also a coached self-row. On the live project it was made by
-  // hand, so this runs only for E2E_TARGET=test. Errors are reported, never swallowed.
+  // hand, so this runs only on the test database. Errors are reported, never swallowed.
   if (target.targetIsTest()) {
     console.log('\n[5b] Master account row')
     // A coached self-row (coach_id = own id) would take the login's only slot and leave no personal row: remove one if an earlier run made it.
@@ -442,7 +443,7 @@ async function run() {
   console.log(`  PT2 user id: ${pt2Id}`)
 
   // ── Done ────────────────────────────────────────────────────────────────────
-  console.log('\n✓ Seed complete. The suite reads PT_/CLIENT_/PT2_ EMAIL and PASSWORD from .env.\n')
+  console.log('\n✓ Seed complete. The suite reads PT_/CLIENT_/PT2_ EMAIL and PASSWORD from the same env file.\n')
   process.exit(0)
 }
 

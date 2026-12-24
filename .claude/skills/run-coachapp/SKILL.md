@@ -36,7 +36,7 @@ Serving *something* and serving the *right app* are different checks. Always ass
 ## 2. Drive the browser
 
 Use **Playwright**, via a throwaway spec. This reuses the real config (390×844 mobile-first viewport,
-`baseURL` localhost:3001) and the real login helpers — no new infrastructure, no auth to reinvent.
+its own server on localhost:3002 with the test database) and the real login helpers — no new infrastructure, no auth to reinvent.
 
 ```js
 // tests/_debug-adhoc.spec.js  — gitignored; DELETE IT when you're done
@@ -70,6 +70,6 @@ and the normal config finds **0 tests** in it even when named by path, so `-c pl
 
 ## Prerequisites
 
-- Supabase project `avilxuiacmtgeoxxhfhc` must be reachable (needs internet).
+- Internet. The preview on 3001 shows the LIVE app (project `avilxuiacmtgeoxxhfhc`); a probe uses the test database `coachapp-test`.
 - Sessions persist in `localStorage`; the helpers handle login. Credentials live in `tests/helpers.js` —
   never copy them into a skill file (`~/.claude` is pushed to GitHub; `os-lint` will go RED on it).

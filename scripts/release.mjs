@@ -24,7 +24,7 @@
 // THE FULL SUITE RUNS ON GITHUB since 2026-12-23 (.github/workflows/suite.yml: 10 to 14 minutes against about 1.6 h here), on exactly the
 // commit being released, so that commit has to be on GitHub first: --push pushes master before the suite (that never deploys); without it,
 // push master yourself. Those tests never touch the live database, so scripts/check-live-database.mjs checks it here meanwhile.
-// --laptop runs the suite on this computer against the live project instead, as before: for when GitHub cannot.
+// --laptop runs the suite on this computer against the hosted test database (coachapp-test) instead: for when GitHub cannot.
 //
 // ORDER WITH --push (2026-12-23: v2026.12.9 took 67 minutes, most of it the same checks again). The quick code checks run once, here, before
 // anything is pushed. Then, side by side: GitHub's full code checks and the full suite, and here the live database and what only this computer can check
@@ -98,7 +98,7 @@ const AUTO = '{{AUTO:VERIFICATION}}'
 
 // Runs the full suite, streaming it live AND keeping the output, so its result lines can go into the notes.
 const runSuite = () => new Promise((resolve) => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^E2E_/.test(k)))   // the live project, whatever the shell says
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(E2E_|BASE_URL$)/.test(k))), E2E_TARGET: 'test' }   // whatever the shell says
   const child = spawn('npm test', { shell: true, stdio: ['inherit', 'pipe', 'pipe'], env })
   let out = ''
   const on = (d) => { process.stdout.write(d); out += d }
@@ -411,7 +411,7 @@ if (suiteOk || onLaptop) {
 } else {
   let expected = 0
   try {
-    expected = listedTotal(execSync('npx playwright test --list', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }))
+    expected = listedTotal(execSync('npx playwright test --list', { env: { ...process.env, E2E_TARGET: 'test' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }))
     if (!expected) throw new Error('Playwright did not say how many tests there are')
   } catch (e) { fail('the GitHub suite could not be prepared', said(e)) }
   const started = failed ? null : startGithubSuite(head, layout)

@@ -56,7 +56,7 @@ npm run test:unit      # Node unit tests (tests-node/)
 ```
 
 Local preview server: `.claude/launch.json` (a static server on `http://localhost:3001`, which
-`playwright.config.js` reads). Test credentials come from `.env`.
+shows the live app). Tests start their own on 3002, with the test database and logins in `.env.test`.
 
 Before changing anything, read `CLAUDE.md` — the rules that must not break, and the standing behaviours.
 

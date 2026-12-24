@@ -3,7 +3,7 @@
 // right tool (a git worktree whose launch.json points elsewhere, a non-Windows machine, a red/neuter run).
 //
 //   node scripts/preview-server.mjs [root] [port]        root defaults to the cwd, port to $PORT or 3001
-//   PREVIEW_SERVER_CMD="node scripts/preview-server.mjs . 3001"  (what playwright.config.js starts for the suite)
+//   E2E_TARGET=test node scripts/preview-server.mjs . 3002       the app on the test database (playwright.config.js starts this for a run)
 //   OVERRIDE_DIR=<dir>   serve a file from <dir> INSTEAD of root when one exists at the same relative path — a red run
 //                        that serves this tree's index.html over an older copy of specific modules.
 //
@@ -24,10 +24,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import target from './lib/supabase-target.cjs'
 
-// E2E_TARGET=test: serve js/app-core.js pointed at the TEST Supabase project (see scripts/lib/supabase-target.cjs). The files on
-// disk are untouched. A bad target stops the server at start, not on the first request.
-if (target.targetIsTest()) target.loadEnv()
-const TARGET = target.parseTarget()
+// E2E_TARGET=test (playwright.config.js always writes it out): serve js/app-core.js pointed at the TEST Supabase project (see
+// scripts/lib/supabase-target.cjs). The files on disk are untouched. A bad target stops the server at start, not on the first request.
+// Started by hand with nothing set, this is a plain file server: the app as it is on disk, which is the live one.
+const forTests = !!process.env.E2E_TARGET && target.targetIsTest()
+if (forTests) target.loadEnv()
+const TARGET = forTests ? target.parseTarget() : null
 
 const ROOT = path.resolve(process.argv[2] || process.cwd())
 const PORT = Number(process.argv[3] || process.env.PORT || 3001)

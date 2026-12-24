@@ -1,24 +1,26 @@
 // Which Supabase project does a test run talk to, and which accounts does each parallel worker use?
 // ONE place decides both, so the app server, the tests, the session capture and the debris reaper cannot disagree.
 //
-// WHY (2026-12-21, audit Phase 2 second half). The suite runs one test at a time against the live project because every
-// spec drives three fixed accounts and many use fixed fixture names. Running it faster needs (1) a SEPARATE test project, so
-// a release stops writing test rows into the live database, and (2) one account set per parallel worker, so two workers
-// never delete each other's rows. Both are opt-in: with E2E_TARGET unset nothing here changes behaviour.
+// WHY. Until 2026-12-24 a run that set nothing drove the LIVE database. Now nothing set means the separate test project, and the live one is only for
+// a short run that asks for it by name (docs/bugs/2026-12-24-live-database-stopped-after-a-long-test-run.md).
 //
-//   E2E_TARGET=test     use the test project. Values come from .env.test (git-ignored, the same names as .env plus
-//                       TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY). .env is NOT read, so a half-switched run can never
-//                       mix live accounts with the test project.
+//   E2E_TARGET unset    the same as test.
+//   E2E_TARGET=test     use the test project (coachapp-test, or a GitHub part's temporary database). Values come from .env.test (git-ignored,
+//                       the same names as .env plus TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY). .env is NOT read, so a run can never mix
+//                       live accounts with the test project. Asleep: the run stops (tests/global-setup.js); it never falls back to live.
+//   E2E_TARGET=live     use the live project and .env. Playwright then runs only spec files named one by one, LIVE_MAX_FILES at most.
+//   any other value     refused.
 //   E2E_WORKERS=N       N parallel workers. Worker 0 uses PT_EMAIL / PT_PASSWORD / CLIENT_* / PT2_*, worker i > 0 uses
-//                       the same names with _i appended (PT_EMAIL_1, ...). Refused unless E2E_TARGET=test: parallel workers
-//                       on the live project would reap each other's fixtures.
+//                       the same names with _i appended (PT_EMAIL_1, ...). Refused on the live project: parallel workers
+//                       there would reap each other's fixtures.
 //   E2E_WORKER_OFFSET=K The first account set this process uses (default 0). For one-worker processes that run at the SAME
 //                       time against ONE database (not the GitHub parts: each has its own database): the third sets K=2 and its one worker
-//                       logs in as PT_EMAIL_2. Refused unless E2E_TARGET=test, for the same reason as E2E_WORKERS.
+//                       logs in as PT_EMAIL_2. Refused on the live project, for the same reason as E2E_WORKERS.
 //
 // The shipped app is NOT changed. scripts/preview-server.mjs rewrites the two constants in js/app-core.js as it serves it,
 // and tests/global-setup.js compares the served bytes with the SAME rewrite, so a server still pointed at the wrong
-// project (reuseExistingServer finds one on :3001) is refused rather than trusted.
+// project (reuseExistingServer takes whatever already listens) is refused rather than trusted. A test run has its own port, 3002: 3001 is the
+// preview Jake looks at, which is the live app.
 
 const fs = require('fs')
 const path = require('path')
@@ -30,16 +32,69 @@ const URL_RE = /^https:\/\/([a-z0-9]{20})\.supabase\.co$/
 // cannot name another machine, so it can never be the live project.
 const LOCAL_URL_RE = /^http:\/\/127\.0\.0\.1:\d{2,5}$/
 
-const targetIsTest = (env = process.env) => env.E2E_TARGET === 'test'
+const LIVE_MAX_FILES = 3
 
-/** Load the env file for this run. E2E_TARGET=test reads .env.test INSTEAD of .env (override: a stale shell variable must not win). */
+/** 'test' or 'live'. Nothing set is 'test'; anything else is refused, so a typo picks neither. */
+function targetName (env = process.env) {
+  const name = env.E2E_TARGET || 'test'
+  if (name !== 'test' && name !== 'live') throw new Error(`E2E_TARGET must be "test" or "live", not "${name}". Unset it for the test database.`)
+  return name
+}
+const targetIsTest = (env = process.env) => targetName(env) === 'test'
+
+/** Where the app under test is served. */
+const baseUrl = (env = process.env) => env.BASE_URL || (targetIsTest(env) ? 'http://localhost:3002' : 'http://localhost:3001')
+
+/** How a test browser starts: on a test-database run it cannot find the live one, whatever a page asks for. */
+const browserOptions = (env = process.env) => (targetIsTest(env) ? { args: [`--host-resolver-rules=MAP ${LIVE_REF}.supabase.co ~NOTFOUND`] } : {})
+
+// The options a live run may use: none can make it longer (--repeat-each) or parallel (--workers). true = takes a value.
+const LIVE_OPTIONS = { '--reporter': true, '--grep': true, '-g': true, '--config': true, '-c': true, '--trace': true, '--headed': false, '--list': false }
+
+/** Why `playwright <args>` may NOT run against the live project, or null. Playwright reads a file name as a pattern, so only exact names of real files count. */
+function liveRunProblem (args, root = ROOT) {
+  if (args[0] !== 'test') return 'it is not a plain "playwright test" run'
+  const files = new Set()
+  for (let i = 1; i < args.length; i++) {
+    if (args[i].startsWith('-')) {
+      const name = args[i].split('=')[0]
+      if (!Object.hasOwn(LIVE_OPTIONS, name)) return `the option ${name} is not allowed there`
+      if (LIVE_OPTIONS[name] && !args[i].includes('=')) i++   // the next word is its value
+      continue
+    }
+    const rel = args[i].replace(/\\/g, '/').replace(/^\.\//, '').replace(/(:\d+){1,2}$/, '')
+    if (!/^tests\/[^/]+\.spec\.js$/.test(rel) || !fs.existsSync(path.join(root, rel))) return `"${args[i]}" is not the exact name of a spec file (tests/name.spec.js)`
+    files.add(rel)
+  }
+  if (!files.size) return 'no spec files are named, so the whole suite would run'
+  if (files.size > LIVE_MAX_FILES) return `${files.size} spec files are named, and ${LIVE_MAX_FILES} is the most`
+  return null
+}
+
+/**
+ * Stops a live run that is not small and named. Playwright loads its config again in every worker process, whose arguments say nothing: the
+ * process that passed leaves its id, and only its own children go by it (so a value left in a shell opens nothing).
+ */
+function assertRunAllowed (env = process.env, args = process.argv.slice(2), pid = process.pid, ppid = process.ppid) {
+  if (targetIsTest(env) || env.E2E_LIVE_ALLOWED_BY === String(ppid)) return
+  const why = liveRunProblem(args)
+  if (why) {
+    throw new Error(`Refusing to run these tests against the LIVE database: ${why}. Long runs belong on the test database: leave E2E_TARGET unset. ` +
+      `For a short live check, name up to ${LIVE_MAX_FILES} spec files.`)
+  }
+  env.E2E_LIVE_ALLOWED_BY = String(pid)
+}
+
+/** Load the env file for this run: .env.test for the test project INSTEAD of .env (override: a stale shell variable must not win). */
 function loadEnv (env = process.env) {
   const dotenv = require('dotenv')
   if (!targetIsTest(env)) { dotenv.config({ quiet: true }); return }
   const file = env.E2E_ENV_FILE ? path.resolve(env.E2E_ENV_FILE) : path.join(ROOT, '.env.test')   // E2E_ENV_FILE: another location (the self-tests use a temp file)
   if (!fs.existsSync(file)) {
-    throw new Error('E2E_TARGET=test needs .env.test (same names as .env, plus TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY). It is not there.')
+    throw new Error('The test database needs .env.test (same names as .env, plus TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY). It is not there.')
   }
+  // The database is chosen before this file is read; a line in it must not change that choice behind the checks already made.
+  if ('E2E_TARGET' in dotenv.parse(fs.readFileSync(file))) throw new Error(`${path.basename(file)} must not set E2E_TARGET. Remove that line: the test database is the default.`)
   dotenv.config({ path: file, override: true, quiet: true })
 }
 
@@ -58,7 +113,7 @@ function parseTarget (env = process.env) {
   if (!targetIsTest(env)) return null
   const url = (env.TEST_SUPABASE_URL || '').trim()
   const key = (env.TEST_SUPABASE_ANON_KEY || '').trim()
-  if (!url || !key) throw new Error('E2E_TARGET=test needs both TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY in .env.test.')
+  if (!url || !key) throw new Error('The test database needs both TEST_SUPABASE_URL and TEST_SUPABASE_ANON_KEY in .env.test.')
   const local = LOCAL_URL_RE.test(url)
   const m = URL_RE.exec(url)
   if (!m && !local) throw new Error('TEST_SUPABASE_URL must look like https://<20-character-ref>.supabase.co, or http://127.0.0.1:<port> for a temporary database on this computer (no path, no trailing slash).')
@@ -102,7 +157,7 @@ function constantsOf (source) {
 function workerCount (env = process.env) {
   const n = Number(env.E2E_WORKERS || 1)
   if (!Number.isInteger(n) || n < 1) throw new Error(`E2E_WORKERS must be a whole number of 1 or more, not "${env.E2E_WORKERS}".`)
-  if (n > 1 && !targetIsTest(env)) throw new Error('E2E_WORKERS above 1 needs E2E_TARGET=test: parallel workers on the live project would delete each other\'s fixtures.')
+  if (n > 1 && !targetIsTest(env)) throw new Error('E2E_WORKERS above 1 needs the test database: parallel workers on the live project would delete each other\'s fixtures.')
   return n
 }
 
@@ -110,7 +165,7 @@ function workerCount (env = process.env) {
 function workerOffset (env = process.env) {
   const k = Number(env.E2E_WORKER_OFFSET || 0)
   if (!Number.isInteger(k) || k < 0) throw new Error(`E2E_WORKER_OFFSET must be a whole number of 0 or more, not "${env.E2E_WORKER_OFFSET}".`)
-  if (k > 0 && !targetIsTest(env)) throw new Error('E2E_WORKER_OFFSET above 0 needs E2E_TARGET=test: the live project has only the first account set.')
+  if (k > 0 && !targetIsTest(env)) throw new Error('E2E_WORKER_OFFSET above 0 needs the test database: the live project has only the first account set.')
   return k
 }
 
@@ -134,4 +189,4 @@ function account (role, worker = workerIndex(), env = process.env) {
   return { email, password }
 }
 
-module.exports = { LIVE_REF, loadEnv, targetIsTest, parseTarget, serviceKey, retarget, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }
+module.exports = { LIVE_REF, LIVE_MAX_FILES, targetName, baseUrl, browserOptions, liveRunProblem, assertRunAllowed, loadEnv, targetIsTest, parseTarget, serviceKey, retarget, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }
