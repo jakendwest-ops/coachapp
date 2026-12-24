@@ -1387,7 +1387,9 @@ async function loadUserInfo() {
   // perfectly fine coach into a client because it couldn't tell a genuinely-null role from a failed
   // fetch). Only ever infer/patch a role from an actually-successful, genuinely-null read.
   if (!error && (!currentProfile?.role || currentProfile.role === null)) {
-    const { data: clientRec } = await db.from('clients').select('id').eq('user_id', currentUser.id).single()
+    const { data: clientRec, error: recErr } = await db.from('clients').select('id').eq('user_id', currentUser.id).maybeSingle()
+    // Not known is not "no": without the answer this account would open as a coach. No profile = showApp's "Couldn't load your account. Retry".
+    if (recErr) { log.error('loadUserInfo', 'client record lookup failed', recErr); currentProfile = null; return }
     if (clientRec) {
       currentProfile = { ...(currentProfile || {}), role: 'client' }
       // Also patch the profiles row so this only happens once
@@ -1423,13 +1425,16 @@ async function loadUserInfo() {
     // The one thing this account still needs looked up is its own self-referential clients row, for
     // window._soloClientId (used throughout the other 8 modules).
     const { data: soloRec, error: soloErr } = await db.from('clients').select('id').eq('user_id', currentUser.id).is('coach_id', null).maybeSingle()
-    if (soloErr) log.error('loadUserInfo', 'solo clients lookup failed', soloErr)
+    // Every Personal page is keyed on this id. Opening without it showed "No client profile found" to someone who has one.
+    if (soloErr) { log.error('loadUserInfo', 'solo clients lookup failed', soloErr); currentProfile = null; return }
     if (soloRec) window._soloClientId = soloRec.id
   } else if (currentProfile?.role === 'coach') {
-    const [{ data: coachedRec }, { data: soloRec }] = await Promise.all([
+    const [{ data: coachedRec, error: coachedErr }, { data: soloRec, error: soloErr }] = await Promise.all([
       db.from('clients').select('id').eq('user_id', currentUser.id).not('coach_id', 'is', null).maybeSingle(),
       db.from('clients').select('id').eq('user_id', currentUser.id).is('coach_id', null).maybeSingle(),
     ])
+    // Without these the app opened in the coach view with no view switcher, as if the Personal side did not exist.
+    if (coachedErr || soloErr) { log.error('loadUserInfo', 'view lookup failed', coachedErr || soloErr); currentProfile = null; return }
     if (coachedRec) { window._masterAccount = true; window._masterClientId = coachedRec.id }
     if (soloRec)    { window._masterAccount = true; window._soloClientId   = soloRec.id }
     if (window._masterAccount) {
@@ -1465,7 +1470,8 @@ async function loadUserInfo() {
 async function _loadBranding() {
   window._branding = { businessName: null, logoPath: null, logoUrl: null }
   // RLS handles filtering: coaches see own row, clients see their coach's row
-  const { data } = await db.from('coach_branding').select('business_name, logo_path').maybeSingle()
+  const { data, error } = await db.from('coach_branding').select('business_name, logo_path').maybeSingle()
+  if (error) log.warn('_loadBranding', 'branding read failed; the plain name is shown', error)      // only the look of the sidebar: nothing to stop for
   if (!data) return
   window._branding.businessName = data.business_name || null
   window._branding.logoPath     = data.logo_path || null
@@ -1840,6 +1846,7 @@ function _navigateNow(page, _historyOp = 'push') {
   // after a policy edit made that near-certain rather than exotic, since by construction it hits
   // people who are already using the app and already have history.
   if (document.getElementById('consent-gate-modal')) return
+  if (!currentProfile) return      // the account could not be read: a menu left from before must not open pages as nobody (they would be the coach's)
   document.querySelectorAll('.modal-overlay').forEach(m => m.remove())
   // Personal view's Goals live in Progress (2026-10-31): an old link, a saved page or the dashboard card that names 'goals' lands there.
   if (page === 'goals' && _isPersonalView()) { /** @type {any} */ (window)._progressTab = 'Goals'; page = 'progress' }
@@ -1892,7 +1899,7 @@ function _navigateNow(page, _historyOp = 'push') {
         container.innerHTML = '<div class="page-header"><div><h1 class="page-title">Goals</h1></div></div><div id="tab-content"></div>'
         const cid = await _getCurrentClientId()
         const host = document.getElementById('tab-content')
-        if (!cid) { host.innerHTML = '<div class="loading-state">No client profile found.</div>'; return }
+        if (!cid) { host.innerHTML = _noClientHtml('<div class="loading-state">No client profile found.</div>'); return }
         await renderClientGoals(cid, host)
       })
       break
@@ -2082,18 +2089,41 @@ function _renderOwnDashboard() {
 //                        exact shape have shipped here)
 // Anything else, including an unreadable row, fails CLOSED.
 async function _verifyClientAccess(fnName, clientId) {
+  _checkFailed = false
   if (!clientId) { log.error(fnName, 'ownership check failed — no clientId'); return false }
-  const { data } = await db.from('clients').select('id, coach_id, user_id').eq('id', clientId).maybeSingle()
+  const { data, error } = await db.from('clients').select('id, coach_id, user_id').eq('id', clientId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!data) { log.error(fnName, 'ownership check failed — client not visible', { clientId }); return false }
   if (data.coach_id === currentUser.id || data.user_id === currentUser.id) return true
   log.error(fnName, 'ownership check failed — client is neither mine nor me', { clientId })
   return false
 }
 
-/** null when the user has no client record yet. Never assume an id: check it.  @returns {Promise<string|null>} */
+// ── "Could not ask" is not "no" ────────────────────────────────────────────────────────────────────
+// Every ownership check (_verify…) and _getCurrentClientId answers false / null when its read FAILS, exactly as it does for "not yours" / "no record": refusing is right
+// either way. The words are not: "permission denied" and "No client profile found" are untrue when the signal dropped. _checkFailed says which it was. Each check clears it
+// first, and again once its own read is back (another check may have failed meanwhile), so it describes the check just asked. It changes only what the person is told, never the answer, so nothing may be ALLOWED on the strength of it.
+let _checkFailed = false
+function _couldNotCheck(fnName, error) {
+  _checkFailed = true
+  log.error(fnName, 'the check could not be made (the read failed)', error)
+  return false
+}
+/** What to tell someone whose write was refused by a check: `text`, unless the check itself could not be made. */
+function _refusal(text) { return _checkFailed ? 'Could not check this. Check your connection and try again. Nothing was changed.' : text }
+/** What a page shows without a client record: `html`, unless the record could not be read. */
+function _noClientHtml(html) { return _checkFailed ? _couldntLoadHtml('your record') : html }
+// A failed read, which must never pass for an empty list. `what` is fixed text from the caller. (In app-progress.js until 2026-12-24.)
+const _couldntLoadHtml = what => `<div class="empty-state"><div class="empty-title">Couldn't load ${what}</div><div class="empty-text">Check your connection and try again.</div></div>`
+
+/** null when the user has no client record yet, or when it could not be read (_checkFailed). Never assume an id: check it.  @returns {Promise<string|null>} */
 async function _getCurrentClientId() {
+  _checkFailed = false
   if (currentProfile?.role === 'solo') return window._soloClientId || null
-  const { data } = await db.from('clients').select('id').eq('user_id', currentUser.id).not('coach_id', 'is', null).maybeSingle()
+  const { data, error } = await db.from('clients').select('id').eq('user_id', currentUser.id).not('coach_id', 'is', null).maybeSingle()
+  if (error) { _couldNotCheck('_getCurrentClientId', error); return null }
+  _checkFailed = false
   return data?.id || null
 }
 
@@ -2161,6 +2191,9 @@ window.addEventListener('popstate', e => {
     history.pushState(e.state, '', window.location.href)
     return
   }
+  // Signed in, but the account could not be read: the "Couldn't load your account" screen is up. Back used to draw the coach pages behind it, for anyone, with the
+  // consent question never asked. Retry is the way on.
+  if (!currentProfile) return
   if (e.state?.sub) {
     // Made in another view (or another "View as"): draw that entry's page for the view you are in now, never its plan or workout.
     if (e.state.view !== _subViewWho()) { navigate(_validPages().includes(e.state.page) ? e.state.page : _defaultPage(), 'none'); return }

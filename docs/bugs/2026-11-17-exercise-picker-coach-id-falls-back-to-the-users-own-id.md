@@ -1,9 +1,9 @@
 ---
 id: 2026-11-17-exercise-picker-coach-id-falls-back-to-the-users-own-id
-status: open
+status: closed
 priority: medium
 reported: 2026-11-17
-status_detail: "Not fixed. RLS probably refuses the resulting insert; unverified."
+status_detail: "CLOSED 2026-12-24 under rule (b): the picker asks _effectiveCoachIdForClient and closes with a message when the owner cannot be read. tests/failed-loads-2026-12-24.spec.js, red on the old code and green on the new. Ships in v2026.12.14."
 ---
 
 # The runner's exercise picker falls back to the user's own id as the coach

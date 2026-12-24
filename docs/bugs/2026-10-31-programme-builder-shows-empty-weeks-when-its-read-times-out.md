@@ -1,9 +1,9 @@
 ---
 id: 2026-10-31-programme-builder-shows-empty-weeks-when-its-read-times-out
-status: open
+status: closed
 priority: medium
 reported: 2026-10-31
-status_detail: "open — loadAllPhaseWorkouts hit Postgres 57014 (statement timeout) at 21:54 UTC 2026-10-30 (during the v2026.10.10 release suite, which loads the same database); renderWorkoutTemplates did on 2026-10-01. On failure the builder draws every phase as an empty Week 1 with no message (read in code, not reproduced)."
+status_detail: "CLOSED 2026-12-24 under rule (b): tests/failed-loads-2026-12-24.spec.js forces the read to fail; red on the old code, green on the new one. The plan page says it could not load and offers Try again. Ships in v2026.12.14. Was: loadAllPhaseWorkouts hit Postgres 57014 (statement timeout) at 21:54 UTC 2026-10-30 (during the v2026.10.10 release suite, which loads the same database); renderWorkoutTemplates did on 2026-10-01. On failure the builder draws every phase as an empty Week 1 with no message (read in code, not reproduced)."
 ---
 
 # The programme builder shows empty weeks, with no message, when its read times out

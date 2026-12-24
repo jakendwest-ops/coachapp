@@ -6,6 +6,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-24** — Every read must look at its error, checked by parsing (`checks.sh` 9y). Rejected: a wrapper for all 210 reads.
 **2026-12-24** — Delete week is one database call naming the sessions on screen, so a repeat never takes the next week. Rejected: sending only the week number.
 **2026-12-24** — Browser tests use the test database unless a run asks for live by name, three files at most. Rejected: a warning; falling back to live.
 **2026-12-24** — "Update all copies" is one database call per group (own, later weeks, clients), all or none, and the app works out each copy before sending. Rejected: updating the copies that can be, and saying which failed.

@@ -58,8 +58,7 @@ priority order:
   [archive/decisions-2026-09-26-to-2026-10-04.md](archive/decisions-2026-09-26-to-2026-10-04.md), 2026-09-27), with the first fault-injection spec.
   Deleting a week too (`delete_phase_week()`, 2026-12-24). Still chains: [listed here](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 - **Escaping is opt-in** (181 `innerHTML` writes, stored XSS x8): an auto-escaping `html` tagged template, ratcheted.
-- **`dbq()` at 8% adoption** (26 of 318 `db.from` calls), and raw writes whose `error` is ignored never reach the error-report card: make it
-  mandatory with a ratchet, or delete it.
+- **`dbq()` is barely used** (26 of 318 `db.from` calls): use it or delete it. Raw writes that ignore their `error` never reach the error card.
 - **History in comments:** 23% of `js/` lines are comments, 371 of them dated incident stories.
 
 **From the type checker (2026-10-29, [decisions.md](decisions.md)):** 985 errors sit under the ratchet, lowered by burning down one file per commit.

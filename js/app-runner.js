@@ -45,10 +45,21 @@ function _oneRMLookup(rows) {
   return { byName: pick('n'), byId: pick('i') }
 }
 
+// Start was tapped for a workout that never arrived: say so and open nothing. Until 2026-12-24 it opened a blank workout with the day's name on it, as if the plan were empty.
+// Asked before a draft is discarded as well, so "Discard & start fresh" cannot throw one away for a workout that will not open. True = refused.
+function _refuseMissingStart() {
+  const w = /** @type {any} */ (window), id = w._fakeRsTemplate
+  if (!id || w._runnerTemplates?.some(t => t.id === id)) return false
+  w._fakeRsTemplate = null; w._fakeRsName = null
+  showToast(w._runnerTemplateFailed ? 'Could not load this workout. Check your connection and tap Start again.' : 'This workout is no longer available.', 'error', 6000)
+  return true
+}
+
 async function _startFreshRunner(clientId) {
   // Unlock audio here too — this function can be reached directly from the
   // runner setup modal's Start button, bypassing startWorkoutRunner entirely.
   _unlockAudio()
+  if (_refuseMissingStart()) return
   const name     = document.getElementById('rs-name')?.value.trim() || window._fakeRsName || 'Workout'
   const tmplId   = document.getElementById('rs-template')?.value || window._fakeRsTemplate || ''
   window._fakeRsName = null; window._fakeRsTemplate = null
@@ -58,7 +69,7 @@ async function _startFreshRunner(clientId) {
   // Keyed by both exercise_id (preferred — survives a name being retyped/renamed) and
   // trimmed-lowercase name (fallback for rows that predate the exercise_id link).
   // client_1rms is append-only, so a lift can have many rows: _oneRMLookup keeps the NEWEST per lift, whatever order the rows arrive in.
-  const { data: oneRMRows } = await db.from('client_1rms').select('exercise_id, exercise_name, one_rm_kg, recorded_at, created_at').eq('client_id', clientId).order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false })
+  const { data: oneRMRows, error: oneRMErr } = await db.from('client_1rms').select('exercise_id, exercise_name, one_rm_kg, recorded_at, created_at').eq('client_id', clientId).order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false })
   const { byName: oneRMByName, byId: oneRMById } = _oneRMLookup(oneRMRows)
 
   let exercises = []
@@ -89,6 +100,12 @@ async function _startFreshRunner(clientId) {
   _startRunnerTimerTick()
   _startRunnerDraftSafetyNet()
   _runnerWakeLockOn()
+  // The workout is still worth doing without its 1RMs, so it opens; it says so only when a set here is written as a % of one.
+  if (oneRMErr) {
+    const needed = _neededOneRMsByName([{ program_phase_workouts: [{ week_number: 1, workout_templates: template }] }]).size
+    if (!needed) log.warn('_startFreshRunner', '1RM read failed; this workout needs none', oneRMErr)
+    else { log.error('_startFreshRunner', '1RM read failed', oneRMErr); showToast('Could not load your 1RMs, so the weights worked out from them are missing. You can still type your own.', 'error', 8000) }
+  }
 }
 
 // ─── SCREEN WAKE LOCK (2026-09-20) ──────────────────────────────────────────────────────────────────
@@ -567,6 +584,7 @@ async function _discardRunnerDraftAndStartFresh(clientId) {
   document.getElementById('runner-resume-modal')?.remove()
   const draft = _loadRunnerDraft(clientId)
   if (!draft && _foreignPendingDraft(clientId)) { _refuseOverForeignDraft(); return }      // not this person's to discard
+  if (_refuseMissingStart()) return      // before anything is thrown away
   if (_isPendingDraft(draft) && draft.saveLogId && !(await _discardPartialSave(draft.saveLogId))) return
   _clearRunnerDraft(clientId)
   await _startFreshRunner(clientId)
@@ -3958,16 +3976,20 @@ function _swapPrefillSets(pickedType) {
 // that predate the exercise_id link. Used so a swapped/added exercise immediately gets its
 // %1RM target weight calculated, instead of requiring the client to re-enter it via the
 // "set your 1RM" banner.
+// A failed read is never followed by the older name match, and is said out loud: the exercise still goes in, with its % weights missing.
 async function _lookupClientOneRM(name, exerciseId) {
+  const failed = error => { log.error('_lookupClientOneRM', '1RM read failed', error); showToast(`Could not load the 1RM for ${name}, so any % weights are missing.`, 'error', 6000); return null }
   if (exerciseId) {
-    const { data } = await db.from('client_1rms').select('one_rm_kg')
+    const { data, error } = await db.from('client_1rms').select('one_rm_kg')
       .eq('client_id', _runner.clientId).eq('exercise_id', exerciseId)
       .order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()      // same day: the one saved later, as _oneRMLookup
+    if (error) return failed(error)
     if (data?.one_rm_kg) return parseFloat(data.one_rm_kg)
   }
-  const { data } = await db.from('client_1rms').select('one_rm_kg')
+  const { data, error } = await db.from('client_1rms').select('one_rm_kg')
     .eq('client_id', _runner.clientId).ilike('exercise_name', name)
     .order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
+  if (error) return failed(error)
   return data?.one_rm_kg ? parseFloat(data.one_rm_kg) : null
 }
 
@@ -4826,7 +4848,7 @@ function showPostSessionOneRMModal(clientId, candidates) {
 // exerciseId defaults to null so an older cached page calling the 4-arg form still works rather than
 // throwing — it just writes the pre-fix (name-only) row it would have written anyway.
 async function _savePostSessionOneRM(i, clientId, exerciseName, estimate, exerciseId = null) {
-  if (!(await _verifyClientAccess('_savePostSessionOneRM', clientId))) { showToast(`Couldn't save 1RM for ${exerciseName} — permission denied`, 'error'); return }
+  if (!(await _verifyClientAccess('_savePostSessionOneRM', clientId))) { showToast(_refusal(`Couldn't save 1RM for ${exerciseName} — permission denied`), 'error'); return }
   const { error } = await dbq('savePostSessionOneRM', db.from('client_1rms').insert({
     client_id: clientId, exercise_id: exerciseId || null, exercise_name: exerciseName,
     one_rm_kg: estimate, recorded_at: _ymdLocal(new Date())
@@ -4964,7 +4986,7 @@ async function saveRunnerOneRM(exIdx) {
     oneRM = _estimate1RM(w, r)
   }
   if (!oneRM || oneRM <= 0) { errEl.textContent = 'Enter a valid value'; return }
-  if (!(await _verifyClientAccess('saveRunnerOneRM', _runner.clientId))) { errEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('saveRunnerOneRM', _runner.clientId))) { errEl.textContent = _refusal('Save failed — permission denied.'); return }
 
   const { error } = await dbq('saveRunnerOneRM', db.from('client_1rms').insert({
     client_id: _runner.clientId, exercise_id: ex.exerciseId || null, exercise_name: ex.name,
@@ -5129,14 +5151,14 @@ function renderLogExercises() {
 }
 
 async function showLogSessionModal(clientId) {
-  // showUserError: false — same false-positive-toast fix as saveRunnerSession: a failure here
-  // already has a safe fallback (currentUser.id) and the modal still opens normally.
-  const { data: clientRecord } = await dbq('showLogSessionModal:clientLookup', db.from('clients').select('coach_id').eq('id', clientId).single(), { showUserError: false })
-  const coachId = clientRecord?.coach_id || currentUser.id
+  // Until 2026-12-24 a failed owner read fell back to "you" and a failed list opened the form with no workouts in it. Neither is safe to log a session against.
+  const notLoaded = () => showToast('Could not load your workouts. Check your connection and try again.', 'error')
+  const coachId = await _effectiveCoachIdForClient(clientId)      // logs its own reason
+  if (!coachId) return notLoaded()
   // This was the ONLY workout_templates fetch missing these two filters — every sibling carries both.
   // Without them, logging a past session for a REAL client offered the coach's own PERSONAL templates
   // and every periodization week-clone ("Bench Press — W2") in the dropdown.
-  const { data: templates } = await db
+  const { data: templates, error } = await db
     .from('workout_templates')
     .select('*, workout_template_exercises(*)')
     .eq('coach_id', coachId)
@@ -5145,6 +5167,7 @@ async function showLogSessionModal(clientId) {
     .is('generated_from_phase_id', null)
     .eq('is_personal', currentProfile?.role === 'solo')
     .order('name')
+  if (error) { log.error('showLogSessionModal', 'workout list read failed', error); return notLoaded() }
 
   window._logBlocks = []
 
@@ -5531,17 +5554,19 @@ async function openWorkoutLog(logId, clientId) {
     : `${review.done} of ${review.planned} planned exercise${review.planned !== 1 ? 's' : ''} done.${review.changedSince ? ' The plan was changed after this session: the targets shown are today\'s.' : ''}`
 
   // Fetch previous session with same name for comparison
-  let prevSession = null
-  const { data: prevLog } = await db.from('workout_logs')
+  let prevSession = null, prevFailed = false
+  const { data: prevLog, error: prevErr } = await db.from('workout_logs')
     .select('id, date, workout_log_exercises(*)')
     .eq('client_id', clientId).eq('name', session.name)
     .lt('date', session.date).order('date', { ascending: false }).limit(1).maybeSingle()   // no earlier session is normal: .single() turned it into a red 406 in the console
+  if (prevErr) { prevFailed = true; log.error('openWorkoutLog', 'previous session read failed', prevErr) }
   if (prevLog) {
     const prevExIds = (prevLog.workout_log_exercises || []).map(e => e.id)
-    const { data: prevSets } = prevExIds.length
+    const { data: prevSets, error: prevSetsErr } = prevExIds.length
       ? await db.from('workout_log_sets').select('*').in('workout_log_exercise_id', prevExIds)
-      : { data: [] }
-    prevSession = { ...prevLog, workout_log_exercises: (prevLog.workout_log_exercises || []).map(ex => ({ ...ex, workout_log_sets: (prevSets || []).filter(s => s.workout_log_exercise_id === ex.id) })) }
+      : { data: [], error: null }
+    if (prevSetsErr) { prevFailed = true; log.error('openWorkoutLog', 'previous sets read failed', prevSetsErr) }      // compared with no sets, today's whole volume read as a gain
+    else prevSession = { ...prevLog, workout_log_exercises: (prevLog.workout_log_exercises || []).map(ex => ({ ...ex, workout_log_sets: (prevSets || []).filter(s => s.workout_log_exercise_id === ex.id) })) }
   }
 
   // Compute summary stats
@@ -5598,6 +5623,7 @@ async function openWorkoutLog(logId, clientId) {
     </div>
 
     <div class="sr-note${review.changedSince || planFailed ? ' sr-note-warn' : ''}" data-session-review="${!session.template_id ? 'none' : planFailed ? 'failed' : !plan ? 'gone' : review.changedSince ? 'changed' : 'plan'}">${escapeHtml(reviewNote)}</div>
+    ${prevFailed ? '<div class="sr-note sr-note-warn" data-prev-failed>Could not load the session before this one, so there is nothing to compare it with.</div>' : ''}
 
     ${exercises.length === 0 ? `<div class="empty-state"><div class="empty-text">No exercises recorded</div></div>` :
       exercises.map((ex, i) => {

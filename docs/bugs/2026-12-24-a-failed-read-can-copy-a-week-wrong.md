@@ -1,9 +1,9 @@
 ---
 id: 2026-12-24-a-failed-read-can-copy-a-week-wrong
-status: open
+status: closed
 priority: medium
 reported: 2026-12-24
-status_detail: "Open. Found by reading the code; not reproduced."
+status_detail: "CLOSED 2026-12-24 under rule (b): tests/failed-loads-2026-12-24.spec.js makes each of these reads fail; red on the old app-programs.js, green on the new one. Ships in v2026.12.14."
 closing_conditions: "A test that went red before the fix and green after."
 ---
 
@@ -23,5 +23,5 @@ Found by Claude in review, not reported by Jake; no case of it happening is know
 
 Closes when: a test makes each of these reads fail and shows nothing is saved, red on today's code and green after.
 
-Check the error before the first write, as the delete paths now do. Part of Phase 3 of the
-[audit](../superpowers/plans/2026-12-24-codebase-audit-phases.md); not in v2026.12.11.
+Done with [the other ignored loads](2026-12-24-seventy-two-loads-carry-on-when-they-fail.md): everything is read, and its errors checked, before the first
+write. The undo step deletes by the new plan's id with no read before it.

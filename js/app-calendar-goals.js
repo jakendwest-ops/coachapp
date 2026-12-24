@@ -122,7 +122,7 @@ function _refreshAfterSchedule() {
 async function _scheduleWorkout(templateId, ds) {
   if (!templateId || !/^\d{4}-\d{2}-\d{2}$/.test(ds || '')) { showToast('Pick a day first'); return false }
   const clientId = await _getCurrentClientId()
-  if (!clientId) { showToast('Could not find your record'); return false }
+  if (!clientId) { showToast(_refusal('Could not find your record')); return false }
   // The same rule as the database guard: one of your own Personal-library workouts (not a client's copy, not a plan's session).
   const { data: t, error: tErr } = await db.from('workout_templates').select('id, name').eq('id', templateId).eq('coach_id', currentUser.id)
     .is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', true).maybeSingle()
@@ -235,10 +235,14 @@ async function renderCalendar(el) {
   let events, clientMap = {}, programWorkoutsByDate = {}
   // Own calendar only. logsByDate stays null when the sessions could not be read, and then no day is marked: "missed" must never be claimed without the data.
   let logsByDate = null, plannedFromStart = {}
+  // An empty month is a claim ("you have nothing on"), so it is never drawn from a read that failed.
+  const failedPage = `<div class="page-header"><h1 class="page-title">Calendar</h1></div>${_couldntLoadHtml('your calendar')}`
+  const couldNotLoad = (what, error) => { log.error('renderCalendar', `${what} read failed`, error); el.innerHTML = failedPage }
 
   if (isClient) {
     // Step 1: get clients.id — solo uses personal record, coached client uses coached record
     const resolvedId = await _getCurrentClientId()
+    if (!resolvedId && _checkFailed) { el.innerHTML = failedPage; return }      // the record could not be read: not "nothing on"
     window._calClientId = resolvedId
     const clientsId = resolvedId
 
@@ -250,11 +254,11 @@ async function renderCalendar(el) {
       // appear here (intended). A login with no client record has no events to show.
       clientsId
         ? db.from('events').select('*').eq('client_id', clientsId).gte('date', from).lte('date', to).order('date')
-        : Promise.resolve({ data: [] }),
+        : Promise.resolve({ data: [], error: null }),
       clientsId
         // Every assignment, not the newest: the current plan is picked by date and the block booked after it is drawn too (2026-10-29).
         ? db.from('client_programs').select('id, start_date, created_at, programs(program_phases(duration_weeks, order_index, program_phase_workouts(id, day_of_week, session_order, week_number, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json)))))').eq('client_id', clientsId).order('created_at', { ascending: false })
-        : Promise.resolve({ data: [] }),
+        : Promise.resolve({ data: [], error: null }),
       // One month of the person's own sessions. The embed is there to drop abandoned starts, as Recent sessions does.
       clientsId
         ? db.from('workout_logs').select('date, workout_log_exercises(id)').eq('client_id', clientsId).gte('date', from).lte('date', to).order('date').limit(200)
@@ -262,6 +266,7 @@ async function renderCalendar(el) {
       // The workouts the person put on a day this month (2026-11-16). They are drawn as planned sessions, not as event dots.
       _readScheduled(clientsId, from, to),
     ])
+    if (evRes.error || cpRes.error) return couldNotLoad(evRes.error ? 'events' : 'plans', evRes.error || cpRes.error)
     // A scheduled workout is drawn as a session; listing it again as an event would show it twice.
     events = (evRes.data || []).filter(e => !e.template_id)
     if (schedRes.error) { log.error('renderCalendar', 'scheduled workouts read failed', schedRes.error); showToast('Could not load the workouts you scheduled. Open the calendar again.', 'error') }
@@ -283,6 +288,7 @@ async function renderCalendar(el) {
       // client's copy diverges. Same embed shape as renderClientWorkoutsPage (app-workouts.js:588),
       // which is the screen Jake compared this one against.
       const cpwRes = await db.from('client_program_workouts').select('program_phase_workout_id, workout_template_id, workout_templates(workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))').in('client_program_id', drawn.map(cp => cp.id))
+      if (cpwRes.error) return couldNotLoad('plan workouts', cpwRes.error)
       ;(cpwRes.data || []).forEach(r => { _cpwMap[r.program_phase_workout_id] = { templateId: r.workout_template_id, exercises: r.workout_templates?.workout_template_exercises || [] } })
     }
     window._calClientTemplateMap = _cpwMap
@@ -309,6 +315,7 @@ async function renderCalendar(el) {
       db.from('events').select('*').gte('date', from).lte('date', to).order('date'),
       db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).order('full_name')
     ])
+    if (evRes.error || clRes.error) return couldNotLoad(evRes.error ? 'events' : 'clients', evRes.error || clRes.error)
     events = evRes.data
     ;(clRes.data || []).forEach(c => { clientMap[c.id] = c.full_name })
   }
@@ -516,7 +523,8 @@ function showClientDayDetail(dateStr) {
                   ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
                 </div>`}).join('')}
             </div>` : ''}
-            <button onclick="startWorkoutRunner('${clientId}','${pw._clientTemplateId||pw.workout_templates?.id}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>
+            ${pw._clientTemplateId || pw.workout_templates?.id ? `<button onclick="startWorkoutRunner('${clientId}','${pw._clientTemplateId||pw.workout_templates?.id}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>`
+              : '<div style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up: this day has no workout.</div>'}
             ${pw._scheduled ? `<button type="button" class="btn-secondary" data-day-remove style="width:100%;margin-top:8px" onclick="_unscheduleWorkout('${escapeAttr(pw._scheduledEventId)}','${dateStr}',this)">Remove from this day</button>` : ''}
           </div>`}).join('') : `
           <div style="text-align:center;padding:24px 0">
@@ -606,8 +614,14 @@ function showAddEventModal(prefillDate = '') {
   mountModal(overlay)
 
   // Populate client dropdown
-  db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).order('full_name').then(({ data }) => {
+  db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).order('full_name').then(({ data, error }) => {
     const sel = document.getElementById('ae-client')
+    if (error) {
+      log.error('showAddEventModal', 'client list read failed', error)
+      const errorEl = document.getElementById('ae-error')
+      if (errorEl) errorEl.textContent = 'Could not load your clients. To put this event on one, close this and open it again.'
+      return
+    }
     if (!sel) return
     ;(data || []).forEach(c => {
       const opt = document.createElement('option')
@@ -725,7 +739,7 @@ async function saveClientEvent() {
   // Preferring it means the event lands on exactly the calendar the user is looking at. The resolver
   // stays as the fallback for a direct call.
   const clientId = window._calClientId || await _getCurrentClientId()
-  if (!clientId) { errorEl.textContent = 'Could not find your client record'; return }
+  if (!clientId) { errorEl.textContent = _refusal('Could not find your client record'); return }
 
   const { error } = await db.from('events').insert({
     title, date, type, notes,
@@ -1239,7 +1253,7 @@ async function saveNewGoal(clientId) {
   // The CREATE path. _verifyGoalAccess/_verifyMilestoneAccess key on an EXISTING goalId, so neither
   // can cover this one — it was missed by the 2026-08-21 goal sweep for exactly that reason and
   // found by pre-push review 2026-08-22, as the 15th member of the caller-supplied-clientId class.
-  if (!(await _verifyClientAccess('saveNewGoal', clientId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('saveNewGoal', clientId))) { errorEl.textContent = _refusal('Save failed — permission denied.'); return }
   log.info('saveNewGoal', 'inserting goal', { clientId })
   const { error } = await db.from('goals').insert({
     client_id:    clientId,
@@ -1499,7 +1513,7 @@ async function saveNewMilestone(goalId, clientId) {
   if (!title) { errorEl.textContent = 'Title is required'; return }
   const stepValue = _glBoxValue(_glEl('am-value'))      // a time goal's m:ss, in minutes
   if (Number.isNaN(stepValue)) { errorEl.textContent = _glBoxError(_glEl('am-value')); return }
-  if (!(await _verifyGoalAccess('saveNewMilestone', goalId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyGoalAccess('saveNewMilestone', goalId))) { errorEl.textContent = _refusal('Save failed — permission denied.'); return }
 
   log.info('saveNewMilestone', 'inserting milestone', { goalId })
   const { error } = await db.from('goal_milestones').insert({
@@ -1526,7 +1540,7 @@ async function addStep(goalId, clientId) {
   const title = (input?.value || '').trim()
   if (!title) { if (errorEl) errorEl.textContent = 'Type the step first.'; return }
   if (errorEl) errorEl.textContent = ''
-  if (!(await _verifyGoalAccess('addStep', goalId))) { if (errorEl) errorEl.textContent = 'Not added — permission denied.'; return }
+  if (!(await _verifyGoalAccess('addStep', goalId))) { if (errorEl) errorEl.textContent = _refusal('Not added — permission denied.'); return }
   log.info('addStep', 'inserting step', { goalId })
   const { error } = await db.from('goal_milestones').insert({ goal_id: goalId, title })
   if (error) { log.error('addStep', 'insert failed', error); if (errorEl) errorEl.textContent = 'Could not add the step: ' + error.message; return }
@@ -1557,19 +1571,26 @@ guardReentry('addStep')   // a double tap (or Enter then a tap) added the step t
 // same table family — is where a REAL exploitable write-policy gap was found live on 2026-08-02. So
 // treat this as app-level defence whose database half is unconfirmed, not as belt-and-braces.
 async function _verifyGoalAccess(fnName, goalId) {
+  _checkFailed = false
   if (!goalId) { log.error(fnName, 'ownership check failed — no goalId'); return false }
-  const { data: g } = await db.from('goals').select('id, client_id, created_by').eq('id', goalId).maybeSingle()
+  const { data: g, error } = await db.from('goals').select('id, client_id, created_by').eq('id', goalId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!g) { log.error(fnName, 'ownership check failed — goal not visible', { goalId }); return false }
   if (g.created_by === currentUser.id) return true
   const mine = await _getCurrentClientId()
   if (mine && g.client_id === mine) return true
+  if (_checkFailed) return false      // my own record could not be read (logged there)
   log.error(fnName, 'ownership check failed — goal is neither mine nor my own client record\'s', { goalId })
   return false
 }
 
 async function _verifyMilestoneAccess(fnName, milestoneId) {
+  _checkFailed = false
   if (!milestoneId) { log.error(fnName, 'ownership check failed — no milestoneId'); return false }
-  const { data: m } = await db.from('goal_milestones').select('goal_id').eq('id', milestoneId).maybeSingle()
+  const { data: m, error } = await db.from('goal_milestones').select('goal_id').eq('id', milestoneId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!m?.goal_id) { log.error(fnName, 'ownership check failed — milestone not visible', { milestoneId }); return false }
   return await _verifyGoalAccess(fnName, m.goal_id)
 }
@@ -1666,7 +1687,7 @@ async function saveCheckIn(goalId, clientId) {
   if (raw !== '' && !Number.isFinite(value)) { errorEl.textContent = _glBoxError(_glEl('ci-value')); return }
   if (value == null && !notes) { errorEl.textContent = 'Enter a number or a note.'; return }
 
-  if (!(await _verifyGoalAccess('saveCheckIn', goalId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyGoalAccess('saveCheckIn', goalId))) { errorEl.textContent = _refusal('Save failed — permission denied.'); return }
   log.info('saveCheckIn', 'inserting check-in', { goalId })
   const { error } = await db.from('goal_check_ins').insert({
     goal_id:       goalId,

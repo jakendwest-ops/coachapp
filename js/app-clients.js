@@ -30,7 +30,7 @@ async function saveClientCheckIn(clientId) {
   const notes    = document.getElementById('ci-notes')?.value.trim() || null
   const errEl    = document.getElementById('ci-error')
   if ([sleep,energy,stress,soreness].some(isNaN)) { if(errEl) errEl.textContent = 'Please fill in all ratings'; return }
-  if (!(await _verifyClientAccess('saveClientCheckIn', clientId))) { if (errEl) errEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('saveClientCheckIn', clientId))) { if (errEl) errEl.textContent = _refusal('Save failed — permission denied.'); return }
   const { error } = await db.from('client_check_ins').insert({ client_id: clientId, sleep, energy, stress, soreness, notes })
   if (error) { log.error('saveClientCheckIn', 'insert failed', error); if(errEl) errEl.textContent = error.message; return }
   _renderOwnDashboard()   // see app-core.js — hardcoding the client dashboard breaks solo
@@ -48,7 +48,7 @@ async function saveClientWeight(clientId) {
   if (!(weight >= 20 && weight <= 300)) { errorEl.textContent = `Enter a weight between ${fmtWeight(20, { spaced: true })} and ${fmtWeight(300, { spaced: true })}.`; return }      // the inputs' min/max are not enforced without a <form>
   errorEl.textContent = ''
 
-  if (!(await _verifyClientAccess('saveClientWeight', clientId))) { errorEl.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('saveClientWeight', clientId))) { errorEl.textContent = _refusal('Save failed — permission denied.'); return }
   const row = { client_id: clientId, date, weight_kg: weight }
   if (bf)    row.body_fat_pct = parseFloat(bf)
   if (notes) row.notes = notes
@@ -510,12 +510,15 @@ function clientOverviewTab(client, programName = null) {
 }
 
 async function renderClientOverview(id, el) {
-  const [{ data: client }, { data: checkIns }, { data: progAssign }] = await Promise.all([
-    db.from('clients').select('*').eq('id', id).eq('coach_id', currentUser.id).single(),
+  const [{ data: client, error: clientErr }, { data: checkIns, error: checkInErr }, { data: progAssign, error: progErr }] = await Promise.all([
+    db.from('clients').select('*').eq('id', id).eq('coach_id', currentUser.id).maybeSingle(),
     db.from('client_check_ins').select('*').eq('client_id', id).order('created_at', { ascending: false }).limit(4),
     // Every assignment: the "Active training plan" is the one _currentAssignment picks by date, not the newest-assigned (2026-10-29).
     db.from('client_programs').select('id, start_date, created_at, programs(name)').eq('client_id', id).order('created_at', { ascending: false })
   ])
+  // All three or nothing: "no active plan" or no check-in card, drawn from a failed read, is a claim about the client.
+  const failed = clientErr || checkInErr || progErr
+  if (failed || !client) { log.error('renderClientOverview', 'fetch failed', failed || { clientId: id }); el.innerHTML = _couldntLoadHtml('this client'); return }
   const progCurrent = _currentAssignment(progAssign, _ymdLocal(new Date())).current
   const latestCI = checkIns?.[0]
 
@@ -707,7 +710,8 @@ async function saveUpdateEmail(clientId) {
 
 // ─── EDIT CLIENT MODAL ────────────────────────────────────────────────────────
 async function showEditClientModal(id) {
-  const { data: c } = await db.from('clients').select('*').eq('id', id).eq('coach_id', currentUser.id).single()
+  const { data: c, error } = await db.from('clients').select('*').eq('id', id).eq('coach_id', currentUser.id).maybeSingle()
+  if (error || !c) { log.error('showEditClientModal', 'fetch failed', error || { clientId: id }); showToast('Could not load this client. Check your connection and try again.', 'error'); return }
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
   overlay.id = 'edit-client-modal'

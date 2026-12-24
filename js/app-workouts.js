@@ -588,17 +588,20 @@ async function openSessionDetail(templateId, name, ctx = {}) {
   if (existing) existing.remove()
   window._sessionDetailCtx = ctx
 
-  const { data: exercises } = await db
+  const { data: exercises, error: exErr } = await db
     .from('workout_template_exercises')
     .select('exercise_name, exercise_type, metric_type, order_index, sets_json, notes')
     .eq('template_id', templateId)
     .order('order_index')
 
+  if (exErr) log.error('openSessionDetail', 'exercises read failed', exErr)
+
   const panel = document.createElement('div')
   panel.id = 'session-detail-panel'
   panel.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:1000'
 
-  const exHtml = !exercises?.length
+  const exHtml = exErr ? _couldntLoadHtml('this workout')
+    : !exercises?.length
     ? '<div class="empty-state"><div class="empty-title">No exercises added yet</div></div>'
     : exercises.map((ex, i) => {
         const sets = ex.sets_json || []
@@ -825,7 +828,7 @@ async function renderClientWorkoutsPage(el) {
   // bound nothing to the active view, so solo could read the coached record's data and vice versa.
   // _getCurrentClientId() is the canonical resolver (app-core.js) and already answers this correctly.
   const clientId = await _getCurrentClientId()
-  if (!clientId) { el.innerHTML = '<div class="empty-state"><div class="empty-title">No client profile found</div></div>'; return }
+  if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><div class="empty-title">No client profile found</div></div>'); return }
   // The solo account's OWN page gets the new layout (Jake, 2026-10-12, from the prototype): start buttons, Up next, its plan folded away, Your workouts, Recent
   // sessions. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
   const isOwn = !!window._soloClientId && clientId === window._soloClientId
@@ -833,11 +836,19 @@ async function renderClientWorkoutsPage(el) {
   el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_loadingHtml()}`
   const yourWorkoutsRead = isOwn && !wantHistory ? _yourWorkoutsData(clientId) : null      // started with the reads below, awaited where it is drawn
 
-  const [{ data: logs }, { data: cpAssignments }] = await Promise.all([
+  // Drawn from a failed read this page said "No plan" or "No sessions yet" to someone who has both.
+  const couldNotLoad = (what, error) => {
+    log.error('renderClientWorkoutsPage', `${what} read failed`, error || { clientId })
+    if (isOwn && wantHistory && !_subViewIsCurrent('train:history')) return      // Back during the reads: leave what Back drew
+    el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_couldntLoadHtml(isOwn && wantHistory ? 'your sessions' : 'your workouts')}`
+  }
+  const [{ data: logs, error: logsErr }, { data: cpAssignments, error: cpErr }] = await Promise.all([
     db.from('workout_logs').select('id, name, date, workout_log_exercises(id)').eq('client_id', clientId).order('date', { ascending: false }).limit(20),
     // Every assignment: _currentAssignment below picks the current plan by date, not the newest-assigned one (2026-10-29).
     db.from('client_programs').select('id, start_date, created_at, programs(id, name, program_phases(id, name, order_index, duration_weeks, program_phase_workouts(id, day_of_week, session_order, week_number)))').eq('client_id', clientId).order('created_at', { ascending: false })
   ])
+
+  if (logsErr || cpErr) return couldNotLoad(logsErr ? 'sessions' : 'plans', logsErr || cpErr)
 
   // D3 (2026-09-07): drop 0-exercise logs (abandoned starts / test probes) from the history list,
   // same filter the client + solo dashboards apply to their "recent sessions".
@@ -848,9 +859,10 @@ async function renderClientWorkoutsPage(el) {
   let cpwMap = {}
   const activeAssignment = _currentAssignment(cpAssignments, _ymdLocal(new Date())).current
   if (activeAssignment) {
-    const { data: cpwRows } = await db.from('client_program_workouts')
+    const { data: cpwRows, error: cpwErr } = await db.from('client_program_workouts')
       .select('program_phase_workout_id, workout_template_id, workout_templates(id, name, description, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets_json, notes))')
       .eq('client_program_id', activeAssignment.id)
+    if (cpwErr) return couldNotLoad('plan workouts', cpwErr)
     ;(cpwRows || []).forEach(r => { cpwMap[r.program_phase_workout_id] = { templateId: r.workout_template_id, name: r.workout_templates?.name, desc: r.workout_templates?.description, exercises: r.workout_templates?.workout_template_exercises || [] } })
   }
   const hasProgram = activeAssignment && Object.keys(cpwMap).length > 0
@@ -872,13 +884,12 @@ async function renderClientWorkoutsPage(el) {
     // fallback list. Same fix as renderWorkoutTemplates below.
     const coachId = await _effectiveCoachIdForClient(clientId)
     // null means the client row could not be read. Under the old `|| currentUser.id` fallback this
-    // query then listed the CURRENT USER's own templates as though they were this client's. An empty
-    // list is the honest answer to "we could not establish whose library this is"; the resolver has
-    // already logged the reason.
-    if (!coachId) {
-      templates = []
-    } else {
-      const { data } = await db.from('workout_templates').select('id, name, description, workout_template_exercises(id, exercise_name, exercise_type, order_index, sets_json, notes)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(100)
+    // query then listed the CURRENT USER's own templates as though they were this client's. An empty list
+    // ("Your coach hasn't added any workouts yet") was not honest either, so say it could not be loaded.
+    if (!coachId) return couldNotLoad('library owner', null)
+    {
+      const { data, error: tErr } = await db.from('workout_templates').select('id, name, description, workout_template_exercises(id, exercise_name, exercise_type, order_index, sets_json, notes)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(100)
+      if (tErr) return couldNotLoad('library', tErr)
       templates = data
     }
   }
@@ -1408,7 +1419,8 @@ async function saveNewExercise() {
 guardReentry('saveNewExercise')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
 async function showEditExerciseModal(id) {
-  const { data: e } = await db.from('exercises').select('*').eq('id', id).single()
+  const { data: e, error } = await db.from('exercises').select('*').eq('id', id).maybeSingle()
+  if (error || !e) { log.error('showEditExerciseModal', 'fetch failed', error || { id }); showToast('Could not load this exercise. Check your connection and try again.', 'error'); return }
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
   overlay.id = 'edit-exercise-modal'
@@ -1592,7 +1604,15 @@ async function saveNewTemplate() {
     const owned = ctx.phaseId
       ? await _verifyPhaseOwnership('saveNewTemplate', ctx.phaseId, ctx.programId)
       : await _verifyProgramOwnership('saveNewTemplate', ctx.programId)
-    if (!owned) { errorEl.textContent = 'Could not create — permission denied.'; return }
+    if (!owned) { errorEl.textContent = _refusal('Could not create — permission denied.'); return }
+  }
+
+  // The day's other workouts, read BEFORE the workout is created: read as "none", a failure put this one in the same place as the day's first.
+  const slotDay = ctx?.programId && ctx.phaseId && ctx.dayOfWeek ? { phaseId: ctx.phaseId, day: ctx.dayOfWeek, week: ctx.weekNumber || 1, taken: 0 } : null
+  if (slotDay) {
+    const { data: existingSlots, error: slotErr } = await db.from('program_phase_workouts').select('id').eq('phase_id', slotDay.phaseId).eq('week_number', slotDay.week).eq('day_of_week', slotDay.day)
+    if (slotErr) { log.error('saveNewTemplate', 'day read failed; nothing created', slotErr); errorEl.textContent = 'Could not check that day. Nothing was created. Try again.'; return }
+    slotDay.taken = existingSlots?.length || 0
   }
 
   log.info('saveNewTemplate', 'creating template', {})
@@ -1616,12 +1636,10 @@ async function saveNewTemplate() {
     // without this, "Create new workout" left the slot empty and the coach had to
     // navigate back to the phase and re-pick it from the dropdown.
     let newPwId = null
-    if (ctx.phaseId && ctx.dayOfWeek) {
-      const weekNumber = ctx.weekNumber || 1
-      const { data: existingSlots } = await db.from('program_phase_workouts').select('id').eq('phase_id', ctx.phaseId).eq('week_number', weekNumber).eq('day_of_week', ctx.dayOfWeek)
+    if (slotDay) {
       const dayLabels = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
       const { data: newPw, error: pwErr } = await db.from('program_phase_workouts').insert({
-        phase_id: ctx.phaseId, day_of_week: ctx.dayOfWeek, day_label: dayLabels[ctx.dayOfWeek], template_id: data.id, session_order: (existingSlots?.length || 0) + 1, week_number: weekNumber
+        phase_id: slotDay.phaseId, day_of_week: slotDay.day, day_label: dayLabels[slotDay.day], template_id: data.id, session_order: slotDay.taken + 1, week_number: slotDay.week
       }).select('id').single()
       if (pwErr) { log.error('saveNewTemplate', 'auto-assign to slot failed', pwErr); showToast('Workout created, but could not auto-assign to the slot — add it from the plan page', 'error') }
       else newPwId = newPw.id
@@ -3946,12 +3964,14 @@ async function showAddExerciseToTemplateModal(templateId, runnerCtx = null, ssJo
   // state and consumes this promise itself.
   const ctxPromise = (async () => {
     if (isRunner) {
-      const { data: clientRecord } = await db.from('clients').select('coach_id').eq('id', _runner.clientId).single()
-      return { coachId: clientRecord?.coach_id || currentUser.id, targetId: templateId }
+      const coachId = await _effectiveCoachIdForClient(_runner.clientId)
+      if (!coachId) throw new Error('the owner of this exercise library could not be read')      // _openExercisePicker closes itself and says so
+      return { coachId, targetId: templateId }
     }
     // Nothing is copied here, deliberately: staging writes nothing to the database. A shared plan day gets its own copy inside Save
     // (save_workout_template()), never when the picker opens. Pass templateId straight through, as showEditTemplateExerciseModal does.
     const coachId = await _resolveTemplateOwnerCoachId()
+    if (!coachId) throw new Error('the owner of this exercise library could not be read')
     return { coachId, targetId: templateId }
   })()
 
@@ -4775,6 +4795,7 @@ async function showEditTemplateExerciseModal(draftKey, templateId) {
   const row = window._templateDraft?.exercises?.find(e => e._draftKey === draftKey)
   if (!row) return
   const coachId = await _resolveTemplateOwnerCoachId()
+  if (!coachId) { showToast('Could not check whose workout this is. Check your connection and try again.', 'error'); return }
   _showExerciseSetsModal({
     targetId: templateId, runnerCtx: null, coachId,
     picked: { id: row.exercise_id || null, name: row.exercise_name },
@@ -5770,13 +5791,16 @@ async function _copyTemplateToLibrary(templateId) {
   //     containing % would match unrelated rows, wrongly reporting 'exists' and refusing to copy.
   //   • .maybeSingle() ERRORS when more than one row matches, and a discarded error yields null —
   //     i.e. the anti-duplicate guard would fail open precisely when duplicates already exist.
-  const { data: libraryRows } = await db.from('workout_templates')
-    .select('name')
+  // Paged, and a failed read stops the copy: either one, read as "no such name", made the second copy this guard exists to prevent.
+  const { data: libraryRows, error: libErr } = await _fetchAllRows(() => db.from('workout_templates')
+    .select('name', { count: 'exact' })
     .eq('coach_id', tmpl.coach_id)
     .eq('is_personal', isPersonal)
     .is('client_id', null)
     .is('program_id', null)
     .is('generated_from_phase_id', null)
+    .order('id'))
+  if (libErr) { log.error('_copyTemplateToLibrary', 'library read failed; nothing copied', libErr); return 'failed' }
   const norm = s => (s || '').trim().toLowerCase()
   if ((libraryRows || []).some(r => norm(r.name) === norm(tmpl.name))) return 'exists'
 
@@ -5810,15 +5834,19 @@ guardReentry('saveTemplateToLibrary')  // a second tap while the first copy runs
 // Bulk entry point — solves the real case that prompted this: a program built entirely with
 // "+ Create new workout (this day only)", whose workouts are all trapped in that program.
 async function copyProgramWorkoutsToLibrary(programId) {
-  const { data: phases } = await db.from('program_phases').select('id').eq('program_id', programId)
+  const notRead = error => { log.error('copyProgramWorkoutsToLibrary', 'plan read failed; nothing copied', error); showToast('Could not read this plan. Nothing was copied. Try again.', 'error') }
+  const { data: phases, error: phErr } = await db.from('program_phases').select('id').eq('program_id', programId)
+  if (phErr) return notRead(phErr)
   const phaseIds = (phases || []).map(p => p.id)
   if (!phaseIds.length) { showToast('This plan has no workouts yet', 'warn'); return }
 
   // Exclude periodization week-clones (generated_from_phase_id set) — they're derivatives of Week 1,
   // not source workouts, and copying them would litter the library with "Bench Press — W2" entries.
-  const { data: rows } = await db.from('program_phase_workouts')
-    .select('template_id, workout_templates(id, name, generated_from_phase_id)')
-    .in('phase_id', phaseIds)
+  // Paged: a long plan has more sessions than the 200 rows one read returns.
+  const { data: rows, error: rowsErr } = await _fetchAllRows(() => db.from('program_phase_workouts')
+    .select('template_id, workout_templates(id, name, generated_from_phase_id)', { count: 'exact' })
+    .in('phase_id', phaseIds).order('id'))
+  if (rowsErr) return notRead(rowsErr)
 
   // Dedupe by template_id, NOT by name. A duplicated week shares its source week's template_id, so
   // id-dedupe already collapses those. Deduping by name instead would silently DROP genuinely
@@ -5860,7 +5888,8 @@ async function showEditTemplateModal(id) {
   if (d && d.templateId === id) {
     meta = d.meta
   } else {
-    const { data: t } = await db.from('workout_templates').select('*').eq('id', id).single()
+    const { data: t, error } = await db.from('workout_templates').select('*').eq('id', id).maybeSingle()
+    if (error || !t) { log.error('showEditTemplateModal', 'fetch failed', error || { id }); showToast('Could not load this workout. Check your connection and try again.', 'error'); return }
     meta = t
   }
   const overlay = document.createElement('div')
@@ -5896,9 +5925,14 @@ async function showEditTemplateModal(id) {
 // already used by startWorkoutRunner: a 'client' role's currentUser.id is the client's own auth
 // id, never a coach_id, so it must be looked up via their client record; 'coach' and 'solo' share
 // one login where currentUser.id already is the correct coach_id.
+// null when that record could not be read: it used to answer "you", which is the wrong owner for a client. Callers must stop on null.
+/** @returns {Promise<string|null>} */
 async function _resolveTemplateOwnerCoachId() {
+  _checkFailed = false
   if (currentProfile?.role !== 'client') return currentUser.id
-  const { data } = await db.from('clients').select('coach_id').eq('user_id', currentUser.id).single()
+  const { data, error } = await db.from('clients').select('coach_id').eq('user_id', currentUser.id).not('coach_id', 'is', null).maybeSingle()
+  if (error) { _couldNotCheck('_resolveTemplateOwnerCoachId', error); return null }
+  _checkFailed = false
   return data?.coach_id || currentUser.id
 }
 
@@ -5910,7 +5944,11 @@ async function _resolveTemplateOwnerCoachId() {
 // template family anchors AND verifies" convention (saveEditTemplate/deleteTemplate/saveEditExercise/
 // deleteExercise/toggleExerciseArchived) rather than leaving this one write path as the odd one out.
 async function _verifyTemplateOwnership(templateId, coachId) {
-  const { data } = await db.from('workout_templates').select('id').eq('id', templateId).eq('coach_id', coachId).maybeSingle()
+  if (!coachId) return false      // the owner could not be read; _checkFailed already says so, so it is not cleared here
+  _checkFailed = false
+  const { data, error } = await db.from('workout_templates').select('id').eq('id', templateId).eq('coach_id', coachId).maybeSingle()
+  if (error) return _couldNotCheck('_verifyTemplateOwnership', error)
+  _checkFailed = false
   return !!data
 }
 
@@ -5928,6 +5966,7 @@ function _stageRenameTemplate() {
 async function deleteTemplate(id) {
   if (!(await confirmDialog('Delete this workout? This cannot be undone.', { title: 'Delete workout?', confirmLabel: 'Delete', danger: true }))) return
   const coachId = await _resolveTemplateOwnerCoachId()
+  if (!coachId) { showToast('Could not check whose workout this is. Nothing was deleted. Try again.', 'error'); return }
   log.info('deleteTemplate', 'deleting template', { id })
   const { data, error } = await db.from('workout_templates').delete().eq('id', id).eq('coach_id', coachId).select()
   if (error) { log.error('deleteTemplate', 'delete failed', error); showToast('Could not delete this workout. Please try again.', 'error'); return }
@@ -5954,13 +5993,14 @@ async function renderClientWorkouts(clientId, el) {
   log.info('renderClientWorkouts', 'fetching', { clientId })
   el.innerHTML = '<div class="loading-state">Loading…</div>'
 
-  const [{ data: logs, error }, { data: clientProgs }, { data: clientData }] = await Promise.all([
+  const [{ data: logs, error: logsErr }, { data: clientProgs, error: progsErr }, { data: clientData, error: clientErr }] = await Promise.all([
     db.from('workout_logs').select('*, workout_log_exercises(id, exercise_id, exercise_name)').eq('client_id', clientId).order('date', { ascending: false }).limit(20),
     db.from('client_programs').select('id, start_date, created_at, programs(id, name)').eq('client_id', clientId).order('created_at', { ascending: false }),
-    db.from('clients').select('full_name').eq('id', clientId).single()
+    db.from('clients').select('full_name').eq('id', clientId).maybeSingle()
   ])
 
-  if (error) { log.error('renderClientWorkouts', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  const couldNotLoad = error => { log.error('renderClientWorkouts', 'fetch failed', error || { clientId }); el.innerHTML = _couldntLoadHtml("this client's workouts") }
+  if (logsErr || progsErr || clientErr) return couldNotLoad(logsErr || progsErr || clientErr)
 
   let programWorkoutsHtml = ''
   // The CURRENT plan's workouts only, picked by date (_currentAssignment). Until 2026-10-29 this listed the workouts of EVERY assignment under the
@@ -5969,9 +6009,10 @@ async function renderClientWorkouts(clientId, el) {
   const currentProg = _currentAssignment(clientProgs, _ymdLocal(new Date())).current
   if (currentProg) {
     const cpIds = [currentProg.id]
-    const { data: cpwRows } = await db.from('client_program_workouts')
+    const { data: cpwRows, error: cpwErr } = await db.from('client_program_workouts')
       .select('workout_template_id, workout_templates(id, name)')
       .in('client_program_id', cpIds)
+    if (cpwErr) return couldNotLoad(cpwErr)
 
     if (cpwRows?.length) {
       const seen = new Set()
@@ -6412,33 +6453,30 @@ function _cwDrawList(clientId) {
 }
 
 async function startWorkoutRunner(clientId, templateId) {
+  const w = /** @type {any} */ (window)
   // Unlock audio here (the earliest real user gesture) instead of waiting for
   // the first LOG tap — gives the AudioContext maximum time to resume before the
   // first rest period needs it.
   _unlockAudio()
-  // .not('coach_id','is',null) + maybeSingle(): a MASTER account holds TWO clients rows (a coached one
-  // and a solo one, coach_id NULL). A bare .single() on user_id throws PGRST116 on two rows, leaving
-  // coachId undefined and the template dropdown silently empty. Solo/coach fall through to their own
-  // uid, which IS the coach_id for their data.
-  const coachId = currentProfile?.role === 'client'
-    ? (await db.from('clients').select('coach_id').eq('user_id', currentUser.id).not('coach_id', 'is', null).maybeSingle()).data?.coach_id || currentUser.id
-    : currentUser.id
-
   // When a templateId is provided, fetch only that template to avoid max_rows truncation
   if (templateId) {
-    const { data: tmpl } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', templateId).single()
-    window._runnerTemplates = tmpl ? [tmpl] : []
-    const name = tmpl?.name || new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).replace('Sept', 'Sep') + ' workout'
-    _fakeRsTemplate = templateId
-    _fakeRsName = name
-    launchRunner(clientId)
-    return
+    const { data: tmpl, error } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('id', templateId).maybeSingle()
+    if (error) log.error('startWorkoutRunner', 'workout read failed', error)
+    w._runnerTemplates = tmpl ? [tmpl] : []
+    w._runnerTemplateFailed = !!error
+    w._fakeRsTemplate = templateId
+    w._fakeRsName = tmpl?.name || ''
+    // Still launched without the workout: an unsaved one on this phone must be offered first. Nothing blank can open, because _startFreshRunner refuses (_refuseMissingStart).
+    return launchRunner(clientId)
   }
+  w._fakeRsTemplate = null; w._fakeRsName = null      // a start abandoned earlier must not decide what this sheet opens
+  const coachId = await _resolveTemplateOwnerCoachId()      // a client's saved workouts are their coach's
 
   // Same leak class fixed 2026-07-08/2026-07-10 in renderWorkoutTemplates/renderClientWorkoutsPage:
   // without these filters, client-owned clones, program-phase slot templates, and periodization
   // week clones (e.g. "Bench Press — W2") all leak into this freeform "Load from template" list.
-  const { data: templates } = await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(2000)
+  const { data: templates, error: listErr } = !coachId ? { data: [], error: { message: 'the owner could not be read' } } : await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(2000)
+  if (listErr) log.error('startWorkoutRunner', 'workout list read failed', listErr)
   window._runnerTemplates = templates || []
 
   const overlay = document.createElement('div')
@@ -6461,7 +6499,7 @@ async function startWorkoutRunner(clientId, templateId) {
           ${(templates||[]).map(t=>`<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
         </select>
       </div>
-      <p class="modal-error" id="rs-error"></p>
+      <p class="modal-error" id="rs-error">${listErr ? 'Could not load your workouts. You can still start a blank one.' : ''}</p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('runner-setup').remove()">Cancel</button>
         <button class="btn-primary" onclick="launchRunner('${clientId}')">▶ Start</button>

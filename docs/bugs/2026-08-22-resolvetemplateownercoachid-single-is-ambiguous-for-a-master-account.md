@@ -1,9 +1,9 @@
 ---
 id: 2026-08-22-resolvetemplateownercoachid-single-is-ambiguous-for-a-master-account
-status: open
+status: closed
 priority: low
 reported: 2026-08-22
-status_detail: "PREMISE PARTLY WRONG, corrected 2026-09-04 while fixing its sibling: clients.user_id has a UNIQUE index (23505 on a duplicate insert), so .single() here can never match TWO rows. It can still fail on ZERO rows, which is a different and much narrower concern than this row describes. Re-scope or close on that basis rather than re-investigating the two-row story."
+status_detail: "CLOSED 2026-12-24 under rule (b): the fix below is made; a failed lookup answers null and its callers stop. tests/failed-loads-2026-12-24.spec.js covers it in the client role, red before and green after. Ships in v2026.12.14. Earlier: PREMISE PARTLY WRONG, corrected 2026-09-04 while fixing its sibling: clients.user_id has a UNIQUE index (23505 on a duplicate insert), so .single() here can never match TWO rows. It can still fail on ZERO rows, which is a different and much narrower concern than this row describes. Re-scope or close on that basis rather than re-investigating the two-row story."
 ---
 
 # `_resolveTemplateOwnerCoachId` silently falls back to `currentUser.id` for a master account

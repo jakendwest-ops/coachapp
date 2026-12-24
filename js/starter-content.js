@@ -127,9 +127,13 @@ async function _seedStarterContent() {
 
   // 2. Sample workout — create if the coach has no standalone template by that name; then ensure it
   //    has its exercises (covers a prior partial that created an empty template).
+  // From here on a failed read used to pass for "not there yet": a second sample workout or plan, or its exercises twice. Stopping leaves starter_seeded unset, so the next
+  // sign-in carries on from what is there.
+  const stop = (what, error) => log.error('_seedStarterContent', `${what} read failed; it will carry on at the next sign-in`, error)
   let templateId
-  const { data: existingTmpl } = await db.from('workout_templates').select('id')
+  const { data: existingTmpl, error: tmplReadErr } = await db.from('workout_templates').select('id')
     .eq('coach_id', currentUser.id).eq('name', STARTER_TEMPLATE.name).is('program_id', null).is('client_id', null).limit(1)
+  if (tmplReadErr) return stop('sample workout', tmplReadErr)
   if (existingTmpl?.length) {
     templateId = existingTmpl[0].id
   } else {
@@ -140,7 +144,8 @@ async function _seedStarterContent() {
     if (tErr || !tmpl) { log.error('_seedStarterContent', 'template seed failed', tErr); return }
     templateId = tmpl.id
   }
-  const { count: wteCount } = await db.from('workout_template_exercises').select('id', { head: true, count: 'exact' }).eq('template_id', templateId)
+  const { count: wteCount, error: wteReadErr } = await db.from('workout_template_exercises').select('id', { head: true, count: 'exact' }).eq('template_id', templateId)
+  if (wteReadErr) return stop('sample workout exercises', wteReadErr)
   if (!wteCount) {
     const { error: wteErr } = await db.from('workout_template_exercises').insert(STARTER_TEMPLATE.exercises.map(x => ({
       template_id: templateId, exercise_id: exIdByName.get(_exerciseKey(x.exercise_name)) || null, exercise_name: x.exercise_name,
@@ -152,10 +157,12 @@ async function _seedStarterContent() {
 
   // 3. Sample program → phase → phase-workouts — each created only if missing.
   let programId, phaseId
-  const { data: existingProg } = await db.from('programs').select('id').eq('coach_id', currentUser.id).eq('is_personal', isSoloAccount).eq('name', STARTER_PROGRAM.name).limit(1)
+  const { data: existingProg, error: progReadErr } = await db.from('programs').select('id').eq('coach_id', currentUser.id).eq('is_personal', isSoloAccount).eq('name', STARTER_PROGRAM.name).limit(1)
+  if (progReadErr) return stop('sample plan', progReadErr)
   if (existingProg?.length) {
     programId = existingProg[0].id
-    const { data: existingPhase } = await db.from('program_phases').select('id').eq('program_id', programId).limit(1)
+    const { data: existingPhase, error: phaseReadErr } = await db.from('program_phases').select('id').eq('program_id', programId).limit(1)
+    if (phaseReadErr) return stop('sample block', phaseReadErr)
     phaseId = existingPhase?.[0]?.id
   } else {
     const { data: prog, error: pErr } = await db.from('programs').insert({
@@ -171,7 +178,8 @@ async function _seedStarterContent() {
     if (phErr || !phase) { log.error('_seedStarterContent', 'phase seed failed', phErr); return }
     phaseId = phase.id
   }
-  const { count: ppwCount } = await db.from('program_phase_workouts').select('id', { head: true, count: 'exact' }).eq('phase_id', phaseId)
+  const { count: ppwCount, error: ppwReadErr } = await db.from('program_phase_workouts').select('id', { head: true, count: 'exact' }).eq('phase_id', phaseId)
+  if (ppwReadErr) return stop('sample week', ppwReadErr)
   if (!ppwCount) {
     const { error: ppwErr } = await db.from('program_phase_workouts').insert(STARTER_PROGRAM.days.map(d => ({
       phase_id: phaseId, day_of_week: d.day_of_week, day_label: d.day_label, session_order: 1, week_number: 1, template_id: templateId,

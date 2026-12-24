@@ -388,7 +388,7 @@ function _updateAdd1RMEpleyPreview() {
 }
 
 async function save1RM(clientId, existingId = null) {
-  if (!(await _verifyClientAccess('save1RM', clientId))) { const e = document.getElementById('1rm-error'); if (e) e.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('save1RM', clientId))) { const e = document.getElementById('1rm-error'); if (e) e.textContent = _refusal('Save failed — permission denied.'); return }
   const picked     = window._oneRMDetailPicked
   const epleyMode  = document.getElementById('orm-epley-fields') && document.getElementById('orm-epley-fields').style.display === 'block'
   let weight
@@ -1119,7 +1119,7 @@ async function sendClientInvite(clientId, email) {
 async function _insertWeightLog(clientId, { date, weight, bf = null, notes = null }) {
   // 0 and negatives are not weights (the Weight page's form let them through until 2026-10-31; Today's box refuses them too).
   if (!(Number(weight) > 0)) return { error: { message: 'Enter a weight above 0.' } }
-  if (!(await _verifyClientAccess('_insertWeightLog', clientId))) return { error: { message: 'Save failed — permission denied.' } }
+  if (!(await _verifyClientAccess('_insertWeightLog', clientId))) return { error: { message: _refusal('Save failed — permission denied.') } }
   log.info('_insertWeightLog', 'inserting weight entry', { clientId, date })
   const { error } = await db.from('weight_logs').insert({
     client_id:    clientId,
@@ -1152,7 +1152,7 @@ async function saveWeightLog(clientId) {
 }
 
 async function saveWeightGoals(clientId) {
-  if (!(await _verifyClientAccess('saveWeightGoals', clientId))) { const e = document.getElementById('wg-error'); if (e) e.textContent = 'Save failed — permission denied.'; return }
+  if (!(await _verifyClientAccess('saveWeightGoals', clientId))) { const e = document.getElementById('wg-error'); if (e) e.textContent = _refusal('Save failed — permission denied.'); return }
   const startingRaw = document.getElementById('wg-starting')?.value
   const goalRaw      = document.getElementById('wg-goal')?.value
   const errEl = document.getElementById('wg-error')
@@ -1546,7 +1546,7 @@ async function renderProgress(el) {
   if (activeTab === 'Personal Bests') {
     const clientId = await _getCurrentClientId()
     const host = document.getElementById('progress-tab-content')
-    if (!clientId) { host.innerHTML = _noClientProfileHtml; return }
+    if (!clientId) { host.innerHTML = _noClientHtml(_noClientProfileHtml); return }
     // Two sections, one tab (2026-09-30 — Jake: "personal bests page should be the only page that
     // contains all of this data"). Each keeps the id its own writer already refreshes through
     // (_refresh1RMs / _refreshClientPerformance look for it first), so saving or deleting from either
@@ -1563,7 +1563,7 @@ async function renderProgress(el) {
   if (activeTab === 'Goals') {
     const clientId = await _getCurrentClientId()
     const host = document.getElementById('progress-tab-content')
-    if (!clientId) { host.innerHTML = _noClientProfileHtml; return }
+    if (!clientId) { host.innerHTML = _noClientHtml(_noClientProfileHtml); return }
     await _renderProgressGoals(clientId, host)
   }
 }
@@ -1597,8 +1597,6 @@ const _PERSONAL_PROGRESS_LABELS = { Bodyweight: 'Body weight' }
 // Shared by both Progress pages (the client's and Personal view's) — one literal, so it doesn't grow the hand-rolled-empty-state
 // count that scripts/check-count-ratchet.mjs holds at its baseline. Was a local of renderProgress until 2026-10-31.
 const _noClientProfileHtml = '<div class="empty-state"><div class="empty-title">No client profile found</div></div>'
-// A failed read, which must never pass for an empty list. `what` is fixed text from the caller.
-const _couldntLoadHtml = what => `<div class="empty-state"><div class="empty-title">Couldn't load ${what}</div><div class="empty-text">Check your connection and try again.</div></div>`
 
 // A stored tab name from before (the client's tab names, or ones retired earlier) lands where its content now is; anything else, Goals.
 /** @param {string|undefined} stored */
@@ -1628,7 +1626,7 @@ async function renderPersonalProgress(el) {
   if (active === 'Bodyweight') { await renderProgressWeight(host); return }
   if (active === 'Performance') { await renderPerformance(host); return }
   const clientId = await _getCurrentClientId()
-  if (!clientId) { host.innerHTML = _noClientProfileHtml; return }
+  if (!clientId) { host.innerHTML = _noClientHtml(_noClientProfileHtml); return }
   if (active === 'Goals') { await _renderProgressGoals(clientId, host); return }
   // Records. Each section keeps the id its own writer refreshes through (see the Personal Bests branch of renderProgress).
   // Performance first, one tap away; then the 1RMs; then every record, cardio included, by category.
@@ -1671,7 +1669,7 @@ async function renderPerformance(el) {
   const myToken = ++_perfRenderToken
   const clientId = await _getCurrentClientId()
   if (myToken !== _perfRenderToken) return
-  if (!clientId) { el.innerHTML = '<div class="empty-state"><p>No data yet.</p></div>'; return }
+  if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><p>No data yet.</p></div>'); return }
 
   // 2026-07-08 restructure: was ['1RMs', 'Progressions'] — 1RMs moved into Personal Bests
   // (renderProgressPBs, since deleted), and "Progressions" (endless flat list) split into a searchable
@@ -2407,7 +2405,7 @@ async function renderProgressWeight(el) {
   _destroyManagedCharts()
   el.innerHTML = '<div class="loading-state">Loading weight data…</div>'
   const clientId = await _getCurrentClientId()
-  if (!clientId) { el.innerHTML = '<div class="empty-state"><p>No data yet.</p></div>'; return }
+  if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><p>No data yet.</p></div>'); return }
   // Paged (_fetchAllRows, app-core.js). This tab loads OLDEST-first, so under the API's silent 200-row cap the
   // "Current" tile froze at the 200th-oldest weigh-in and every later one was invisible to it.
   // Same-day weigh-ins tie on `date` (weight_logs has no unique (client, date)), so created_at breaks the tie — the
@@ -3456,7 +3454,7 @@ async function renderProgressStrength(el) {
   el.innerHTML = '<div class="loading-state">Loading exercise data…</div>'
   const myToken = ++_perfExerciseToken
   const clientId = await _getCurrentClientId()
-  if (!clientId) { el.innerHTML = '<div class="empty-state"><p>No data yet.</p></div>'; return }
+  if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><p>No data yet.</p></div>'); return }
   const exercises = await _buildExerciseSeries(clientId)
   if (myToken !== _perfExerciseToken) return
   if (exercises === null) { el.innerHTML = '<div class="loading-state">Couldn\'t load your exercise history — check your connection and try again.</div>'; return }
@@ -4531,13 +4529,17 @@ async function renderSettings(el) {
   // The owner also reads the error reports (app_errors). The card is a UI gate only — RLS decides what this
   // query returns for anyone else (own rows). A failed load must degrade to a message, never break Settings:
   // that includes the table not existing yet.
-  const [{ data: profile }, { data: branding }, { data: reports, error: reportsErr }] = await Promise.all([
+  const [{ data: profile, error: profileErr }, { data: branding, error: brandingErr }, { data: reports, error: reportsErr }] = await Promise.all([
     db.from('profiles').select('full_name, role, created_at').eq('id', currentUser.id).single(),
-    isCoach ? db.from('coach_branding').select('business_name, logo_path').eq('coach_id', currentUser.id).maybeSingle() : Promise.resolve({ data: null }),
+    isCoach ? db.from('coach_branding').select('business_name, logo_path').eq('coach_id', currentUser.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     isOwner
       ? db.from('app_errors').select('id, created_at, user_id, kind, tag, detail, code, frame, build, page, role, env').order('created_at', { ascending: false }).limit(200)
       : Promise.resolve({ data: null, error: null })
   ])
+  if (profileErr) log.error('renderSettings', 'profile read failed', profileErr)
+  if (brandingErr) log.error('renderSettings', 'branding read failed', brandingErr)
+  // The logo buttons work from this copy, which stays empty when the read at sign-in failed.
+  else if (isCoach && /** @type {any} */ (window)._branding) /** @type {any} */ (window)._branding.logoPath = branding?.logo_path || null
   const errorReportsCard = isOwner ? _errorReportsCardHtml(reports, !!reportsErr) : ''
   const feedbackCard = _feedbackCardHtml()
 
@@ -4580,7 +4582,8 @@ async function renderSettings(el) {
         </div>
       </div>` : ''
 
-  const brandingCard = isCoach ? `
+  // An empty form in place of the saved name and logo invited saving the emptiness over them.
+  const brandingCard = brandingErr ? `<div class="card"><div class="card-body">${_couldntLoadHtml('your branding')}</div></div>` : isCoach ? `
       <!-- Branding -->
       <div class="card">
         <div class="card-header" style="padding:16px 20px 0">
@@ -4659,7 +4662,8 @@ async function renderSettings(el) {
         <div class="card-body" style="padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px">
           <div class="field">
             <label class="field-label">Full name</label>
-            <input class="field-input" type="text" id="settings-name" value="${escapeHtml(profile?.full_name || '')}" placeholder="Your name">
+            <input class="field-input" type="text" id="settings-name" value="${escapeHtml((profileErr ? currentProfile?.full_name : profile?.full_name) || '')}" placeholder="Your name">
+            ${profileErr ? '<p class="modal-error" data-profile-failed>Could not load all of your account details. Open Settings again to see them.</p>' : ''}
           </div>
           <div class="field">
             <label class="field-label">Email</label>
@@ -5057,7 +5061,8 @@ function previewBrandingLogo(input) {
 async function saveBrandingSettings() {
   const msg = document.getElementById('branding-msg')
   const businessName = document.getElementById('branding-business-name')?.value.trim() || null
-  let logoPath = window._branding?.logoPath || null
+  // The logo is written only when a new one was uploaded: sent from the page's own copy, a branding read that had failed at sign-in wiped the saved logo.
+  let newLogoPath = null
 
   if (window._brandingFile) {
     const mime = window._brandingFile.type
@@ -5069,12 +5074,12 @@ async function saveBrandingSettings() {
       log.error('saveBrandingSettings', 'upload failed', uploadErr)
       return
     }
-    logoPath = path
+    newLogoPath = path
     window._brandingFile = null
   }
 
   const { error } = await db.from('coach_branding').upsert(
-    { coach_id: currentUser.id, business_name: businessName, logo_path: logoPath, updated_at: new Date().toISOString() },
+    { coach_id: currentUser.id, business_name: businessName, ...(newLogoPath ? { logo_path: newLogoPath } : {}), updated_at: new Date().toISOString() },
     { onConflict: 'coach_id' }
   )
   if (error) {

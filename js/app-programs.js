@@ -39,8 +39,11 @@
 // six sibling programs writes in this file. Solo is safe for the same reason: solo's PROGRAMS carry the
 // auth uid even though its CLIENTS row has coach_id NULL.
 async function _verifyProgramOwnership(fnName, programId) {
+  _checkFailed = false
   if (!programId) { log.error(fnName, 'ownership check failed — no programId'); return false }
-  const { data } = await db.from('programs').select('id').eq('id', programId).eq('coach_id', currentUser.id).maybeSingle()
+  const { data, error } = await db.from('programs').select('id').eq('id', programId).eq('coach_id', currentUser.id).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!data) { log.error(fnName, 'ownership check failed — program is not mine', { programId }); return false }
   return true
 }
@@ -49,8 +52,11 @@ async function _verifyProgramOwnership(fnName, programId) {
 // IS passed, a mismatch is refused rather than shrugged off: passing your own programId with someone
 // else's phaseId is precisely how a two-id guard gets defeated.
 async function _verifyPhaseOwnership(fnName, phaseId, expectedProgramId = null) {
+  _checkFailed = false
   if (!phaseId) { log.error(fnName, 'ownership check failed — no phaseId'); return false }
-  const { data: phase } = await db.from('program_phases').select('id, program_id').eq('id', phaseId).maybeSingle()
+  const { data: phase, error } = await db.from('program_phases').select('id, program_id').eq('id', phaseId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!phase) { log.error(fnName, 'ownership check failed — phase not visible', { phaseId }); return false }
   if (expectedProgramId && phase.program_id !== expectedProgramId) {
     log.error(fnName, 'ownership check failed — phase does not belong to the program passed with it', { phaseId, programId: expectedProgramId })
@@ -60,8 +66,11 @@ async function _verifyPhaseOwnership(fnName, phaseId, expectedProgramId = null) 
 }
 
 async function _verifyPhaseWorkoutOwnership(fnName, pwId, expectedPhaseId = null) {
+  _checkFailed = false
   if (!pwId) { log.error(fnName, 'ownership check failed — no phase-workout id'); return false }
-  const { data: pw } = await db.from('program_phase_workouts').select('id, phase_id').eq('id', pwId).maybeSingle()
+  const { data: pw, error } = await db.from('program_phase_workouts').select('id, phase_id').eq('id', pwId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!pw) { log.error(fnName, 'ownership check failed — slot not visible', { pwId }); return false }
   if (expectedPhaseId && pw.phase_id !== expectedPhaseId) {
     log.error(fnName, 'ownership check failed — slot does not belong to the phase passed with it', { pwId, phaseId: expectedPhaseId })
@@ -74,8 +83,11 @@ async function _verifyPhaseWorkoutOwnership(fnName, pwId, expectedPhaseId = null
 // acting on their own client and a solo user acting on their own record, which is exactly the pair
 // _verifyClientAccess allows (coach_id === me OR user_id === me).
 async function _verifyAssignmentAccess(fnName, assignmentId) {
+  _checkFailed = false
   if (!assignmentId) { log.error(fnName, 'ownership check failed — no assignmentId'); return false }
-  const { data } = await db.from('client_programs').select('id, client_id').eq('id', assignmentId).maybeSingle()
+  const { data, error } = await db.from('client_programs').select('id, client_id').eq('id', assignmentId).maybeSingle()
+  if (error) return _couldNotCheck(fnName, error)
+  _checkFailed = false
   if (!data) { log.error(fnName, 'ownership check failed — assignment not visible', { assignmentId }); return false }
   return _verifyClientAccess(fnName, data.client_id)
 }
@@ -83,17 +95,16 @@ async function _verifyAssignmentAccess(fnName, assignmentId) {
 async function renderClientPrograms(clientId, el) {
   el.innerHTML = '<div class="loading-state">Loading…</div>'
 
-  const [{ data: assignments, error }, { data: clientData }] = await Promise.all([
+  const [{ data: assignments, error }, { data: clientData, error: clientErr }] = await Promise.all([
     db.from('client_programs')
       .select('id, start_date, created_at, programs(id, name, program_phases(id, name, order_index, duration_weeks, program_phase_workouts(id, day_of_week, session_order, week_number)))')
       .eq('client_id', clientId),
-    db.from('clients').select('full_name').eq('id', clientId).single()
+    db.from('clients').select('full_name').eq('id', clientId).maybeSingle()
   ])
 
-  if (error) {
-    el.innerHTML = `<div class="card"><div class="card-body" style="padding:20px">
-      <p style="color:var(--danger-text);font-size:var(--text-base, 13px)">${escapeHtml(error.message || "")}</p>
-    </div></div>`
+  if (error || clientErr) {
+    log.error('renderClientPrograms', 'fetch failed', error || clientErr)
+    el.innerHTML = _couldntLoadHtml("this client's plans")
     return
   }
 
@@ -113,9 +124,11 @@ async function renderClientPrograms(clientId, el) {
   }
 
   const cpIds = assignments.map(a => a.id)
-  const { data: cpwRows } = await db.from('client_program_workouts')
+  const { data: cpwRows, error: cpwErr } = await db.from('client_program_workouts')
     .select('client_program_id, program_phase_workout_id, workout_template_id, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))')
     .in('client_program_id', cpIds)
+  // Drawn without these, every session read "Not set up".
+  if (cpwErr) { log.error('renderClientPrograms', 'client workouts fetch failed', cpwErr); el.innerHTML = _couldntLoadHtml("this client's plans"); return }
 
   const cpwMap = {}
   ;(cpwRows || []).forEach(r => { cpwMap[r.program_phase_workout_id] = { templateId: r.workout_template_id, name: r.workout_templates?.name, exercises: r.workout_templates?.workout_template_exercises || [] } })
@@ -525,7 +538,7 @@ async function saveAssignProgram(clientId) {
   // From the end-of-block card the plan has ended, so a blank or past date would book a plan that starts behind the person.
   if (fromReview && (!startDate || startDate < _ymdLocal(new Date()))) { errorEl.textContent = 'Choose today or a later start date'; return }
   if (!(await _verifyClientAccess('saveAssignProgram', clientId)) || !(await _verifyProgramOwnership('saveAssignProgram', programId))) {
-    errorEl.textContent = 'Could not assign — permission denied.'; return
+    errorEl.textContent = _refusal('Could not assign — permission denied.'); return
   }
 
   // Disable for the whole run. A check-then-insert in the browser cannot beat a double-tap: two
@@ -703,17 +716,21 @@ function _neededOneRMsByName(phases) {
 // ─── Assignment-time 1RM check ─────────────────────────────────────────────────
 // Week 1 is sufficient to determine which exercises this program needs — generated
 // periodization weeks (2+) always reuse the same exercise names, just different %1RM values.
+// null when a read failed: "missing" must never be claimed of a 1RM nobody could look up (the form would then offer to save it again).
+/** @returns {Promise<{ have: any[], missing: any[] }|null>} */
 async function _getProgramOneRMStatus(programId, clientId) {
-  const { data: phases } = await db.from('program_phases')
+  const { data: phases, error: phErr } = await db.from('program_phases')
     .select('program_phase_workouts(week_number, workout_templates(workout_template_exercises(exercise_id, exercise_name, sets_json)))')
     .eq('program_id', programId)
+  if (phErr) { log.error('_getProgramOneRMStatus', 'plan read failed', phErr); return null }
 
   // Keyed by name (needed regardless of ID availability, since that's what gets displayed/matched
   // against). exercise_id is carried alongside so the have/missing check can prefer it over name.
   const neededByName = _neededOneRMsByName(phases)
   if (!neededByName.size) return { have: [], missing: [] }
 
-  const { data: existing } = await db.from('client_1rms').select('exercise_id, exercise_name, one_rm_kg').eq('client_id', clientId).order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false })      // same day: the one saved later is current, as the runner reads it (_oneRMLookup)
+  const { data: existing, error: ormErr } = await db.from('client_1rms').select('exercise_id, exercise_name, one_rm_kg').eq('client_id', clientId).order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false })      // same day: the one saved later is current, as the runner reads it (_oneRMLookup)
+  if (ormErr) { log.error('_getProgramOneRMStatus', '1RM read failed', ormErr); return null }
   const haveByName = {}, haveById = {}
   ;(existing || []).forEach(r => {
     const k = r.exercise_name.trim().toLowerCase()
@@ -822,19 +839,19 @@ async function _refreshMissingOneRMs(programId, clientId, containerId) {
   container.innerHTML = '<p style="font-size:12px;color:var(--text-muted)">Checking 1RMs…</p>'
   const status = await _getProgramOneRMStatus(programId, clientId)
   if (myToken !== _oneRMRefreshToken) return
-  window._missingOneRMExercises = status.missing
+  const w = /** @type {any} */ (window)
+  w._missingOneRMExercises = status?.missing || []
   const el = document.getElementById(containerId)
   if (!el) return
-  el.innerHTML = _renderProgramOneRMChecklist(status)
+  el.innerHTML = status ? _renderProgramOneRMChecklist(status) : '<p class="modal-error">Could not check the 1RMs this plan needs. You can still assign it.</p>'
 }
 
 // Saves whatever quick-entry rows were filled in. Skipped rows are silently left for the runner's own inline prompt to catch later.
 async function _saveMissingOneRMEntries(clientId) {
   // app-programs.js was absent from the app-core inventory comment entirely, which is how this
   // client_1rms insert survived the 2026-08-21 sweep. Found by pre-push review 2026-08-22.
-  // Silent return: this runs inside the assign flow AFTER the assignment itself has succeeded, so
-  // a refusal here must not imply the assignment failed. The caller already toasts its own result.
-  if (!(await _verifyClientAccess('_saveMissingOneRMEntries', clientId))) return
+  // This runs inside the assign flow AFTER the assignment itself has succeeded, so a refusal here must not imply the assignment failed: it says only that the 1RMs
+  // did not save, and answers false so the caller does not cover that with its own success message.
   const missing = window._missingOneRMExercises || []
   const today = _ymdLocal(new Date())
   const rows = []
@@ -843,8 +860,9 @@ async function _saveMissingOneRMEntries(clientId) {
     if (val) rows.push({ client_id: clientId, exercise_id: m.exerciseId || null, exercise_name: m.name, one_rm_kg: val, recorded_at: today })
   })
   if (!rows.length) return
-  const { error } = await db.from('client_1rms').insert(rows)
-  if (error) { log.error('_saveMissingOneRMEntries', 'insert failed', error); showToast(`Assigned, but the 1RM${rows.length!==1?'s':''} you entered didn't save — try adding ${rows.length!==1?'them':'it'} again from the client's 1RMs tab`, 'error'); return false }
+  const allowed = await _verifyClientAccess('_saveMissingOneRMEntries', clientId)
+  const { error } = allowed ? await db.from('client_1rms').insert(rows) : { error: { message: 'not allowed, or could not be checked (logged there)' } }
+  if (error) { if (allowed) log.error('_saveMissingOneRMEntries', 'insert failed', error); showToast(`Assigned, but the 1RM${rows.length!==1?'s':''} you entered didn't save — try adding ${rows.length!==1?'them':'it'} again from the client's 1RMs tab`, 'error'); return false }
 }
 
 // ─── "On my plan": a solo account adds a training plan to its own plan and takes it off again (Jake, 2026-10-12;
@@ -974,8 +992,15 @@ async function showAssignProgramToClientModal(programId) {
   mountModal(overlay)
 
   if (!isSolo) {
-    const { data: clients } = await db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).order('full_name')
+    const { data: clients, error } = await db.from('clients').select('id, full_name').eq('coach_id', currentUser.id).order('full_name')
     const sel = document.getElementById('apc-client')
+    if (error) {
+      log.error('showAssignProgramToClientModal', 'client list read failed', error)
+      if (sel) sel.innerHTML = '<option value="">Couldn\'t load your clients</option>'
+      const errEl = document.getElementById('apc-error')
+      if (errEl) errEl.textContent = 'Could not load your clients. Close this and try again.'
+      return
+    }
     if (sel) sel.innerHTML = '<option value="">Select client…</option>' + (clients || []).map(c => `<option value="${c.id}">${escapeHtml(c.full_name)}</option>`).join('')
   } else if (window._soloClientId) {
     _refreshMissingOneRMs(programId, window._soloClientId, 'apc-missing-1rm')
@@ -1004,7 +1029,7 @@ async function saveAssignProgramToClient(programId, soloClientId) {
   // this function legitimately serves — a coach assigning to their own client (coach_id === me) and a
   // solo user adding to their own plan (user_id === me, coach_id NULL).
   if (!(await _verifyClientAccess('saveAssignProgramToClient', clientId)) || !(await _verifyProgramOwnership('saveAssignProgramToClient', programId))) {
-    errEl.textContent = 'Could not assign — permission denied.'; return
+    errEl.textContent = _refusal('Could not assign — permission denied.'); return
   }
 
   const btn = document.getElementById('apc-save-btn')
@@ -1295,6 +1320,8 @@ async function openProgram(programId) {
   log.info('openProgram', 'loading', { programId })
   el.innerHTML = '<div class="loading-state">Loading…</div>'
   window._builderOpenSlot = {}   // start every builder visit with no slot pre-opened
+  const w = /** @type {any} */ (window)
+  w._builderWeekFailed = {}
   window._builderWeekData = {}   // and no cached sessions: the cards and the dialog's Week-1 heads-up must describe THIS visit's read
 
   // Where the viewer's OWN plan is today (null: no solo record to follow a plan with, or the lookup failed), read in the SAME round trip as the
@@ -1629,6 +1656,10 @@ function _pgmWeeksNote(weekNums, durationWeeks) {
 function _renderPhaseBody(phaseId) {
   const el = document.getElementById(`phase-workouts-${phaseId}`)
   const d = window._builderWeekData?.[phaseId]
+  if (el && !d && /** @type {any} */ (window)._builderWeekFailed?.[phaseId]) {
+    el.innerHTML = `${_couldntLoadHtml('these workouts')}<div style="text-align:center;padding-bottom:16px"><button type="button" class="btn-secondary pgm-sbtn" data-plan-retry onclick="_retryPlanWeeks('${phaseId}')">Try again</button></div>`
+    return
+  }
   if (!el || !d) return
   const weekNums = Object.keys(d.byWeek).map(Number).sort((a, b) => a - b)
   if (!weekNums.length) weekNums.push(1)
@@ -1645,6 +1676,15 @@ function _renderPhaseBody(phaseId) {
   // (one set on screen) and avoids duplicating a whole phase's grid per week.
   const note = _pgmWeeksNote(Object.keys(d.byWeek).map(Number), d.phase?.duration_weeks)
   el.innerHTML = `<div class="pgm-wk-head"><span class="pgm-wk-l">${tabsHtml ? 'Week' : 'Week 1'}</span><span class="pgm-wk-actions" id="pgm-wk-actions-${phaseId}">${_pgmWeekActionsHtml(phaseId, d, active)}</span></div>${tabsHtml ? `<div class="pgm-wk">${tabsHtml}</div>` : ''}${note ? `<p class="pgm-wk-note" data-weeks-note style="margin:4px 0 8px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(note)}</p>` : ''}<div class="bw-week" id="phase-week-${phaseId}" data-phase="${phaseId}">${renderPhaseWeekGrid(d.phase, active, d.byWeek[active] || [])}</div>`
+}
+
+// "Try again" on a block whose workouts did not load. When the plan opened they were all asked for at once and failed together, so every block that failed is asked for
+// again; one that is showing its weeks is left alone, or a second failure would blank it too.
+function _retryPlanWeeks(phaseId) {
+  const w = /** @type {any} */ (window), el = document.getElementById(`phase-workouts-${phaseId}`)
+  const failed = (w._openProgramPhases || []).filter(p => w._builderWeekFailed?.[p.id])
+  if (el) el.innerHTML = '<div class="pgm-loading">Loading workouts…</div>'
+  loadAllPhaseWorkouts(failed.length ? failed : [{ id: phaseId }])
 }
 
 // The description is clamped to two lines; "Show more" appears only when it really is cut off (checked after the paint).
@@ -1807,7 +1847,7 @@ async function saveProgram(programId) {
 
   if (id) {
     log.info('saveProgram', 'updating', { id })
-    if (!(await _verifyProgramOwnership('saveProgram', id))) { errorEl.textContent = 'Could not save — permission denied.'; return }
+    if (!(await _verifyProgramOwnership('saveProgram', id))) { errorEl.textContent = _refusal('Could not save — permission denied.'); return }
     // Anchor AND rowcount, matching moveProgramToPersonal below, which documents why both are
     // required. This function was the sibling that did not follow its own family's rule.
     const { data: upd, error } = await db.from('programs').update({ name, description: desc || null }).eq('id', id).eq('coach_id', currentUser.id).select('id')
@@ -1888,8 +1928,9 @@ function _propagationTargets(assignments) {
 }
 
 async function _blockingClientNames(realClientRows) {
-  const { data } = await db.from('clients').select('full_name')
+  const { data, error } = await db.from('clients').select('full_name')
     .in('id', realClientRows.map(r => r.client_id)).eq('coach_id', currentUser.id)
+  if (error) log.warn('_blockingClientNames', 'names read failed; the caller says how many instead', error)
   return (data || []).map(c => c.full_name).filter(Boolean).join(', ')
 }
 
@@ -1970,6 +2011,24 @@ async function copyProgramToCoaching(programId) {
   log.info('copyProgramToCoaching', 'copying', { programId })
   showToast('Copying…', 'info', 2000)
 
+  // Every block's sessions, read BEFORE anything is created: a block whose read failed used to be copied as an empty one, under a green "Copied". Paged, because one
+  // read returns at most 200 rows and says nothing about the rest.
+  const phases = [...(src.program_phases || [])].sort((a, b) => a.order_index - b.order_index)
+  const slotsByPhase = new Map()
+  for (const ph of phases) {
+    const { data: slots, error: slotErr } = await _fetchAllRows(() => db.from('program_phase_workouts')
+      .select('*, workout_templates(*, workout_template_exercises(*))', { count: 'exact' }).eq('phase_id', ph.id).order('id'))
+    // A slot with template_id set but a NULL embed means the workout couldn't be read (an unreadable nested level, or a dangling FK). Copying it as an empty day and
+    // reporting success would silently drop a workout — this codebase has been bitten by silently-nulled embeds three times. Fail loudly instead.
+    const unread = (slots || []).find(s => s.template_id && !s.workout_templates)
+    if (slotErr || unread) {
+      log.error('copyProgramToCoaching', 'could not read a block; nothing copied', slotErr || { phaseId: ph.id, slotId: unread?.id })
+      showToast('Could not read all of this plan. Nothing was copied. Try again.', 'error', 5000)
+      return
+    }
+    slotsByPhase.set(ph.id, slots)
+  }
+
   const { data: newProg, error: pErr } = await db.from('programs')
     .insert({ coach_id: currentUser.id, is_personal: false, name: newName, description: src.description || null })
     .select('id').single()
@@ -1981,23 +2040,23 @@ async function copyProgramToCoaching(programId) {
   // the user with a broken copy they must hunt down and delete by hand. (Same partial-failure class
   // as the starter-seed stranding fixed 2026-07-12.) program_phases and program_phase_workouts
   // cascade from programs, so one delete unwinds the lot; the template clones are removed explicitly.
-  const _rollback = async (msg) => {
-    const { data: orphanTmpls } = await db.from('workout_templates').select('id').eq('program_id', newProg.id)
+  // Every workout made for this copy carries its program_id, so one delete finds them all with no read before it (that read could fail too, and left them behind),
+  // one whose insert landed but whose answer was lost included.
+  const _rollback = async (what) => {
     // ROWCOUNT on a ROLLBACK. A rollback that silently removes nothing is the worst case this whole
     // block exists to prevent: the user is told the copy failed, but the half-built programme survives
     // and the name-collision guard above then blocks their retry. Its two siblings
     // (_cloneSharedMasterTemplate, generatePhasePeriodization) already log this; this one did not.
-    if (orphanTmpls?.length) {
-      const { data: tGone } = await db.from('workout_templates').delete().in('id', orphanTmpls.map(t => t.id)).select('id')
-      if (!tGone?.length) log.error('copyProgramToCoaching', 'rollback deleted no templates — orphans survive', { programId: newProg.id, expected: orphanTmpls.length })
-    }
+    const made = Math.min(templateMap.size, 200)      // the answer lists 200 rows at most, however many went
+    const { data: tGone, error: tErr } = await db.from('workout_templates').delete().eq('program_id', newProg.id).eq('coach_id', currentUser.id).select('id')
+    if (tErr || (tGone?.length || 0) < made) log.error('copyProgramToCoaching', 'rollback left copied workouts behind', tErr || { programId: newProg.id, expected: made, removed: tGone?.length || 0 })
     const { data: pGone } = await db.from('programs').delete().eq('id', newProg.id).eq('coach_id', currentUser.id).select('id')
     if (!pGone?.length) log.error('copyProgramToCoaching', 'ROLLBACK FAILED — the partial programme survives and will block a retry', { programId: newProg.id })
-    log.error('copyProgramToCoaching', 'rolled back partial copy', { programId: newProg.id })
-    showToast(msg, 'error', 5000)
+    else log.error('copyProgramToCoaching', 'rolled back partial copy', { programId: newProg.id })
+    showToast(pGone?.length ? `${what}. Nothing was copied.`
+      : `${what}, and the unfinished copy could not be removed. Delete "${newName}" in your coaching plans before you try again.`, 'error', 8000)
   }
 
-  const phases = [...(src.program_phases || [])].sort((a, b) => a.order_index - b.order_index)
   // Clone each source template ONCE, even when several slots share it (a duplicated-but-unforked week
   // legitimately points multiple slots at one template — copying it per-slot would silently fork them
   // apart and break that "cheap by design" sharing).
@@ -2008,22 +2067,11 @@ async function copyProgramToCoaching(programId) {
       program_id: newProg.id, name: ph.name, duration_weeks: ph.duration_weeks, order_index: ph.order_index,
       periodization_type: ph.periodization_type || null, periodization_config: ph.periodization_config || null
     }).select('id').single()
-    if (phErr || !newPhase) { await _rollback('Could not copy a block — nothing was changed.'); return }
-
-    const { data: slots } = await db.from('program_phase_workouts')
-      .select('*, workout_templates(*, workout_template_exercises(*))').eq('phase_id', ph.id)
+    if (phErr || !newPhase) { await _rollback('Could not copy a block'); return }
 
     const inserts = []
-    for (const slot of (slots || [])) {
+    for (const slot of (slotsByPhase.get(ph.id) || [])) {
       let newTemplateId = null
-      // A slot with template_id set but a NULL embed means the workout couldn't be read (an
-      // unreadable nested level, or a dangling FK). Copying it as an empty day and reporting success
-      // would silently drop a workout — this codebase has been bitten by silently-nulled embeds
-      // three times. Fail loudly instead.
-      if (slot.template_id && !slot.workout_templates) {
-        await _rollback('Could not read one of the workouts in this plan — nothing was copied.')
-        return
-      }
       if (slot.template_id && slot.workout_templates) {
         if (templateMap.has(slot.template_id)) {
           newTemplateId = templateMap.get(slot.template_id)
@@ -2035,7 +2083,7 @@ async function copyProgramToCoaching(programId) {
             // checks in deleteProgram/_deleteOwnedUnreferencedTemplates won't recognise it as owned.
             generated_from_phase_id: slot.workout_templates.generated_from_phase_id ? newPhase.id : null
           })
-          if (!clone?.id) { await _rollback('Could not copy one of the workouts — nothing was changed.'); return }
+          if (!clone?.id) { await _rollback('Could not copy one of the workouts'); return }
           newTemplateId = clone.id
           templateMap.set(slot.template_id, newTemplateId)
         }
@@ -2048,7 +2096,7 @@ async function copyProgramToCoaching(programId) {
     }
     if (inserts.length) {
       const { error: sErr } = await db.from('program_phase_workouts').insert(inserts)
-      if (sErr) { log.error('copyProgramToCoaching', 'slot insert failed', sErr); await _rollback('Could not copy the day slots — nothing was changed.'); return }
+      if (sErr) { log.error('copyProgramToCoaching', 'slot insert failed', sErr); await _rollback('Could not copy the days'); return }
     }
   }
 
@@ -2175,7 +2223,7 @@ async function savePhase(programId) {
     log.info('savePhase', 'updating', { phaseId })
     // The UPDATE keys on phaseId, so phaseId is what gets verified — and the programId passed with it
     // is asserted to match, not ignored. phaseId comes from a hidden DOM input.
-    if (!(await _verifyPhaseOwnership('savePhase', phaseId, programId))) { errorEl.textContent = 'Could not save — permission denied.'; return }
+    if (!(await _verifyPhaseOwnership('savePhase', phaseId, programId))) { errorEl.textContent = _refusal('Could not save — permission denied.'); return }
     const { data: upd, error } = await db.from('program_phases').update({ name, duration_weeks: weeks }).eq('id', phaseId).select('id')
     if (error || upd?.length !== 1) { log.error('savePhase', 'update failed', error || { rows: upd?.length }); errorEl.textContent = error?.message || 'Save failed — block not found or permission denied.'; return }
     // If duration shrank below any already-generated weeks, prune the now out-of-range rows (master + propagated client copies).
@@ -2187,9 +2235,11 @@ async function savePhase(programId) {
     log.ok('savePhase', 'updated', { phaseId })
   } else {
     // The INSERT keys on programId, so that is what gets verified on this branch.
-    if (!(await _verifyProgramOwnership('savePhase', programId))) { errorEl.textContent = 'Could not save — permission denied.'; return }
+    if (!(await _verifyProgramOwnership('savePhase', programId))) { errorEl.textContent = _refusal('Could not save — permission denied.'); return }
     // Get current max order_index to append at end
-    const { data: existing } = await db.from('program_phases').select('order_index').eq('program_id', programId).order('order_index', { ascending: false }).limit(1)
+    const { data: existing, error: orderErr } = await db.from('program_phases').select('order_index').eq('program_id', programId).order('order_index', { ascending: false }).limit(1)
+    // Without it the new block took place 0, on top of the first one.
+    if (orderErr) { log.error('savePhase', 'block order read failed', orderErr); errorEl.textContent = 'Could not check the blocks already in this plan. Nothing was saved. Try again.'; return }
     const nextIndex = (existing?.[0]?.order_index ?? -1) + 1
     log.info('savePhase', 'creating', { programId, nextIndex })
     const { error } = await db.from('program_phases').insert({ program_id: programId, name, duration_weeks: weeks, order_index: nextIndex })
@@ -2520,9 +2570,10 @@ function renderPeriodizationBody(durationWeeks) {
 async function loadDayTierAssignment(phaseId) {
   const el = document.getElementById('pz-day-tiers')
   if (!el) return
-  const { data: pws } = await db.from('program_phase_workouts')
+  const { data: pws, error } = await db.from('program_phase_workouts')
     .select('id, day_of_week, day_label, session_order, tier, workout_templates(name)')
     .eq('phase_id', phaseId).eq('week_number', 1).order('day_of_week').order('session_order')
+  if (error) { log.error('loadDayTierAssignment', 'Week 1 read failed', error); el.innerHTML = '<p class="modal-error">Could not load the Week 1 sessions. Close this and open it again to set heavy, moderate and light days.</p>'; return }
   if (!pws?.length) { el.innerHTML = '<p style="font-size:12px;color:var(--text-muted)">Add Week 1 sessions first (use "+ Assign workout" below), then reopen this to assign tiers.</p>'; return }
   // Tiers already changed in this dialog survive a re-render (a Method or Type tap re-reads the sessions from the database).
   const prior = new Map((window._pzDaySlots || []).map(s => [s.id, s.tier]))
@@ -2552,7 +2603,7 @@ async function savePeriodizationConfig() {
   let config = null
 
   // Before the undulating branch's per-slot tier writes, which land before the phase update below.
-  if (!(await _verifyPhaseOwnership('savePeriodizationConfig', phaseId, programId))) { errEl.textContent = 'Could not save — permission denied.'; return }
+  if (!(await _verifyPhaseOwnership('savePeriodizationConfig', phaseId, programId))) { errEl.textContent = _refusal('Could not save — permission denied.'); return }
 
   const rpe = window._pzMethod === 'rpe'
   const RPE_MSG = 'Enter an RPE from 1 to 10 in half points (for example 7.5).'
@@ -2634,7 +2685,7 @@ async function savePeriodizationConfig() {
 }
 
 async function generatePhasePeriodization(phaseId, programId) {
-  if (!(await _verifyPhaseOwnership('generatePhasePeriodization', phaseId, programId))) { showToast('Could not generate — permission denied', 'error'); return }
+  if (!(await _verifyPhaseOwnership('generatePhasePeriodization', phaseId, programId))) { showToast(_refusal('Could not generate — permission denied'), 'error'); return }
   const { data: phase, error: phErr } = await db.from('program_phases').select('*').eq('id', phaseId).single()
   if (phErr || !phase) { showToast('Could not load block', 'error'); return }
   if (!phase.periodization_type) { showToast('Set a periodisation type first', 'error'); return }
@@ -2646,6 +2697,10 @@ async function generatePhasePeriodization(phaseId, programId) {
   if (bwErr || !baseWorkouts?.length) { showToast('Add Week 1 sessions before generating', 'error'); return }
 
   if (!(await confirmDialog(`Generate weeks 2–${phase.duration_weeks} from Week 1? This deletes any existing Week 2+ content for this block — periodisation-generated OR manually added/duplicated — and rebuilds it from Week 1.`, { title: 'Generate weeks?', confirmLabel: 'Generate', danger: true }))) return
+
+  // Who is on this plan, read BEFORE the old weeks are cleared: read after them, a failure gave the plan its new weeks and its clients none, under a green message.
+  const { data: allAssignments, error: asgErr } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
+  if (asgErr) { log.error('generatePhasePeriodization', 'assignment read failed; nothing changed', asgErr); showToast('Could not check who is on this plan. Nothing was changed. Try again.', 'error'); return }
 
   // Idempotent regeneration — clear any weeks generated by a previous run (or manually built via
   // "Duplicate week"/the add-workout grid) first: master rows + any already-propagated client copies.
@@ -2757,14 +2812,15 @@ async function generatePhasePeriodization(phaseId, programId) {
 
     // Propagate the newly generated weeks to any clients already assigned to this program —
     // otherwise their calendar/workouts page would show weeks 2+ as "Not set up" until reassigned.
-    const { data: allAssignments } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
     const assignments = _propagationTargets(allAssignments)
     if (assignments?.length && insertedPws?.length) {
-      const { data: fullPws } = await db.from('program_phase_workouts')
+      const { data: fullPws, error: fullErr } = await db.from('program_phase_workouts')
         .select('id, template_id, week_number, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
         .in('id', insertedPws.map(p => p.id))
+      // The plan's own new weeks are saved by now, so this cannot stop: no client gets them, and the message says how many.
+      if (fullErr) { log.error('generatePhasePeriodization', 'new weeks could not be read back for the clients', fullErr); propFailures += assignments.length }
 
-      for (const assignment of assignments) {
+      for (const assignment of fullErr ? [] : assignments) {
         const cpwInserts = []
         for (const pw of (fullPws || [])) {
           // Same guard as duplicatePhaseWeek above — this sibling was missed when that one was fixed.
@@ -3137,7 +3193,20 @@ async function loadAllPhaseWorkouts(phases) {
   const phaseIds = phases.map(ph => ph.id)
   // Paged: a plan can hold more than the 200 rows one read returns, and Delete week sends the sessions shown here, so a week cut short could not be deleted.
   const { data: allPws, error: pwsError } = await _fetchAllRows(() => db.from('program_phase_workouts').select('*, workout_templates(name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))', { count: 'exact' }).in('phase_id', phaseIds).order('week_number').order('day_of_week').order('session_order').order('id'))
-  if (pwsError) log.error('loadAllPhaseWorkouts', 'fetch failed', pwsError)
+  const w = /** @type {any} */ (window), weekFailed = w._builderWeekFailed ||= {}
+  if (pwsError) {
+    // Never drawn as empty weeks (docs/bugs/2026-10-31-programme-builder-shows-empty-weeks-when-its-read-times-out.md): the plan looked wiped, with "+ Add" on every day.
+    log.error('loadAllPhaseWorkouts', 'fetch failed', pwsError)
+    for (const id of phaseIds) {
+      weekFailed[id] = true
+      if (w._builderWeekData) delete w._builderWeekData[id]      // what was cached may be older than the change this reload followed
+      _renderPhaseBody(id)
+    }
+    _pgmRefreshSummaries()
+    _pzRefreshOpenDialog()
+    return
+  }
+  phaseIds.forEach(id => { delete weekFailed[id] })
   const pwsByPhase = {}
   ;(allPws || []).forEach(pw => { (pwsByPhase[pw.phase_id] = pwsByPhase[pw.phase_id] || []).push(pw) })
 
@@ -3301,6 +3370,7 @@ function _editPhaseWorkout(templateId, phaseWorkoutId) {
 // independent workouts once someone actually edits one (see save_workout_template(), called from saveTemplateDraft in app-workouts.js).
 // `quiet` suppresses the success toast and the re-render — set by duplicatePhaseWeekTimes for every
 // iteration so an N-copy run shows ONE toast and repaints ONCE at the end, not N times.
+const _DUP_UNSURE = 'No answer came back, so the week may or may not have been copied. Look at the last week before you try again.'
 async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
   // window._openProgramId is passed as the expected program because this function later keys its
   // client-copy fan-out on it (the client_programs read and the cpw inserts). Verifying the phase and
@@ -3312,19 +3382,49 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
   const phase = (window._openProgramPhases || []).find(p => p.id === phaseId)
   const durationWeeks = phase?.duration_weeks || 1
 
-  const { data: existingWeeks } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', phaseId)
+  // Everything this needs is read BEFORE the first write, so a read that fails can still change nothing. Read as "no weeks yet", a failure here copied the week on top of
+  // Week 2 (docs/bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md). Newest week first and one row: the whole list stops at 200 rows without saying so.
+  /** @returns {false} */
+  const notSaved = (what, err) => {
+    log.error('duplicatePhaseWeek', `${what}; nothing saved`, err)
+    showToast('Could not duplicate that week. Nothing was saved. Try again.', 'error')
+    return false
+  }
+  const { data: existingWeeks, error: weeksErr } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', phaseId)
+    .order('week_number', { ascending: false, nullsFirst: false }).limit(1)
+  if (weeksErr) return notSaved('week numbers read failed', weeksErr)
   const maxWeek = Math.max(1, ...(existingWeeks || []).map(w => w.week_number || 1))
   const targetWeek = maxWeek + 1
 
   const { data: sourceRows, error } = await db.from('program_phase_workouts').select('*').eq('phase_id', phaseId).eq('week_number', sourceWeek)
-  if (error || !sourceRows?.length) { showToast('Could not load that week', 'error'); return false }
+  if (error) return notSaved('source week read failed', error)
+  if (!sourceRows?.length) { showToast('Could not load that week', 'error'); return false }
+
+  const programId = /** @type {any} */ (window)._openProgramId
+  const { data: allAssignments, error: asgErr } = programId ? await db.from('client_programs').select('id, client_id').eq('program_id', programId) : { data: [], error: null }
+  if (asgErr) return notSaved('assignment read failed', asgErr)
+  const assignments = _propagationTargets(allAssignments)
+  let fullSourceRows = []
+  if (assignments.length) {
+    const { data: full, error: fullErr } = await db.from('program_phase_workouts')
+      // `is_personal` MUST be in this projection. A nested explicit column list is an ALLOWLIST — an
+      // omitted column comes back `undefined`, supabase-js drops undefined keys from the insert
+      // payload, and the clone silently falls back to the DB default instead of inheriting. Silent at
+      // every layer (les-036). Both sibling embeds already list it.
+      .select('id, template_id, day_of_week, session_order, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
+      .in('id', sourceRows.map(r => r.id))
+    if (fullErr) return notSaved('source workouts read failed', fullErr)
+    fullSourceRows = full || []
+  }
 
   const inserts = sourceRows.map(r => ({
     phase_id: phaseId, day_of_week: r.day_of_week, day_label: r.day_label,
     session_order: r.session_order, template_id: r.template_id, week_number: targetWeek, tier: r.tier || null
   }))
   const { data: insertedPws, error: insErr } = await db.from('program_phase_workouts').insert(inserts).select('id, day_of_week, session_order')
-  if (insErr) { log.error('duplicatePhaseWeek', 'insert failed', insErr); showToast('Could not duplicate week', 'error'); return false }
+  // No code = no answer at all, and the week may have been saved before the signal went: "nothing was saved, try again" would make a second copy.
+  if (insErr && !insErr.code) { log.error('duplicatePhaseWeek', 'no answer to the insert', insErr); showToast(_DUP_UNSURE, 'error', 8000); return { ok: false, unsure: true } }
+  if (insErr) { return notSaved('insert failed', insErr) }
 
   // "Repeat this week" should just work. This used to bail with "no more weeks to fill" when the
   // phase was already full (and the button was hidden outright on a 1-week phase), forcing the user
@@ -3345,20 +3445,10 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
 
   // Propagate to already-assigned clients — clone a fresh client-owned copy per new slot, same
   // pattern as generatePhasePeriodization (never share a client clone across slots).
-  const programId = window._openProgramId
-  const { data: allAssignments } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
-  const assignments = _propagationTargets(allAssignments)
-  if (assignments?.length) {
-    const { data: fullSourceRows } = await db.from('program_phase_workouts')
-      // `is_personal` MUST be in this projection. A nested explicit column list is an ALLOWLIST — an
-      // omitted column comes back `undefined`, supabase-js drops undefined keys from the insert
-      // payload, and the clone silently falls back to the DB default instead of inheriting. Silent at
-      // every layer (les-036). Both sibling embeds already list it.
-      .select('id, template_id, day_of_week, session_order, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
-      .in('id', sourceRows.map(r => r.id))
+  if (assignments.length) {
     for (const a of assignments) {
       const cpwInserts = []
-      for (const srcRow of (fullSourceRows || [])) {
+      for (const srcRow of fullSourceRows) {
         const newPw = insertedPws.find(p => p.day_of_week === srcRow.day_of_week && p.session_order === srcRow.session_order)
         // Fails loud: a slot that HAS a template_id but whose embed came
         // back null means PostgREST silently NULLed that level (an RLS gap), NOT that the slot is empty.
@@ -3411,18 +3501,20 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
 async function duplicatePhaseWeekTimes(phaseId, sourceWeek, n) {
   closeModal('dup-week-modal')
   n = Math.max(1, Math.min(12, parseInt(n, 10) || 1))
-  let made = 0, lastWeek = null, clientFails = 0, extendedTo = null
+  let made = 0, lastWeek = null, clientFails = 0, extendedTo = null, unsure = false
   for (let i = 0; i < n; i++) {
     const r = await duplicatePhaseWeek(phaseId, sourceWeek, { quiet: true })
-    if (!r || !r.ok) break
+    if (!r || !r.ok) { unsure = !!(r && r.unsure); break }
     made++; lastWeek = r.targetWeek; clientFails += r.clientCopyFailures || 0
     if (r.extendedTo) extendedTo = r.extendedTo
   }
+  // Nothing copied: the weeks on screen are still right, and reloading them on a dead signal would blank them and cover this message.
+  if (!made && !unsure) { showToast('Could not duplicate that week. Nothing was saved. Try again.', 'error'); return }
   // openProgram only when the phase grew (its duration + the "N weeks total" header changed) —
   // otherwise the lighter grid reload, same split duplicatePhaseWeek uses for its own single copy.
   if (extendedTo && window._openProgramId) openProgram(window._openProgramId)
-  else loadAllPhaseWorkouts([{ id: phaseId }])
-  if (!made) { showToast('Could not duplicate that week', 'error'); return }
+  else { const drawn = loadAllPhaseWorkouts([{ id: phaseId }]); if (unsure) await drawn }      // waited for, so that its own message cannot cover the next one
+  if (unsure) { showToast(made ? `Added ${made} of ${n}. ${_DUP_UNSURE}` : _DUP_UNSURE, 'error', 8000); return }
   const range = made === 1 ? `Week ${lastWeek}` : `Weeks ${lastWeek - made + 1}–${lastWeek}`
   const ext = extendedTo ? ` — block extended to ${extendedTo} weeks` : ''
   if (clientFails) showToast(`${range} added, but ${clientFails} client plan${clientFails === 1 ? '' : 's'} did not fully update — reassign the plan`, 'error')
@@ -3675,20 +3767,21 @@ function _pickWorkout(templateId) {
 async function _quickAssignPhaseWorkout(slot, templateId) {
   const { phaseId, dayOfWeek, sessionOrder, weekNumber } = slot
   if (!templateId) return
-  if (!(await _verifyPhaseOwnership('_quickAssignPhaseWorkout', phaseId))) { showToast('Could not assign workout — permission denied', 'error'); return }
+  if (!(await _verifyPhaseOwnership('_quickAssignPhaseWorkout', phaseId))) { showToast(_refusal('Could not assign workout — permission denied'), 'error'); return }
   // templateId is caller-supplied too, and it is WRITTEN into program_phase_workouts.template_id below.
   // Gating only the phase would verify one id and write another. _verifyTemplateOwnership lives in
   // js/app-workouts.js — a later <script> in index.html, which is fine: this is a call-time reference
   // inside an async function, and function declarations are global here (no bundler).
   if (!(await _verifyTemplateOwnership(templateId, await _resolveTemplateOwnerCoachId()))) {
-    log.error('_quickAssignPhaseWorkout', 'ownership check failed — template is not mine', { templateId })
-    showToast('Could not assign workout — permission denied', 'error'); return
+    if (!_checkFailed) log.error('_quickAssignPhaseWorkout', 'ownership check failed — template is not mine', { templateId })
+    showToast(_refusal('Could not assign workout — permission denied'), 'error'); return
   }
 
   // sessionOrder was computed from the grid's state as of its last render, which can go stale
   // under concurrent edits (two tabs, or two fast picks before the refresh below completes) —
   // re-check the slot is still free immediately before inserting.
-  const { data: existing } = await db.from('program_phase_workouts').select('id').eq('phase_id', phaseId).eq('week_number', weekNumber).eq('day_of_week', dayOfWeek).eq('session_order', sessionOrder)
+  const { data: existing, error: slotErr } = await db.from('program_phase_workouts').select('id').eq('phase_id', phaseId).eq('week_number', weekNumber).eq('day_of_week', dayOfWeek).eq('session_order', sessionOrder)
+  if (slotErr) { log.error('_quickAssignPhaseWorkout', 'slot check failed; nothing added', slotErr); showToast('Could not check that day. Nothing was added. Try again.', 'error'); return }
   if (existing?.length) {
     showToast('That slot was just filled — refreshing…', 'error')
     loadAllPhaseWorkouts([{ id: phaseId }])

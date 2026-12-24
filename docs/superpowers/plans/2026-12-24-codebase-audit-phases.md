@@ -7,7 +7,7 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 |---|---|---|
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | nearly done |
-| 3 | One safe way to do common jobs | not started |
+| 3 | One safe way to do common jobs | step 1 of 3 done |
 | 4 | Saves and deletes as one database step | all three steps live; the other plan actions below are not planned |
 | 5 | Backups and running it for others | not started |
 | 6 | Structure of the code | not started |
@@ -30,12 +30,13 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 
 ## Phase 3
 
-- Text put on a page is made safe by default, instead of each place remembering to do it.
-- Shared helpers for reading and writing data, and the remaining reads that ignore their error (56 counted 2026-12-24, before Phase 4 step 2 fixed those behind "Update all copies"; recount first;
-  first [the ones that decide what is saved](../../bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md)).
-- About 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24).
-- Rules written in more than one place merged into one.
-- A release fails on tests that were quietly skipped or that keep needing a second try.
+1. Failed loads: every read that ignored its error ([72](../../bugs/2026-12-24-seventy-two-loads-carry-on-when-they-fail.md)) now stops the save or says it could not
+   load, and `checks.sh` 9y keeps it so. In v2026.12.14. Listed, not fixed: [failures noticed but said badly](../../bugs/2026-12-24-failed-loads-that-are-noticed-but-said-badly.md).
+2. Text put on a page is made safe by default, instead of each place remembering to do it.
+3. Rules written in more than one place merged into one.
+
+Also here, in no step yet: about 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24, before step 1), and a release that fails on tests that
+keep needing a second try (more than 5 skipped tests already fail it).
 
 ## Phase 4
 

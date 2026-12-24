@@ -911,6 +911,18 @@ else
   fi
 fi
 
+# -- 9y. A database read must look at its error --
+# supabase-js does not throw: a read that fails answers { data: null, error }, so code that takes only the data sees "nothing there" and carries on. On 2026-12-24
+# that was 72 reads -- Start opened a blank workout, Duplicate week saved a second Week 2. All were fixed, so this is a wall at 0, not a ratchet. A read whose
+# failure truly does not matter carries `// read-error-ok: <reason>`. It cannot see that the error is used WELL (logged, then an empty page): that is review.
+echo "Checking that every database read looks at its error..."
+if ! node scripts/check-read-errors.selftest.mjs > /dev/null 2>&1; then
+  node scripts/check-read-errors.selftest.mjs 2>&1 | sed "s/^/    /"
+  fail "check-read-errors self-test FAILED -- the gate can no longer be trusted, fix it before relying on the result below."
+fi
+if ! node scripts/check-read-errors.mjs; then
+  fail "a database read carries on when it fails, as if there were nothing there -- see the lines above."
+fi
 # -- 9x. The database blueprint (supabase/schema.sql): protection exists on every table, no drift from the types, and a REAL replay --
 # schema.sql is generated from a read-only capture of the live database (scripts/schema-from-catalog.mjs) and is LOCAL ONLY: git-ignored, never
 # committed (decided 2026-12-21). Three parts. (1) a guard that it, or a raw capture, is not TRACKED (the .gitignore line alone is one `git add -f` from
