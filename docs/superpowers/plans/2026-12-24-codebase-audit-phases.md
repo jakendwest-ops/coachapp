@@ -56,4 +56,4 @@ opening with no signal.
 
 ## Across all phases
 
-Clear the bug list: 84 open, 63 fixed and waiting on Jake (counted 2026-12-24).
+Clear the bug list: 85 open, 63 fixed and waiting on Jake (counted 2026-12-24).

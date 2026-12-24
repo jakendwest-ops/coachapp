@@ -2,11 +2,11 @@
 
 Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
-**Snapshot:** 2026-12-23 (at v2026.12.10); re-run `git log` for anything time-sensitive.
+**Snapshot:** 2026-12-24 (at v2026.12.11); re-run `git log` for anything time-sensitive.
 
 ## Last shipped
 
-- **`v2026.12.10`** (2026-12-23): release steps only, no app change. [releases/v2026.12.10.md](releases/v2026.12.10.md)
+- **`v2026.12.11`** (2026-12-24): safer deletes, plain errors. [releases/v2026.12.11.md](releases/v2026.12.11.md)
 - Earlier: [releases/](releases/).
 
 ## In flight
