@@ -5,7 +5,7 @@
 // were ignored, so one dropped request read as "nobody", "none" and "unused", and the delete went ahead on it.
 //
 // The database is a stand-in here, on purpose: every read answers from a fixed world, one named read fails, and every write is recorded
-// instead of sent. So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then delete:
+// instead of sent. (Delete week is one database function since: tests/delete-week-all-or-none-2026-12-24.spec.js.) So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then delete:
 // without that control, a function that never deletes would pass every other line.
 const { test, expect } = require('@playwright/test')
 const { loginAsPT } = require('./helpers')
@@ -17,8 +17,6 @@ const CASES = [
   { fn: 'moveProgramToPersonal', args: ['P'], done: ['programs.update'], toast: /Nothing was changed/, reads: ['client_programs:eq.program_id'] },
   { fn: 'deletePhase', args: ['P', 'H'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete', 'program_phases.delete'], toast: /Nothing was removed/,
     reads: ['program_phase_workouts:eq.phase_id', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
-  { fn: 'deletePhaseWeek', args: ['H', 2], done: ['client_program_workouts.delete', 'program_phase_workouts.delete', 'program_phases.update'], toast: /Nothing was deleted/,
-    reads: ['program_phase_workouts:eq.phase_id,eq.week_number', 'program_phase_workouts:eq.phase_id,gt.week_number', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
   { fn: 'removePhaseWorkout', args: ['S1', 'H'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete'], toast: /Nothing was removed/,
     reads: ['program_phase_workouts:eq.id', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
   { fn: '_cleanupPhaseWeeksBeyond', args: ['H', 1, 'P'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete'], toast: /None were removed/, returns: false,
@@ -44,7 +42,6 @@ const run = (page, c, fail = null) => page.evaluate(async ({ c, fail }) => {
     'client_program_workouts:in.workout_template_id': [], 'workout_logs:in.template_id': [],
     'program_phases:eq.program_id': [{ id: 'H' }],
     'program_phase_workouts:in.phase_id': slots, 'program_phase_workouts:eq.phase_id': slots, 'program_phase_workouts:eq.id': slots,
-    'program_phase_workouts:eq.phase_id,eq.week_number': slots,
     'program_phase_workouts:eq.phase_id,gt.week_number': [{ id: 'S2', template_id: 'T2', week_number: 3 }],
     'program_phase_workouts:in.template_id': [],
     'workout_templates:in.id,or.': [{ id: 'T1' }],
@@ -105,14 +102,13 @@ test('a delete stops when a check it depends on fails, and works when nothing fa
   }
 })
 
-test('deleting a week reaches every client copy, past the 200 rows one read returns', async ({ page }) => {
+test('shortening a block reaches every client copy, past the 200 rows one read returns', async ({ page }) => {
   await loginAsPT(page)
   const copies = Array.from({ length: 230 }, (_, i) => ({ id: 'W' + i, workout_template_id: 'T' + i, client_program_id: 'A1', week_number: 3 }))
-  const r = await run(page, { fn: 'deletePhaseWeek', args: ['H', 2], assigned: true, world: { 'client_program_workouts:in.program_phase_workout_id': copies } })
+  const r = await run(page, { fn: '_cleanupPhaseWeeksBeyond', args: ['H', 1, 'P'], assigned: true, world: { 'client_program_workouts:in.program_phase_workout_id': copies } })
   // 100 at a time: the ids are in the request's address, which has a length limit.
-  expect(r.sizes['client_program_workouts.delete'], 'every copy of the deleted week goes').toEqual([100, 100, 30])
+  expect(r.sizes['client_program_workouts.delete'], 'every copy of the removed weeks goes').toEqual([100, 100, 30])
   expect(r.sizes['workout_templates.delete'].slice(0, 3), 'and every copied workout with them').toEqual([100, 100, 30])
-  expect(r.writes.filter(w => w === 'client_program_workouts.update'), 'every later copy moves up a week').toHaveLength(230)
 })
 
 test('workouts are kept when the app cannot check whether they are still used', async ({ page }) => {

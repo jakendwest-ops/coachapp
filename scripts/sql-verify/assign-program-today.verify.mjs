@@ -22,10 +22,13 @@ import { MUTATIONS } from './assign-program-today.mutations.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const ORIGINAL = fs.readFileSync(path.join(here, '..', 'add-assign-program-rpc-2026-09-27.sql'), 'utf8').replace(/\r\n/g, '\n')
 let SCRIPT = fs.readFileSync(path.join(here, '..', 'fix-assign-program-restart-date-2026-10-17.sql'), 'utf8').replace(/\r\n/g, '\n')
+// The version after it changes one code inside the function (40001 -> PT409), so it runs on top, and every check below is of the function live has today.
+let RETRY = fs.readFileSync(path.join(here, '..', 'fix-assign-program-retry-code-2026-12-24.sql'), 'utf8').replace(/\r\n/g, '\n')
 if (process.env.MUTATE) {
   const m = MUTATIONS[process.env.MUTATE]
   if (!m) { console.log('unknown mutation', process.env.MUTATE); process.exit(2) }
-  SCRIPT = applyMutation(SCRIPT, m.pairs)
+  if (m.pairs) SCRIPT = applyMutation(SCRIPT, m.pairs)
+  if (m.retry) RETRY = applyMutation(RETRY, m.retry)
   console.log('MUTATION', process.env.MUTATE, 'applied:', m.why)
 }
 
@@ -126,6 +129,15 @@ const fks = readBack.filter(x => x.kind === 'fk-into-workout_templates')
 ok(fks.length >= 4 && fks.every(x => /CASCADE|SET NULL/.test(x.detail)),
   'read-back: lists every foreign key into workout_templates with its delete rule (locally all cascade / set null)', fks)
 
+const body = async () => (await rowsOf("select prosrc from pg_proc where proname = 'assign_program'"))[0].prosrc
+const bodyBefore = await body()
+let patched = null
+try { await db.exec(RETRY); await db.exec(RETRY) } catch (e) { patched = String(e.message) }
+ok(patched === null, 'the retry-code script runs twice without error', patched)
+const afterPatch = await fnCount(), code = (await rowsOf(RETRY.slice(RETRY.indexOf('select p.prosrc like'))))[0]
+ok(await body() === bodyBefore.replaceAll('40001', 'PT409') && bodyBefore.includes("'40001'"), 'it changes that code and nothing else in the function')
+ok(JSON.stringify(afterPatch) === JSON.stringify(afterFns) && JSON.stringify(code) === JSON.stringify({ old_code: false, new_code: true, security_definer: false, anon: false, signed_in: true }), 'its read-back: new code, caller\'s rights, signed-out no, signed-in yes', code)
+
 // ── 2. a coach assigns a programme to their client ─────────────────────────────────────────────────────────────
 let r = await as('authenticated', A, call(CL, PA, '2026-10-01', false))
 const res1 = r.rows?.[0]?.r
@@ -213,12 +225,12 @@ for (const restart of [false, true]) {
 }
 ok(same(before, await snapshot()), '...and none of the refusals above wrote anything')
 // The "old assignment already gone" branch (two tabs restarting at once) cannot be raced here, so reach the same code
-// path directly: an assignment the caller can SEE but not DELETE. It must fail with 40001, not the misleading 42501, and
+// path directly: an assignment the caller can SEE but not DELETE. It must fail with PT409, not the misleading 42501, and
 // its archive row must roll back with it.
 await db.exec(`insert into public.client_programs (client_id, program_id) values ('${CL}', '20000000-0000-4000-8000-0000000000d1')`)
 before = await snapshot()
 r = await as('authenticated', UC, call(CL, '20000000-0000-4000-8000-0000000000d1', null, true))
-ok(!!r.error && /changed by something else/.test(r.error), 'a restart that cannot remove the old assignment fails as "changed elsewhere" (40001), not "permission denied"', r)
+ok(r.code === 'PT409' && /changed by something else/.test(r.error), 'a restart that cannot remove the old assignment fails as "changed elsewhere" (PT409: the API would run a 40001 again), not "permission denied"', r)
 ok(same(before, await snapshot()), '...and its archive row rolled back with it')
 await db.exec(`delete from public.client_programs where program_id = '20000000-0000-4000-8000-0000000000d1'`)
 before = await snapshot()

@@ -906,6 +906,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
     })
 
     try {
+      await page.evaluate(({ phaseId }) => loadAllPhaseWorkouts([{ id: phaseId }]), setup)      // it deletes the sessions on screen
       const _delWk = page.evaluate(({ phaseId }) => deletePhaseWeek(phaseId, 1), setup)
       await acceptConfirm(page)
       await _delWk
@@ -942,6 +943,7 @@ test.describe('Duplicate week / fork-on-edit / delete blocking', () => {
     })
 
     try {
+      await page.evaluate(({ phaseId }) => loadAllPhaseWorkouts([{ id: phaseId }]), setup)      // it deletes the sessions on screen
       const _delWk = page.evaluate(({ phaseId }) => deletePhaseWeek(phaseId, 2), setup)
       await acceptConfirm(page)
       await _delWk

@@ -604,8 +604,8 @@ async function _assignProgramTx(fnName, clientId, programId, startDate, restart)
     log.error(fnName, 'assign_program refused — nothing was changed', { code: error.code, programId, clientId })
     if (error.code === '23505') return { ok: false, message: 'That plan is already assigned.' }
     if (error.code === '42501') return { ok: false, message: 'Could not assign — permission denied. Nothing was changed.' }
-    // 40001: the old assignment was removed by something else mid-restart (usually a second tab doing the same).
-    if (error.code === '40001') return { ok: false, message: 'This plan was just changed elsewhere — nothing was changed here. Close and try again.' }
+    // PT409: the old assignment was removed by something else mid-restart (usually a second tab doing the same).
+    if (error.code === 'PT409') return { ok: false, message: 'This plan was just changed elsewhere — nothing was changed here. Close and try again.' }
     return { ok: false, message: 'Could not assign the plan — nothing was changed. Try again.' }
   }
   log.ok(fnName, 'assigned', { programId, clientId, sessions: data?.sessions, restarted: data?.restarted })
@@ -1848,7 +1848,7 @@ function _assignBtnHtml(program, mine) {
 // Is this program on the solo viewer's own plan? `mine` is their assignment of it (null when none; { error } when the lookup failed, which keeps the
 // Add button it always had). Solo only: a coach's own record never shows "On my plan".
 function _pgmOnMyPlan(mine) {
-  return currentProfile?.role === 'solo' && !!mine && !mine.error
+  return _inPersonalView() && !!mine && !mine.error
 }
 
 // Who is actually assigned to this program, split into the user's OWN solo self-assignment vs. real
@@ -1880,9 +1880,10 @@ async function _programAssignments(programId) {
 // those clients' plans. That is the same bug _checkClientPlanPropagation was fixed for today; these
 // two are its siblings and were about to be left behind. In Personal view, the only legitimate
 // target is the user's own solo assignment. Same rule, one helper, both callers.
+const _inPersonalView = () => currentProfile?.role === 'solo'
 function _propagationTargets(assignments) {
   const rows = assignments || []
-  if (currentProfile?.role !== 'solo') return rows
+  if (!_inPersonalView()) return rows
   return rows.filter(a => a.client_id === window._soloClientId)
 }
 
@@ -2789,8 +2790,8 @@ async function generatePhasePeriodization(phaseId, programId) {
   // painting (app-core.js), so consecutive calls in the same tick leave only the LAST — an error line
   // followed by the success line renders as pure green. That trap is documented 1200 lines up in this
   // very file and was fixed once already on 2026-07-29 by a previous multi-agent review; writing the
-  // error toasts as separate statements reintroduced it verbatim. Merge, the way deletePhaseWeek and
-  // duplicatePhaseWeek already do. This also rescues _cloneTemplateForClient's own in-loop toast, which
+  // error toasts as separate statements reintroduced it verbatim. Merge, the way
+  // duplicatePhaseWeek already does. This also rescues _cloneTemplateForClient's own in-loop toast, which
   // was being clobbered from here too: its failures are counted into propFailures, so they still speak.
   const genSummary = `Generated weeks 2–${phase.duration_weeks} (${newInserts.length} sessions)${propagated ? `, synced to ${propagated} assigned client${propagated!==1?'s':''}` : ''}`
   // An RPE phase whose Week 1 has no RPE (or RIR) anywhere generates weeks that are plain copies of Week 1 - say so instead of a
@@ -2834,8 +2835,8 @@ guardReentry('generatePhasePeriodization')
 // template afterwards is a genuine survivor.
 // `phaseIds` accepts a single id OR an array. It used to take one `phaseId` and .eq() it — which is
 // precisely why deleteProgram (inherently multi-phase) COULDN'T use this helper and hand-rolled its
-// own copy of the ownership check, which then drifted. Widening it to an array is what lets all five
-// delete paths share one implementation, which is the only durable way to stop this class recurring.
+// own copy of the ownership check, which then drifted. Widening it to an array is what lets every
+// browser-side delete path share one implementation (Delete week is delete_phase_week() in the database), which is the only durable way to stop this class recurring.
 //
 // CALLERS MUST DELETE THEIR OWN program_phase_workouts ROWS FIRST. The still-referenced check below
 // asks "does any surviving row still point at this template?" — so the rows you are tearing down have
@@ -2964,10 +2965,10 @@ async function _cleanupPhaseWeeksBeyond(phaseId, maxWeek, programId) {
 
   if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not clear the old weeks. None were removed.', 'error'); return false }
 
-  // deletePhaseWeek's byte-identical delete was routed through dbq(); this one is explicitly named as
-  // its must-not-diverge pair (see deletePhaseWeek's own comment) and they HAVE diverged before — this
-  // sibling went a day without the ownership guard in 2026-07-11. Instrumented the same way so a failed
-  // cleanup is at least visible in the console: silence here means generation proceeds over stale weeks.
+  // Through dbq() so a failed cleanup is at least visible in the console: silence here means generation proceeds over stale weeks.
+  // (Deleting ONE week is delete_phase_week() in the database since 2026-12-24; which workouts go is written there too, so a change to that rule
+  // belongs in both. One difference on purpose: it keeps a copy somebody has trained from, _deleteClientCopiesForSlots does not yet:
+  // docs/bugs/2026-12-24-removing-a-workout-or-block-unlinks-logged-copies.md.)
   // ROWCOUNT: the function already returned above if `staleRows` was empty, so by here there ARE rows
   // to remove and zero removed means the delete was refused. Silence at this point is the dangerous
   // outcome the comment above worries about — generation then proceeds ON TOP of stale weeks, which is
@@ -2982,7 +2983,7 @@ async function _cleanupPhaseWeeksBeyond(phaseId, maxWeek, programId) {
     return false
   }
   // Was an unguarded `delete().in('id', staleMasterTemplateIds)` — it deleted EVERY template a stale
-  // week referenced, with no ownership or still-referenced check, unlike its sibling deletePhaseWeek.
+  // week referenced, with no ownership or still-referenced check.
   // That destroyed (a) a Week-1 workout whose template_id a duplicated Week 2 shared, and (b) any
   // standalone library template assigned into a later week, removing it from every program using it.
   // Found by multi-agent review 2026-07-11.
@@ -3134,7 +3135,8 @@ async function loadAllPhaseWorkouts(phases) {
   // One batched fetch for all phases instead of a sequential per-phase round-trip —
   // programs with many phases (e.g. Hyrox Hero's 12) were queuing up 12 awaits in a row.
   const phaseIds = phases.map(ph => ph.id)
-  const { data: allPws, error: pwsError } = await db.from('program_phase_workouts').select('*, workout_templates(name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))').in('phase_id', phaseIds).order('week_number').order('day_of_week').order('session_order')
+  // Paged: a plan can hold more than the 200 rows one read returns, and Delete week sends the sessions shown here, so a week cut short could not be deleted.
+  const { data: allPws, error: pwsError } = await _fetchAllRows(() => db.from('program_phase_workouts').select('*, workout_templates(name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))', { count: 'exact' }).in('phase_id', phaseIds).order('week_number').order('day_of_week').order('session_order').order('id'))
   if (pwsError) log.error('loadAllPhaseWorkouts', 'fetch failed', pwsError)
   const pwsByPhase = {}
   ;(allPws || []).forEach(pw => { (pwsByPhase[pw.phase_id] = pwsByPhase[pw.phase_id] || []).push(pw) })
@@ -3449,95 +3451,42 @@ function showDuplicateWeekModal(phaseId, sourceWeek) {
 }
 guardReentry('duplicatePhaseWeek')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
-// Deletes one week from a phase entirely — its own program_phase_workouts (+ the templates it
-// actually owns) and any client-propagated copies + their clones, then renumbers every later
-// week down by 1 so slots stay contiguous (matches "Duplicate week"'s existing expectation).
-// Same 4-step cleanup pattern as _cleanupPhaseWeeksBeyond, filtered to exactly this week instead
-// of everything beyond a cutoff -- plus the same ownership check deleteProgram() uses (program_id
-// or generated_from_phase_id match), since a slot can reference a shared standalone template the
-// coach reuses elsewhere; deleting this week must not destroy that.
+// Deletes one week of a block: its sessions, everybody's copies of them and the workouts nothing uses any more; the later weeks move up by one and
+// the block gets a week shorter. ONE request, all of it or nothing (delete_phase_week(), scripts/add-delete-phase-week-rpc-2026-12-24.sql). Until
+// 2026-12-24 it was a request per step, so a dropped signal left two weeks with one number, or a gap.
 async function deletePhaseWeek(phaseId, weekNumber) {
+  // The sessions ON SCREEN, sent along so that only they can be deleted. After a reply that got lost, week 2 may already be gone and week 3 have its
+  // number: pressing Delete again then names the old sessions, and the database answers "done" instead of deleting the week that moved up.
+  const w = /** @type {any} */ (window), shown = w._builderWeekData?.[phaseId], slotIds = (shown?.byWeek[weekNumber] || []).map(pw => pw.id)
+  if (!slotIds.length) { showToast(`Week ${weekNumber} is not on screen any more. Nothing was deleted.`, 'error'); return }
   if (!(await confirmDialog(`Delete Week ${weekNumber}? This removes every session in this week and cannot be undone. Later weeks will shift down.`, { title: `Delete Week ${weekNumber}?`, confirmLabel: 'Delete', danger: true }))) return
-  // Same reason as duplicatePhaseWeek: _deleteClientCopiesForSlots and _deleteOwnedUnreferencedTemplates
-  // below are both keyed on window._openProgramId.
-  if (!(await _verifyPhaseOwnership('deletePhaseWeek', phaseId, window._openProgramId || null))) { showToast('Could not delete that week', 'error'); return }
 
-  // The browser has no transaction, so this whole function is a sequence of independent writes: delete
-  // the week, shift every later week down by one in program_phase_workouts, do the same for the client
-  // copies, then shorten the phase. Any one of them failing used to be silent, and the user was told
-  // "Week deleted" regardless — leaving a phase with a duplicated or missing week number and no hint
-  // that anything went wrong. Collect failures and refuse to claim success.
-  const weekFailures = []
-  // `expectRows` extends the same failure-collection to the ROWCOUNT, not just the error. A DELETE or
-  // UPDATE that matched zero rows comes back error:null, so at a site where the caller has already
-  // proven rows exist, zero removed means REFUSED — and without this the user is told "Week deleted"
-  // while the week is still there, which is precisely the silence this helper was built to end.
-  // Defaults false, for a write whose rows were not proven to exist first. The renumber UPDATEs below select and expect rows
-  // (since 2026-10-31): each row they touch was just read.
-  const step = async (label, query, { expectRows = false } = {}) => {
-    const { data, error } = await dbq('deletePhaseWeek:' + label, query, { showUserError: false })
-    if (error) { weekFailures.push(label); return false }
-    if (expectRows && !data?.length) { weekFailures.push(label + ' (changed no rows)'); return false }
-    return true
+  const programId = w._openProgramId, from = _copyPlace()
+  // The database checks whose block it is. Personal view may only change the person's own plan (_propagationTargets), so there it also refuses while a client is on it.
+  const { data, error } = /** @type {any} */ (await db.rpc('delete_phase_week', { p_phase_id: phaseId, p_week: weekNumber, p_slot_ids: slotIds, p_personal: _inPersonalView() }))
+  const reload = () => { if (programId && _copyPlace() === from) openProgram(programId) }      // the whole page: the week count is in the header too. Not if they have left it
+  if (!error && data) {
+    log.ok('deletePhaseWeek', 'deleted', { phaseId, sessions: data.deleted })
+    // 0: they were gone before this press. Most likely an earlier one whose answer got lost, but another tab can have done it too, so say only what is known.
+    showToast(data.deleted ? `Week ${weekNumber} deleted` : `Those Week ${weekNumber} sessions were already gone. This is the block now.`, 'success', data.deleted ? undefined : 6000)
+    return reload()
   }
 
-  const programId = window._openProgramId
-  // All three reads come before the first delete, so one that fails leaves the week exactly as it was. The later weeks used to be read
-  // after it: a failed read there skipped the renumbering and still shortened the block, hiding its last week.
-  const { data: staleRows, error: staleErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).eq('week_number', weekNumber)
-  const { data: laterMaster, error: laterErr } = await db.from('program_phase_workouts').select('id, week_number').eq('phase_id', phaseId).gt('week_number', weekNumber)
-  const laterPwIds = (laterMaster || []).map(r => r.id)
-  const { data: laterCpws, error: laterCpwErr } = laterPwIds.length
-    ? await _fetchAllRows(() => db.from('client_program_workouts').select('id, week_number', { count: 'exact' }).in('program_phase_workout_id', laterPwIds).order('id'))      // paged: a copy missed here would keep its old week number
-    : { data: [], error: null }
-  const readErr = staleErr || laterErr || laterCpwErr
-  if (readErr) { log.error('deletePhaseWeek', 'could not read the weeks; nothing deleted', readErr); showToast(`Could not read Week ${weekNumber}. Nothing was deleted. Try again.`, 'error'); return }
-  const stalePwIds = (staleRows || []).map(r => r.id)
-  const staleTemplateIds = [...new Set((staleRows || []).map(r => r.template_id).filter(Boolean))]
-
-  if (stalePwIds.length) {
-    if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not check who is on this plan. Nothing was deleted. Try again.', 'error'); return }
-    // expectRows: this branch only runs when stalePwIds.length proved there ARE rows for this week.
-    await step('deleteWeek',
-      db.from('program_phase_workouts').delete().eq('phase_id', phaseId).eq('week_number', weekNumber).select('id'),
-      { expectRows: true })
-
-    // Shared with _cleanupPhaseWeeksBeyond — both must apply the ownership AND still-referenced
-    // checks, and keeping them in one helper is what stops the two from silently diverging again
-    // (they did: this one got the guards on 2026-07-10, the other didn't until 2026-07-11).
-    await _deleteOwnedUnreferencedTemplates(staleTemplateIds, programId, phaseId)
+  log.error('deletePhaseWeek', 'week not deleted', { code: error?.code, phaseId })
+  if (error?.code === 'PT409') { showToast(`This block changed somewhere else, so nothing was deleted. Check Week ${weekNumber} and try again.`, 'error', 8000); return reload() }
+  if (error?.code === 'PT403') {
+    const others = (await _programAssignments(programId))?.realClients || [], names = others.length ? await _blockingClientNames(others) : ''
+    showToast(`Nothing was deleted. Also on this plan: ${names || 'a client'}. In the coach view, open their profile and remove them from the plan first.`, 'warn', 8000)
+    return
   }
-
-  // Renumber every later week down by 1 -- master rows first, then any client-propagated copies
-  // of those same rows. client_program_workouts carries its own week_number column (used by
-  // periodization display), kept in sync via program_phase_workout_id rather than re-derived,
-  // since a client copy can be created at a different time than the master row it points at.
-  // expectRows on both renumbers (2026-10-31): each row was just read, so an update that changes nothing was REFUSED. Personal view's renumber
-  // of its own copies was refused for weeks with no symptom (no solo UPDATE policy on client_program_workouts; docs/bugs/2026-10-31-personal-
-  // view-delete-of-client-copies-refused-three-times.md), leaving the plan's later weeks on their old numbers.
-  for (const row of laterMaster || []) {
-    await step('renumberMaster', db.from('program_phase_workouts').update({ week_number: row.week_number - 1 }).eq('id', row.id).select('id'), { expectRows: true })
+  // No answer (or the database's own connection dropped): it may have worked. The week stays on screen as it was, so Delete sends the same sessions again.
+  // Only while those same sessions are up: once the plan has been read again, "Week 2" can be the week that moved up.
+  if (!error?.code || /^(08|57P|PGRST00)/.test(error.code)) {
+    const again = _copyPlace() === from && w._builderWeekData?.[phaseId] === shown
+    showToast(`No answer came back: either all of Week ${weekNumber} was deleted or nothing was. ${again ? 'Delete it again to be sure, that is safe.' : 'Open the plan and look before you delete anything.'}`, 'error', 8000)
+    return
   }
-  for (const cpw of laterCpws || []) {
-    await step('renumberClientCopy', db.from('client_program_workouts').update({ week_number: cpw.week_number - 1 }).eq('id', cpw.id).select('id'), { expectRows: true })
-  }
-
-  const phase = (window._openProgramPhases || []).find(p => p.id === phaseId)
-  const newDuration = Math.max(1, (phase?.duration_weeks || 1) - 1)
-  const durationOk = await step('phaseDuration', db.from('program_phases').update({ duration_weeks: newDuration }).eq('id', phaseId))
-  // Only mirror into the in-memory phase if the write actually landed, or the UI starts disagreeing
-  // with the database on how long the phase is.
-  if (phase && durationOk) phase.duration_weeks = newDuration
-
-  if (weekFailures.length) {
-    showToast(`Week ${weekNumber} was only partly deleted — reload and check the block's week numbers`, 'error')
-  } else {
-    showToast(`Week ${weekNumber} deleted`, 'success')
-  }
-  // The week count is shown in more than the grid now - the overview line, the bar, the card header, "Weeks 2-N follow Week 1" - so when
-  // the phase got shorter repaint the whole page, as duplicatePhaseWeek does when it extends one (found by review, 2026-10-04).
-  if (phase && durationOk && programId) openProgram(programId)
-  else loadAllPhaseWorkouts([{ id: phaseId }])
+  showToast(`Could not delete Week ${weekNumber}. Nothing was changed.`, 'error')
 }
 guardReentry('deletePhaseWeek')  // a second tap during the delete (the week ⋯ can be reopened) would ask about whichever week has taken the first one's number
 

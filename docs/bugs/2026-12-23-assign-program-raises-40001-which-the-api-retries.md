@@ -1,9 +1,9 @@
 ---
 id: 2026-12-23-assign-program-raises-40001-which-the-api-retries
-status: open
+status: closed
 priority: low
 reported: 2026-12-23
-status_detail: "Found by Claude in review, not reported by Jake. Not fixed: needs one new SQL script on live."
+status_detail: "CLOSED 2026-12-24 under rule (b): scripts/sql-verify/assign-program-today.verify.mjs fails on the old code (mutation r1) and passes with scripts/fix-assign-program-retry-code-2026-12-24.sql, which changes the code to PT409. Ships in v2026.12.13."
 closing_conditions: "A test that went red before the fix and green after; Jake may also confirm."
 ---
 

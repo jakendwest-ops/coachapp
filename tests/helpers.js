@@ -276,4 +276,15 @@ async function tickSettled(page, rowIdx = 0) {
 // The exercise sheet keeps everything but Sets, Reps, Effort and Rest in a fold, "More settings" (Jake, 2026-12-06), closed unless a setting is in use.
 // A spec that drives one of its rows (Top set + back-offs, Load, Notes, AMRAP ...) opens it first. A no-op when it is already open or not drawn.
 
-module.exports = { loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, tickSettled, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady }
+// 'reached': the first write from now on is saved and its answer thrown away. 'never': it does not arrive. After it, nothing gets out until restore().
+async function cutTheConnection(page, how) {
+  let writes = 0
+  await page.route('**/rest/v1/**', async (route) => {
+    const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())
+    if (isWrite && ++writes === 1 && how === 'reached') await route.fetch()
+    return isWrite || writes ? route.abort('internetdisconnected') : route.continue()
+  })
+  return async () => { await page.unroute('**/rest/v1/**') }
+}
+
+module.exports = { cutTheConnection, loginAsPT, loginAsClient, loginAsPT2, sweepPT2, logTableSet, tickSettled, clickVisible, waitForVisible, soloNav, navTo, acceptConfirm, declineConfirm, soloReady }

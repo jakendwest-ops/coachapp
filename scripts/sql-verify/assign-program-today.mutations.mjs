@@ -26,4 +26,7 @@ export const MUTATIONS = {
   // intent is written down, but nothing can fail without it; the anon revoke (m9) is the one that matters and is tested.
   n8: { why: 'the archive row ignores v_ended and stamps the server date again',
         pairs: [['coalesce(v_existing.created_at, now()), v_ended,', 'coalesce(v_existing.created_at, now()), current_date,']] },
+  // scripts/fix-assign-program-retry-code-2026-12-24.sql, which runs on top
+  r1: { why: 'the restart still raises 40001, which the API runs again', retry: [["replace(v_def, '40001', 'PT409')", 'v_def'], ["errcode = ''PT409''%'", "errcode = ''40001''%'"]] },
+  r2: { why: 'the script runs on a function it does not know and changes nothing, in silence', retry: [["replace(v_def, '40001', 'PT409')", "replace(v_def, 'no such text', 'PT409')"], ["raise exception 'assign_program is not the version this script knows: nothing was changed';", 'return;']] },
 }

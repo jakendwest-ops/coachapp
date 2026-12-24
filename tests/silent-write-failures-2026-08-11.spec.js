@@ -9,7 +9,7 @@
 //   2. generatePhasePeriodization   same shape, across every generated week 2..N at once.
 //   3. duplicatePhaseWeek           the coach's master week saved, the client copies didn't, and the
 //                                   coach was told it worked — from the only screen they ever look at.
-//   4. deletePhaseWeek              a 4-step renumber with no transaction. Partial failure leaves
+//   4. deletePhaseWeek              a 4-step renumber with no transaction (one database step since 2026-12-24). Partial failure left
 //                                   duplicated or missing week numbers across two tables, and it still
 //                                   said "Week deleted".
 //   5. moveTemplateExercise /       a half-applied SWAP leaves two exercises sharing one order_index;
@@ -88,7 +88,7 @@ test.describe('high-damage writes no longer fail silently (2026-08-11)', () => {
       for (const f of ['js/app-programs.js', 'js/app-workouts.js']) {
         const txt = await (await fetch(f + '?cachebust=' + Date.now())).text()
         const lines = txt.split('\n')
-        for (const name of ['genFailures', 'clientCopyFailures', 'weekFailures']) {
+        for (const name of ['genFailures', 'clientCopyFailures']) {
           const idx = lines.map((l, i) => l.includes(name) ? i : -1).filter(i => i >= 0)
           if (!idx.length) continue
           const hits = idx.map(i => lines[i])
@@ -108,7 +108,7 @@ test.describe('high-damage writes no longer fail silently (2026-08-11)', () => {
     console.log(JSON.stringify(report, null, 2))
 
     const names = Object.keys(report)
-    expect(names.length, 'all three counters should be found in the shipped source').toBe(3)
+    expect(names.length, 'both counters should be found in the shipped source').toBe(2)
     for (const n of names) {
       expect(report[n].declared, n + ' must be declared').toBe(true)
       expect(report[n].raised, n + ' must be incremented somewhere').toBe(true)

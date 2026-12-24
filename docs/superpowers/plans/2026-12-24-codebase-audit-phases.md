@@ -8,7 +8,7 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | nearly done |
 | 3 | One safe way to do common jobs | not started |
-| 4 | Saves and deletes as one database step | step 1 of 3 live |
+| 4 | Saves and deletes as one database step | all three steps built; the other plan actions below are not planned |
 | 5 | Backups and running it for others | not started |
 | 6 | Structure of the code | not started |
 
@@ -23,7 +23,8 @@ Moved to Phase 5: recognising the owner by account id instead of email.
 
 - A two-test browser smoke run on every push to master (today a push runs no browser tests).
 - Optional: one list of exercise types, and no figure stored in two places.
-- Tidying: the unused `TEST_ENV_FILE` secret, the branch `ci/temporary-database`, the unused hosted project `coachapp-test`.
+- Tidying: the unused `TEST_ENV_FILE` secret and the branch `ci/temporary-database`. NOT the hosted project `coachapp-test`: every browser test on
+  the laptop has used it since 2026-12-24.
 
 Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [release speed](2026-12-21-release-speed-test-project.md) (67 min to 18).
 
@@ -40,9 +41,12 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 
 1. Save workout as one request: live in v2026.12.9, waiting on Jake's phone.
 2. `apply_workout_changes`: "Update all copies" as one request, every copy or none. In v2026.12.12.
-3. `delete_phase_week`: deleting a week as one request. **Next.**
+3. `delete_phase_week`: deleting a week as one request, all of it or nothing. In v2026.12.13, with
+   [the error code the database retried](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
 
-Also here: [assign_program raises an error code the database retries](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
+Still several requests each, so a dropped signal can leave them half done: Remove block, Delete plan, Remove workout, shortening a block, Duplicate
+week, Generate weeks. No plan for them yet. The first, third and fourth also
+[unlink a workout somebody logged](../../bugs/2026-12-24-removing-a-workout-or-block-unlinks-logged-copies.md).
 
 ## Phase 5
 

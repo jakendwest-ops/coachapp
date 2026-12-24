@@ -161,6 +161,7 @@ test.describe('every gated builder write still lands for its rightful owner (coa
         { phase_id: f.phase, day_of_week: 1, day_label: 'Monday', template_id: f.tmpl, session_order: 0, week_number: 1 },
         { phase_id: f.phase, day_of_week: 1, day_label: 'Monday', template_id: f.tmpl, session_order: 0, week_number: 2 }
       ])
+      await loadAllPhaseWorkouts([{ id: f.phase }])      // Delete week sends the sessions on screen
       await deletePhaseWeek(f.phase, 2)
       const { data } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', f.phase)
       return [...new Set((data || []).map(r => r.week_number))]
@@ -272,6 +273,7 @@ test.describe('the same gates still let a Personal-view owner through', () => {
       await duplicatePhaseWeek(f.phase, 1)
       const { data: dup } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', f.phase)
       const weeks = [...new Set((dup || []).map(x => x.week_number))]
+      await loadAllPhaseWorkouts([{ id: f.phase }])
       await deletePhaseWeek(f.phase, 2)
       const { data: after } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', f.phase)
       return { afterDup: weeks, afterDel: [...new Set((after || []).map(x => x.week_number))] }

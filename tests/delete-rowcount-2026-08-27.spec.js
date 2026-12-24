@@ -48,7 +48,7 @@ test.describe('A user-initiated delete must not report success on zero rows', ()
       // correct code is one that gets switched off.
       deleteProgram: 'cascade — zero rows is legitimate when the programme has no phases',
       deletePhase: 'cascade — same shape as deleteProgram',
-      deletePhaseWeek: 'cascade — deletes week clones that may legitimately not exist',
+      deletePhaseWeek: 'one database function, delete_phase_week(), which checks every step itself',
       // Not a table delete at all.
       deleteAccountConfirmed: 'calls the delete_current_user RPC, not db.from().delete()'
     }

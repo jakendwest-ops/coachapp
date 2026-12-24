@@ -1,9 +1,9 @@
 ---
 id: 2026-09-06-deletephaseweek-renumber-fans-out-past-propagationtargets
-status: open
+status: closed
 priority: medium
 reported: 2026-09-06
-status_detail: "Found by the 2026-09-06 full-file review (Agent A), verified at source. js/app-programs.js:2457 renumbers client_program_workouts for ALL assignees with no _propagationTargets filter, unlike its three siblings at :1932, :2342 and :2070. Latent: reaching it needs a personal programme that still carries real-client assignments."
+status_detail: "CLOSED 2026-12-24 under rule (b): in Personal view delete_phase_week() refuses while a client is on the plan and changes nothing (tests/delete-week-all-or-none-2026-12-24, red on the old code). Ships in v2026.12.13. Found by the 2026-09-06 full-file review (Agent A), verified at source. js/app-programs.js:2457 renumbers client_program_workouts for ALL assignees with no _propagationTargets filter, unlike its three siblings at :1932, :2342 and :2070. Latent: reaching it needs a personal programme that still carries real-client assignments."
 ---
 
 # deletePhaseWeek's renumber is the fourth fan-out and the only one without the guard

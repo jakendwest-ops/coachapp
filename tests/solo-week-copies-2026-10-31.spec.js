@@ -4,7 +4,7 @@
 // user: coach_manage_cpw anchors on clients.coach_id = auth.uid(), and the solo record's coach_id is NULL. Both writes returned 0 rows with no error.
 // Deletes were rescued by the clone cascade; renumbering was not, so deleting a week in Personal view left the plan's later copies on their old
 // week numbers. Fixed by scripts/fix-solo-week-copies-delete-update-2026-10-31.sql (verified locally by scripts/sql-verify/solo-week-copies.verify.mjs)
-// and by checking the renumber's row count in deletePhaseWeek.
+// and by checking the renumber's row count (inside delete_phase_week() since 2026-12-24).
 //
 // RED until that SQL is applied on the live project: run it first, then commit this spec (docs/decisions.md - a spec red by design blocks the release gate).
 const { test, expect } = require('./fixtures')
@@ -91,6 +91,7 @@ test.describe('Personal view: the week copies of your own plan', () => {
       fx = await buildPlan(page)
       const r = await page.evaluate(async (fx) => {
         await openProgram(fx.programId)
+        await loadAllPhaseWorkouts([{ id: fx.phaseId }])      // Delete week sends the sessions on screen
         const logged = []
         const origErr = log.error
         log.error = (tag, msg, ...rest) => { logged.push(`${tag}: ${msg}`); return origErr(tag, msg, ...rest) }

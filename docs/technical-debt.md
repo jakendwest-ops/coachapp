@@ -48,7 +48,7 @@ flip `currentProfile.role` before the dirty-draft check (the shape of the `switc
 triplicated leave-guard block (`app-core.js` x2, `app-workouts.js` `_templateGoBack()`) wants one shared helper.
 
 **From planning the product-review releases (2026-09-20; read from code, impact unmeasured):** capped reads (still open: the unpaged `clients`
-roster reads and the sites `checks.sh` rule 9n pins); writes with no retry safety or transaction (program assignment, `deletePhaseWeek`;
+roster reads and the sites `checks.sh` rule 9n pins); writes with no retry safety or transaction (the plan actions named below;
 the workout save became retry-safe in R4a, 2026-10-29: phone-chosen ids and skip-existing writes, still not one transaction); two propagation regimes (a content edit *offers* "Update assigned clients?", week-structure edits change plans with no prompt:
 Jake's call); and stale backlog premises (3 of 20 ranked items rested on lines the code had left behind: check code first).
 
@@ -56,8 +56,7 @@ Jake's call); and stale backlog premises (3 of 20 ranked items rested on lines t
 priority order:
 - **No transactions on the programme lifecycle, half done.** Assign, restart and clone are one `assign_program()` transaction (shape in
   [archive/decisions-2026-09-26-to-2026-10-04.md](archive/decisions-2026-09-26-to-2026-10-04.md), 2026-09-27), with the first fault-injection spec.
-  `deleteProgram` and `deletePhaseWeek` are still browser-orchestrated chains; `deletePhaseWeek` only touches the client copies the current view may
-  touch, which the database cannot see, so it needs its own design.
+  Deleting a week too (`delete_phase_week()`, 2026-12-24). Still chains: [listed here](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 - **Escaping is opt-in** (181 `innerHTML` writes, stored XSS x8): an auto-escaping `html` tagged template, ratcheted.
 - **`dbq()` at 8% adoption** (26 of 318 `db.from` calls), and raw writes whose `error` is ignored never reach the error-report card: make it
   mandatory with a ratchet, or delete it.

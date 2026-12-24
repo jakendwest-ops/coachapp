@@ -16,7 +16,7 @@ export async function startHarness() {
   const as = async (role, sub, sql) => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${sub ?? ''}', false); set role ${role};`)
     try { return { rows: (await db.query(sql)).rows } }
-    catch (e) { return { error: String(e.message) } }
+    catch (e) { return { error: String(e.message), code: e.code } }
     finally { await db.exec('reset role') }
   }
   // A short pause before exiting: leaving while the in-memory database is still settling trips a libuv assertion on Windows (!(handle->flags & UV_HANDLE_CLOSING),

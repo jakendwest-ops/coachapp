@@ -1498,6 +1498,15 @@ export type Database = {
         Returns: boolean
       }
       delete_current_user: { Args: never; Returns: undefined }
+      delete_phase_week: {
+        Args: {
+          p_personal: boolean
+          p_phase_id: string
+          p_slot_ids: string[]
+          p_week: number
+        }
+        Returns: Json
+      }
       mock_openapi: { Args: never; Returns: Json }
     }
     Enums: {

@@ -5,7 +5,7 @@
 //
 //   node scripts/sql-verify/run-mutations.mjs     # exit 0 = every breakage, in every suite, was caught
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MUTATIONS as SUMMARY } from './coach-client-summary.mutations.mjs'
@@ -35,10 +35,13 @@ import { MUTATIONS as REQUIRE_CREATED_AT } from './require-created-at.mutations.
 import { MUTATIONS as TEST_PROJECT_LOAD } from './test-project-load.mutations.mjs'
 import { MUTATIONS as SAVE_TEMPLATE } from './save-workout-template.mutations.mjs'
 import { MUTATIONS as APPLY_CHANGES } from './apply-workout-changes.mutations.mjs'
+import { MUTATIONS as DELETE_WEEK } from './delete-phase-week.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
+  { name: 'apply_workout_changes(): Update all copies as one transaction', verifier: 'apply-workout-changes.verify.mjs', mutations: APPLY_CHANGES },
+  { name: 'delete_phase_week(): Delete week as one transaction', verifier: 'delete-phase-week.verify.mjs', mutations: DELETE_WEEK },
   { name: 'save_workout_template(): Save workout as one transaction', verifier: 'save-workout-template.verify.mjs', mutations: SAVE_TEMPLATE },
   { name: 'coach_client_summary view', verifier: 'coach-client-summary.verify.mjs', mutations: SUMMARY },
   { name: 'clients.coach_id guard', verifier: 'clients-coach-id-guard.verify.mjs', mutations: COACH_ID_GUARD },
@@ -46,7 +49,7 @@ const SUITES = [
   { name: 'client delete of an empty session', verifier: 'client-empty-session-delete.verify.mjs', mutations: EMPTY_SESSION_DELETE },
   { name: 'solo user adds a step to their own goal', verifier: 'solo-goal-milestones.verify.mjs', mutations: SOLO_GOAL_MILESTONES },
   { name: 'coach_client_summary view: the UTC cap allows one day ahead', verifier: 'coach-client-summary-utc-cap.verify.mjs', mutations: SUMMARY_UTC_CAP },
-  { name: 'assign_program(): a restart\'s end date is the caller\'s day (p_today)', verifier: 'assign-program-today.verify.mjs', mutations: ASSIGN_PROGRAM_TODAY },
+  { name: 'assign_program(): a restart\'s end date is the caller\'s day (p_today), and a clash is PT409', verifier: 'assign-program-today.verify.mjs', mutations: ASSIGN_PROGRAM_TODAY },
   { name: 'client_id guard: an event, template or goal cannot be linked to another user\'s client', verifier: 'client-link-guard.verify.mjs', mutations: CLIENT_LINK_GUARD },
   // `requires`: a suite that tests a LOCAL file (git-ignored, so absent on GitHub and in a fresh clone) is skipped, loudly, where the file is not there
   { name: 'database blueprint replay (the real policies and guards)', verifier: 'schema-blueprint.verify.mjs', mutations: SCHEMA_BLUEPRINT, requires: 'supabase/schema.sql' },
@@ -76,6 +79,10 @@ const run = (verifier, key) => new Promise((resolve) => {
   child.stderr.on('data', d => { out += d })
   child.on('close', (code) => resolve({ verifier, key, code, out }))
 })
+
+// A list of breakages nobody runs proves nothing: apply-workout-changes was imported above and missing from SUITES for its first day (2026-12-24).
+const unlisted = readdirSync(here).filter(f => f.endsWith('.mutations.mjs') && !SUITES.some(s => s.verifier === f.replace('.mutations.', '.verify.')))
+if (unlisted.length) { console.log(`ERROR: not in SUITES, so never run: ${unlisted.join(', ')}`); process.exit(1) }
 
 const skipped = SUITES.filter(s => s.requires && !existsSync(s.requires))
 for (const s of skipped) console.log(`SKIPPED suite "${s.name}": ${s.requires} is not present in this checkout`)

@@ -4,7 +4,7 @@
 // Real Save, real database, on a four-week plan. The connection is cut on the way back from the first write: that write reached the database,
 // its answer did not, and nothing after it gets out. That is the moment the old code left week 2 changed and weeks 3 and 4 not.
 const { test, expect } = require('./fixtures')
-const { loginAsPT, soloReady } = require('./helpers')
+const { loginAsPT, soloReady, cutTheConnection } = require('./helpers')
 
 const P = '[E2E] AllOrNone'
 const build = (page, personal) => page.evaluate(async ({ P, personal }) => {
@@ -51,16 +51,6 @@ const weeks = (page, S) => page.evaluate(async (ids) => {
   return ids.map(id => data.filter(r => r.template_id === id).map(r => r.exercise_name).join('+'))
 }, S.ids)
 
-// 'reached': the first write from now on is saved and its answer thrown away. 'never': it does not arrive. After it, nothing gets out until restore().
-async function cutTheConnection(page, how) {
-  let writes = 0
-  await page.route('**/rest/v1/**', async (route) => {
-    const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())
-    if (isWrite && ++writes === 1 && how === 'reached') await route.fetch()
-    return isWrite || writes ? route.abort('internetdisconnected') : route.continue()
-  })
-  return async () => { await page.unroute('**/rest/v1/**') }
-}
 const question = (page) => page.locator('#confirm-dialog')
 
 for (const [who, personal] of [['a coach', false], ['Personal view', true]]) {

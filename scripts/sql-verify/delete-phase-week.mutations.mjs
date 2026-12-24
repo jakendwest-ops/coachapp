@@ -1,0 +1,43 @@
+// Deliberate breakages of scripts/add-delete-phase-week-rpc-2026-12-24.sql. run-mutations.mjs applies each one and requires the verifier to
+// FAIL — proof the checks can fail, so a green run means something.
+const raise = (msg, code) => `raise exception 'delete_phase_week: ${msg}' using errcode = '${code}';`
+const silent = (why, msg, code) => ({ why, pairs: [[raise(msg, code), 'null;']] })
+export const MUTATIONS = {
+  m1: { why: 'SECURITY DEFINER: the function would bypass row-level security', pairs: [['security invoker', 'security definer']] },
+  m2: { why: 'no fixed search_path', pairs: [['set search_path = public, pg_temp\n', '']] },
+  m3: { why: 'anon may execute the function', pairs: [['revoke all on function public.delete_phase_week(uuid, integer, uuid[], boolean) from anon;\n', '']] },
+  m4: silent('no signed-in check', 'not signed in', '42501'),
+  m5: silent('missing input is accepted', 'the week and its sessions are required', '22023'),
+  // the lock alone already refuses them (for update applies the update policies), so the ownership check only shows with both gone
+  m6: { why: 'no ownership check (the client who follows the plan can read it, and gets past step 1)', pairs: [['ph.id = p_phase_id and p.coach_id = v_uid\n     for update of ph;', 'ph.id = p_phase_id;']] },
+  m7: silent('a block that is not theirs is not refused', 'that block is not yours, or is gone', '42501'),
+  m8: { why: 'the block is not locked', pairs: [['\n     for update of ph;', ';']] },
+  m9: { why: 'a repeat is refused although the first one worked', pairs: [['if not exists (select 1 from public.program_phase_workouts pw where pw.id = any (p_slot_ids)) then', 'if false then']] },
+  m10: silent('a week that changed somewhere else is deleted anyway: a repeat would delete the NEXT week', 'that week changed somewhere else', 'PT409'),
+  m11: { why: 'a session added elsewhere is deleted unseen', pairs: [['v_slots @> p_slot_ids and v_slots <@ p_slot_ids', 'v_slots @> p_slot_ids']] },
+  m12: { why: 'a session removed elsewhere goes unnoticed', pairs: [['v_slots @> p_slot_ids and v_slots <@ p_slot_ids', 'v_slots <@ p_slot_ids']] },
+  m13: { why: '40001, which the API runs again without end', pairs: [["somewhere else' using errcode = 'PT409';", "somewhere else' using errcode = '40001';"]] },
+  m14: silent('the Personal view changes a client\'s plan', 'a client is on this plan', 'PT403'),
+  m15: { why: 'the Personal view refuses the person\'s own plan', pairs: [['\n       and not exists (select 1 from public.clients c where c.id = cp.client_id and c.user_id = v_uid and c.coach_id is null))', ')']] },
+  m16: { why: 'the coach view is refused like the Personal one', pairs: [['if p_personal and exists (', 'if exists (']] },
+  m17: silent('sessions that could not be deleted go unnoticed', 'the sessions could not be deleted', '42501'),
+  m18: silent('workouts that could not be deleted go unnoticed', 'the workouts could not be deleted', '42501'),
+  m19: silent('weeks that could not be moved go unnoticed', 'the later weeks could not be moved', '42501'),
+  m20: silent('copies that could not be moved go unnoticed', 'the copies could not be moved', '42501'),
+  m21: silent('a block that could not be shortened goes unnoticed', 'the block could not be shortened', '42501'),
+  m22: { why: 'a Library workout is deleted with the week', pairs: [['(t.program_id = v_program or t.generated_from_phase_id = p_phase_id)', 'true']] },
+  m23: { why: 'a generated workout is left behind', pairs: [[' or t.generated_from_phase_id = p_phase_id', '']] },
+  m24: { why: 'the plan\'s own workout is left behind', pairs: [['t.program_id = v_program or ', '']] },
+  m25: { why: 'a workout another week still shows is deleted', pairs: [['\n     and not exists (select 1 from public.program_phase_workouts x where x.template_id = t.id)', '']] },
+  m26: { why: 'a workout somebody\'s plan still uses is deleted, and that session with it', pairs: [['\n     and not exists (select 1 from public.client_program_workouts x where x.workout_template_id = t.id);', ';']] },
+  m27: { why: 'a copy somebody trained from is deleted, and their log loses its workout', pairs: [[' and not exists (select 1 from public.workout_logs l where l.template_id = t.id)', '']] },
+  m28: { why: 'a Library workout used as somebody\'s session is deleted as if it were a copy', pairs: [['t.id = any (v_copies) and t.client_id is not null', 't.id = any (v_copies)']] },
+  m29: { why: 'people\'s copies are left behind', pairs: [["select coalesce(array_agg(distinct cpw.workout_template_id), '{}'::uuid[]) into v_copies", "select '{}'::uuid[] into v_copies"]] },
+  m30: { why: 'later weeks keep their number', pairs: [['set week_number = week_number - 1 where', 'set week_number = week_number where']] },
+  m31: { why: 'another block of the plan is renumbered too', pairs: [['where pw.phase_id = p_phase_id and pw.week_number > p_week;', 'where pw.week_number > p_week;']] },
+  m32: { why: 'the block keeps its length', pairs: [['greatest(1, duration_weeks - 1)', 'greatest(1, duration_weeks)']] },
+  m33: { why: 'a one-week block becomes zero weeks long', pairs: [['greatest(1, duration_weeks - 1)', 'duration_weeks - 1']] },
+  m34: { why: 'a week number another block has too can never be deleted', pairs: [['where pw.phase_id = p_phase_id and pw.week_number = p_week;', 'where pw.week_number = p_week;']] },
+  m35: { why: 'the Personal view takes a coached record for the person\'s own', pairs: [[' and c.user_id = v_uid and c.coach_id is null))', ' and c.user_id = v_uid))']] },
+  m36: { why: 'the sessions are not locked: a plan handed out at that moment leaves its copies behind', pairs: [['  perform 1 from public.program_phase_workouts pw where pw.phase_id = p_phase_id order by pw.id for update;\n', '']] },
+}

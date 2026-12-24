@@ -685,6 +685,10 @@ if ! node scripts/sql-verify/apply-workout-changes.verify.mjs > /dev/null 2>&1; 
   node scripts/sql-verify/apply-workout-changes.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-apply-workout-changes-rpc-2026-12-24.sql no longer passes its local verification -- see the lines above."
 fi
+if ! node scripts/sql-verify/delete-phase-week.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/delete-phase-week.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "delete_phase_week() does not do what its checks require -- see the lines above."
+fi
 if ! node scripts/sql-verify/client-link-guard.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/client-link-guard.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-client-link-guard-2026-10-18.sql no longer passes its local verification -- see the lines above."
