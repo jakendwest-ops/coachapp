@@ -45,7 +45,7 @@ test.describe('escaping sweep (2026-08-12)', () => {
       'const b = `<div>${escapeHtml(c.name)}</div><div>${c.notes}</div>`',     // masked by a neighbour
       'const d = `<span>${p.name}</span>`',                                    // .name
       'const e = `${src.name} (coaching copy)`',                               // no markup -> not a sink
-      'const g = `<div>${cat.label}</div>`',                                   // hardcoded constant
+      'const g = `<div>${cat.label}</div>`',                                   // nobody can see where this one comes from
       'const h = `<div>${escapeHtml(c.description)}</div>`',                   // correctly escaped
     ].join('\n'))
 
@@ -60,7 +60,8 @@ test.describe('escaping sweep (2026-08-12)', () => {
     expect(out).toContain('probe.js:2')   // the masked neighbour — the per-line hole
     expect(out).toContain('probe.js:3')   // .name — was missing from the field list entirely
     expect(out).not.toContain('probe.js:4')  // no markup on the line
-    expect(out).not.toContain('probe.js:5')  // hardcoded label constant
+    // Until 2026-12-25 this had to stay quiet: the check knew a list of names, and `.label` was not on it. It needs a proof now, and nothing here says what `cat` is.
+    expect(out).toContain('probe.js:5')
     expect(out).not.toContain('probe.js:6')  // already escaped
   })
 

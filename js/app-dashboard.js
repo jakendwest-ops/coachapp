@@ -525,7 +525,7 @@ const _DASH_ICONS = {
   build: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/></svg>',
 }
 
-const _dashPlural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const _dashPlural = (n, one, many) => `${Number(n)} ${n === 1 ? one : many}`
 // Buttons. The handler is spelled out in each builder and never passed in as a string: scripts/check-handler-targets.mjs can only verify
 // an inline handler whose NAME is in the source, so a computed one would silently stop working the day its target was renamed.
 const _dashBack = () => '<button type="button" class="dash-btn dash-btn-ghost" onclick="_dashPickDay(null)">Back to today</button>'
@@ -668,7 +668,7 @@ function _dashTilesHtml(streak, program, isSolo, streakLink = true) {
   const streakTile = _dashStreakTileHtml(streak, streakLink)
   const programTile = program
     ? `<section class="dash-card dash-tap" id="dash-program" onclick="navigate('workouts')"><div class="dash-ico">Plan</div>` +
-      `<div class="dash-big">Wk ${program.week}${program.totalWeeks ? ` <small>of ${program.totalWeeks}</small>` : ''}</div>` +
+      `<div class="dash-big">Wk ${program.week}${program.totalWeeks ? ` <small>of ${escapeHtml(program.totalWeeks)}</small>` : ''}</div>` +
       `<div class="dash-sub">${escapeHtml(program.phase ? program.phase + ' · ' : '')}${escapeHtml(program.name)}</div>` +
       `<div class="dash-meter"><i style="width:${program.pct}%"></i></div></section>`
     : `<section class="dash-card dash-tap" id="dash-program" onclick="navigate('${isSolo ? 'programs' : 'workouts'}')"><div class="dash-ico">Plan</div>` +
@@ -773,8 +773,8 @@ function _dashPickDay(ds) {
   // "Back to today" (no date) brings the strip home too: today is in this week.
   if (!ds && st.view) st.view.off = 0
   const swap = (id, html) => { const el = document.getElementById(id); if (el) el.outerHTML = html }
-  swap('dash-hero', st.hero(st.sel))
-  swap('dash-week', st.week(st.sel))
+  swap('dash-hero', st.hero(st.sel))   // html-ok: heroFor, judged where it is written
+  swap('dash-week', st.week(st.sel))   // html-ok: weekFor, judged where it is written
   // The strip was rebuilt, so put the keyboard focus back on the day the card is now showing.
   // A day un-picked in another week keeps the focus on itself: today is not in that strip (review, 2026-11-08).
   document.querySelector(`#dash-week [data-day="${st.sel || ds || st.todayStr}"]`)?.focus()   // a day button (own pages) or a bar (coach)
@@ -788,8 +788,8 @@ function _dashStepWeek(step) {
   st.view.off = step === 0 ? 0 : Math.max(st.range.min, Math.min(st.range.max, st.view.off + step))
   st.sel = null
   const swap = (id, html) => { const el = document.getElementById(id); if (el) el.outerHTML = html }
-  swap('dash-hero', st.hero(null))
-  swap('dash-week', st.week(null))
+  swap('dash-hero', st.hero(null))   // html-ok: heroFor, judged where it is written
+  swap('dash-week', st.week(null))   // html-ok: weekFor, judged where it is written
   const again = /** @type {HTMLElement|null} */ (step ? document.querySelector(`#dash-week [data-week-step="${step}"]:not([disabled])`) : null)
   if (again) { again.focus(); return }
   const title = /** @type {HTMLElement|null} */ (document.querySelector('#dash-week [data-week-title]'))
@@ -1081,9 +1081,9 @@ function _dashCheckInsHtml(rows, { unavailable = false, total = null } = {}) {
     const flagged = _checkInFlagged(r)
     const day = r.created_at ? _dashFormatDate(_ymdLocal(new Date(r.created_at))) : ''
     const cid = escapeAttr(r.client_id), id = escapeAttr(r.id)
-    return `<div class="dash-ci" data-checkin-id="${id}">
+    return `<div class="dash-ci" data-checkin-id="${escapeHtml(r.id)}">
         <button type="button" class="dash-ci-who" onclick="openClient('${cid}')"><b>${escapeHtml(r.clients?.full_name || 'Client')}</b><i>${escapeHtml(day)}</i>${flagged ? '<em class="dash-ci-flag" data-flagged>Flagged</em>' : ''}</button>
-        <div class="dash-ci-scores">${CHECKIN_METRICS.map(m => `<span style="color:${_checkInColour(m.key, r[m.key])}">${m.abbr} ${r[m.key] ?? '–'}</span>`).join('')}</div>
+        <div class="dash-ci-scores">${CHECKIN_METRICS.map(m => `<span style="color:${_checkInColour(m.key, r[m.key])}">${m.abbr} ${escapeHtml(r[m.key] ?? '–')}</span>`).join('')}</div>
         ${r.notes ? `<p class="dash-ci-note">${escapeHtml(note(r.notes))}</p>` : ''}
         <div class="dash-ci-actions">
           <button type="button" class="dash-btn dash-btn-ghost dash-ci-btn" data-checkin-seen onclick="markCheckInSeen('${id}','${cid}',this)">Seen ✓</button>
@@ -1229,7 +1229,7 @@ function _dashCheckInHtml(lastCheckIn, clientId, prevCheckIn = null, { readFaile
         <div class="ci-last">
           ${CHECKIN_METRICS.map(m => `
           <div class="ci-last-tile">
-            <div class="ci-last-val" style="color:${_checkInColour(m.key, lastCheckIn[m.key])}">${lastCheckIn[m.key] ?? '–'}/5${arrow(m.key)}</div>
+            <div class="ci-last-val" style="color:${_checkInColour(m.key, lastCheckIn[m.key])}">${escapeHtml(lastCheckIn[m.key] ?? '–')}/5${arrow(m.key)}</div>
             <div class="ci-last-label">${m.label}</div>
           </div>`).join('')}
         </div>

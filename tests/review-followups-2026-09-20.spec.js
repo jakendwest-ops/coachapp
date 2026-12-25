@@ -9,7 +9,7 @@ const { loginAsPT } = require('./helpers')
 //
 //   1. `_periodizationLabel` (js/app-programs.js) builds "Linear 65→85%" / "Undulating (85%/70%/55%)" from
 //      periodization_config values and the phase header interpolates the result RAW. The taint crosses a
-//      function return, which the escaping checker cannot follow — so the label is HTML-safe at its SOURCE.
+//      function return, which the escaping checker could not follow until 2026-12-25 — so the label is HTML-safe at its SOURCE.
 //   2. `clientOverviewTab(client, programName)` interpolated the coach-typed programme name raw. Pre-existing,
 //      and in a function R1d edited.
 //

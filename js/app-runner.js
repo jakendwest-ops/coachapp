@@ -464,8 +464,8 @@ function _refreshPendingSaveBar() {
   bar.setAttribute('role', 'status')
   bar.innerHTML = `
     <span class="pending-save-text">Workout not saved — <strong>${escapeHtml(d.name || 'Workout')}</strong>${d.clientName ? ` · ${escapeHtml(d.clientName)}` : ''}</span>
-    <button type="button" class="btn-primary pending-save-btn" onclick="retryPendingSave('${d.clientId}')">Retry</button>
-    <button type="button" class="btn-secondary pending-save-btn" onclick="discardPendingSave('${d.clientId}')">Discard</button>`
+    <button type="button" class="btn-primary pending-save-btn" onclick="retryPendingSave('${escapeAttr(d.clientId)}')">Retry</button>
+    <button type="button" class="btn-secondary pending-save-btn" onclick="discardPendingSave('${escapeAttr(d.clientId)}')">Discard</button>`
   if (!old) document.body.appendChild(bar)
 }
 
@@ -539,8 +539,8 @@ function _showRunnerResumeModal(clientId, draft, { fromBanner = false } = {}) {
         ? `Your workout (${escapeHtml(draft.name || 'Workout')}${loggedCount ? `, ${loggedCount} set${loggedCount === 1 ? '' : 's'} logged` : ''}) has not been saved yet. Open it to save it, or discard it and start fresh?`
         : `You have an unsaved workout from earlier today (${escapeHtml(draft.name || 'Workout')}${loggedCount ? `, ${loggedCount} set${loggedCount === 1 ? '' : 's'} logged` : ''}). Resume where you left off, or discard it and start fresh?`}</p>
       <div class="modal-footer">
-        ${fromBanner ? `<button class="btn-secondary" onclick="_discardRunnerDraftFromBanner('${clientId}')">Discard</button>` : `<button class="btn-secondary" onclick="_discardRunnerDraftAndStartFresh('${clientId}')">Discard &amp; start fresh</button>`}
-        <button class="btn-primary" onclick="_resumeRunnerFromDraft('${clientId}')">Resume</button>
+        ${fromBanner ? `<button class="btn-secondary" onclick="_discardRunnerDraftFromBanner('${escapeAttr(clientId)}')">Discard</button>` : `<button class="btn-secondary" onclick="_discardRunnerDraftAndStartFresh('${escapeAttr(clientId)}')">Discard &amp; start fresh</button>`}
+        <button class="btn-primary" onclick="_resumeRunnerFromDraft('${escapeAttr(clientId)}')">Resume</button>
       </div>
     </div>
   `
@@ -662,11 +662,11 @@ function renderRunnerLastSession(exName) {
       const dateStr = _runnerShortDate(data.date)
       el.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:var(--text-2xs, 9px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);white-space:nowrap">↑ Beat · ${dateStr}</span>
+          <span style="font-size:var(--text-2xs, 9px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);white-space:nowrap">↑ Beat · ${escapeHtml(dateStr)}</span>
           ${data.sets.map(s => `
             <span style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text);white-space:nowrap">
-              <span style="color:var(--text-muted)">S${s.set_number}</span>
-              ${_hasNumVal(s.weight_kg) ? fmtWeight(Math.round(s.weight_kg * 10) / 10) : ''}${_hasNumVal(s.weight_kg) && s.reps_achieved ? ' × ' : ''}${s.reps_achieved ? s.reps_achieved : ''}
+              <span style="color:var(--text-muted)">S${escapeHtml(s.set_number)}</span>
+              ${_hasNumVal(s.weight_kg) ? fmtWeight(Math.round(s.weight_kg * 10) / 10) : ''}${_hasNumVal(s.weight_kg) && s.reps_achieved ? ' × ' : ''}${escapeHtml(s.reps_achieved ? s.reps_achieved : '')}
             </span>`).join('')}
         </div>
       `
@@ -1344,10 +1344,10 @@ function openSetRowMenu(rowIdx) {
   overlay.onclick = e => { if (e.target === overlay) closeSetRowMenu() }
   const b = 'display:flex;align-items:center;width:100%;min-height:52px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-xl, 16px);font-weight:700;cursor:pointer;text-align:left'
   overlay.innerHTML = `
-    <div class="modal" role="dialog" aria-label="Set ${rowIdx + 1}">
-      <div class="modal-header"><h2 class="modal-title">Set ${rowIdx + 1}</h2><button class="modal-close" onclick="closeSetRowMenu()" aria-label="Close">✕</button></div>
+    <div class="modal" role="dialog" aria-label="Set ${escapeHtml(rowIdx + 1)}">
+      <div class="modal-header"><h2 class="modal-title">Set ${escapeHtml(rowIdx + 1)}</h2><button class="modal-close" onclick="closeSetRowMenu()" aria-label="Close">✕</button></div>
       <div style="display:flex;flex-direction:column;gap:8px">
-        <button id="wr-delset-btn" type="button" onclick="deleteSetFromMenu()" style="${b};color:var(--danger-text, #f87171)">Delete set ${rowIdx + 1}</button>
+        <button id="wr-delset-btn" type="button" onclick="deleteSetFromMenu()" style="${b};color:var(--danger-text, #f87171)">Delete set ${escapeHtml(rowIdx + 1)}</button>
         <button type="button" onclick="closeSetRowMenu()" style="${b};color:var(--text)">Cancel</button>
       </div>
     </div>`
@@ -1549,7 +1549,7 @@ function renderStrengthTable(ex) {
   // Only the 1RM banner is decided here now; the prescription itself is the header line (_renderPrescriptionLine).
   const { needsOneRM } = _runnerTargetCols(ex)
   const oneRMBanner = needsOneRM ? `
-    <div id="wr-onerm-banner" onclick="showRunnerOneRMSheet(${_runner.exIdx})" style="background:rgba(245,158,11,.1);border:1.5px solid #f59e0b;border-radius:var(--radius, 10px);padding:12px;text-align:center;cursor:pointer;margin-bottom:10px">
+    <div id="wr-onerm-banner" onclick="showRunnerOneRMSheet(${Number(_runner.exIdx)})" style="background:rgba(245,158,11,.1);border:1.5px solid #f59e0b;border-radius:var(--radius, 10px);padding:12px;text-align:center;cursor:pointer;margin-bottom:10px">
       <div style="font-size:var(--text-base, 13px);font-weight:700;color:var(--warning-text)">⚠ Set your 1RM to see target weight</div>
       <div style="font-size:var(--text-sm, 11px);color:var(--warning-text);margin-top:2px">Tap to add</div>
     </div>` : ''
@@ -1600,11 +1600,12 @@ function renderStrengthTable(ex) {
   const inCell = (i, row, field, { mode = 'decimal', step = '', ph = '—', fmt = false, unit = null, min = null, max = null } = {}) => {
     const toDisplay = v => unit === 'weight' ? weightToPref(v) : unit === 'jumpHeight' ? jumpHeightToPref(v) : v
     const parseFn = unit === 'weight' ? 'weightFromPref' : unit === 'jumpHeight' ? 'jumpHeightFromPref' : null
+    const exAt = Number(_runner.exIdx)
     const bind = fmt
-      ? `this.value=fmtRestInput(this.value);_runner.exercises[${_runner.exIdx}].tableRows[${i}].${field}=this.value`
+      ? `this.value=fmtRestInput(this.value);_runner.exercises[${exAt}].tableRows[${i}].${field}=this.value`
       : parseFn
-        ? `_runner.exercises[${_runner.exIdx}].tableRows[${i}].${field}=${parseFn}(this.value)`
-        : `_runner.exercises[${_runner.exIdx}].tableRows[${i}].${field}=this.value`
+        ? `_runner.exercises[${exAt}].tableRows[${i}].${field}=${parseFn}(this.value)`
+        : `_runner.exercises[${exAt}].tableRows[${i}].${field}=this.value`
     return `<input id="set-${i}-${field}" class="wr-cell" type="${fmt ? 'text' : 'number'}" inputmode="${mode}" ${step ? `step="${step}"` : ''} ${min !== null ? `min="${min}"` : ''} ${max !== null ? `max="${max}"` : ''} value="${escapeHtml(String(toDisplay(row[field]) ?? ''))}" placeholder="${escapeHtml(String(ph ?? ''))}"
       oninput="${bind}"
       style="flex:1;min-width:0;padding:8px 4px;font-size:16px;font-weight:700;text-align:center;border:1.5px solid ${row.done ? 'var(--border)' : 'var(--accent)'};border-radius:8px;background:var(--bg);color:var(--text);box-sizing:border-box;-moz-appearance:textfield">`
@@ -1970,7 +1971,7 @@ function renderRunner() {
              flex-basis. Also now the thing it was crowding when it still lived above (#wr-title).-->
         ${isTable && !isBlank ? _renderPrescriptionLine(ex) : ''}
         ${_runner.restRemaining != null && _runner._restForExIdx != null && _runner._restForExIdx !== _runner.exIdx ? `
-        <div onclick="runnerJumpTo(${_runner._restForExIdx})" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:44px;padding:10px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);border:1px solid var(--accent);cursor:pointer;box-sizing:border-box">
+        <div onclick="runnerJumpTo(${Number(_runner._restForExIdx)})" style="display:flex;align-items:center;gap:8px;margin-top:8px;min-height:44px;padding:10px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);border:1px solid var(--accent);cursor:pointer;box-sizing:border-box">
           <span style="font-size:var(--text-md, 12px);font-weight:600;color:var(--text-muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(_runner.exercises[_runner._restForExIdx]?.name || '')} — ${_runner._restPendingFire ? 'rest done' : `<span id="wr-rest-chip-countdown" style="font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${fmtRestCountdown(_runner.restRemaining)}</span> ${_restIsPaused() ? 'rest paused' : 'rest left'}`} · tap to return</span>
         </div>` : ''}
         <!-- The workout's description, once (Jake, 2026-12-07: "This text is redundant" - it sat on every screen). Open on the first screen
@@ -1998,14 +1999,14 @@ function renderRunner() {
                 ${ex.type === 'cardio'
                   ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(_cardioRoundText(s))}</span>`
                   : s.distance_m
-                    ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${_hasNumVal(s.weight)?fmtWeight(s.weight, { spaced: true }):'—'}</span><span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${s.distance_m} m</span>`
+                    ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${_hasNumVal(s.weight)?fmtWeight(s.weight, { spaced: true }):'—'}</span><span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(s.distance_m)} m</span>`
                     : s.duration
                     ? `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">⏱ ${escapeHtml(String(s.duration))}</span>${_hasNumVal(s.weight)?`<span style="font-size:var(--text-lg, 14px);font-weight:600;color:var(--text-muted)">${fmtWeight(s.weight, { spaced: true })}</span>`:''}`
                     : s.leftReps != null
-                    ? `<span style="font-size:var(--text-base, 13px);font-weight:700">L: ${s.leftReps||'—'}${_hasNumVal(s.leftWeight)?' @ '+fmtWeight(s.leftWeight):''}</span><span style="font-size:var(--text-base, 13px);font-weight:700">R: ${s.rightReps||'—'}${_hasNumVal(s.rightWeight)?' @ '+fmtWeight(s.rightWeight):''}</span>`
-                    : `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${_hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'—'}</span><span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${s.reps||'—'} reps</span>`}
+                    ? `<span style="font-size:var(--text-base, 13px);font-weight:700">L: ${escapeHtml(s.leftReps||'—')}${_hasNumVal(s.leftWeight)?' @ '+fmtWeight(s.leftWeight):''}</span><span style="font-size:var(--text-base, 13px);font-weight:700">R: ${escapeHtml(s.rightReps||'—')}${_hasNumVal(s.rightWeight)?' @ '+fmtWeight(s.rightWeight):''}</span>`
+                    : `<span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${_hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'—'}</span><span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(s.reps||'—')} reps</span>`}
               </span>
-              <button onclick="editRunnerSet(${_runner.exIdx},${i})" style="flex-shrink:0;padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:transparent;font-size:var(--text-sm, 11px);font-weight:700;cursor:pointer;color:var(--accent)">✎ Edit</button>
+              <button onclick="editRunnerSet(${Number(_runner.exIdx)},${i})" style="flex-shrink:0;padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:transparent;font-size:var(--text-sm, 11px);font-weight:700;cursor:pointer;color:var(--accent)">✎ Edit</button>
             </div>`).join('')}</div>`}
 
         <!-- PT note (always shown if exists, label prefix stripped) -->
@@ -2028,7 +2029,7 @@ function renderRunner() {
         <div style="margin-top:14px${isBlank ? ';display:none' : ''}">
           <label style="font-size:var(--text-xs, 10px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">Your notes</label>
           <textarea id="wr-client-notes" placeholder="e.g. wide grip felt comfortable…" rows="2"
-            oninput="_runner.exercises[${_runner.exIdx}].clientNotes=this.value"
+            oninput="_runner.exercises[${Number(_runner.exIdx)}].clientNotes=this.value"
             style="width:100%;margin-top:6px;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm, 8px);font-size:var(--text-base, 13px);color:var(--text);resize:none;box-sizing:border-box;font-family:inherit;line-height:1.5">${escapeHtml(ex.clientNotes||'')}</textarea>
         </div>
       </div>
@@ -2038,7 +2039,7 @@ function renderRunner() {
 
       <!-- Set counter — above stats bar (table view shows this per-row instead) -->
       ${!isTable && ex.targetSets ? `<div style="padding:6px 14px;border-top:1px solid var(--border);background:var(--bg);display:flex;align-items:center;gap:8px">
-        <span style="font-size:var(--text-base, 13px);font-weight:700;color:var(--accent)">Set ${setNum} of ${ex.targetSets}</span>
+        <span style="font-size:var(--text-base, 13px);font-weight:700;color:var(--accent)">Set ${setNum} of ${escapeHtml(ex.targetSets)}</span>
         <div style="display:flex;gap:4px">${Array.from({length:ex.targetSets},(_,i)=>`<div style="width:20px;height:6px;border-radius:3px;background:${i<ex.loggedSets.length?'var(--accent)':i===ex.loggedSets.length?'rgba(99,102,241,0.4)':'var(--border)'}"></div>`).join('')}</div>
       </div>` : ''}
 
@@ -2764,7 +2765,7 @@ function renderRunnerCountIn() {
   overlay.id = 'wr-countin-overlay'
   overlay.style.cssText = 'position:fixed;inset:0;background:var(--bg);z-index:350;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px'
   overlay.innerHTML = `
-    <div style="font-size:var(--text-md, 12px);font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin-bottom:8px">${escapeHtml(ex.name)} — ${roundLabel}</div>
+    <div style="font-size:var(--text-md, 12px);font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin-bottom:8px">${escapeHtml(ex.name)} — ${escapeHtml(roundLabel)}</div>
     <div id="wr-countin-countdown" style="font-size:var(--legacy-text-64, 64px);font-weight:800;color:var(--accent);margin-bottom:16px">${_runner._countInRemaining}</div>
     <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">GET READY</div>
     <button type="button" id="wr-countin-reset" onclick="event.stopPropagation();resetRunnerCountIn()" style="margin-top:28px;padding:12px 28px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface-2);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer;color:var(--text);font-family:inherit">↺ Reset</button>
@@ -3130,7 +3131,7 @@ function renderIntervalTimer() {
   let doneLabel = 'Done early — LOG'
   let doneOnclick = 'logRunnerSet()'
   if (isInterval) {
-    phaseNameLabel = _PHASE_NAME_LABELS[p.phase] || String(p.phase || '').toUpperCase()
+    phaseNameLabel = _PHASE_NAME_LABELS[p.phase] || escapeHtml(String(p.phase || '').toUpperCase())
     const block = ex.sets_json?.[0] || {}
     const setsPerCycle = Math.max(1, parseInt(block.sets, 10) || 0)
     const cyclesTotal  = Math.max(1, parseInt(block.cycles, 10) || 0)
@@ -3152,7 +3153,7 @@ function renderIntervalTimer() {
   } else {
     const setNum = ex.loggedSets.length + 1
     const roundLabel = ex.targetSets > 1 ? `Round ${setNum} of ${ex.targetSets}` : `Set ${setNum}`
-    topLabel = `${escapeHtml(ex.name)} — ${roundLabel}`
+    topLabel = `${escapeHtml(ex.name)} — ${escapeHtml(roundLabel)}`
     phaseNameLabel = 'INTERVAL IN PROGRESS'
   }
 
@@ -3630,7 +3631,7 @@ function editRunnerSet(exIdx, setIdx) {
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:500;display:flex;align-items:flex-end;justify-content:center'
   overlay.innerHTML = `
     <div style="width:100%;max-width:480px;background:var(--surface);border-radius:var(--legacy-radius-24, 24px) 24px 0 0;padding:24px 20px 36px">
-      <div style="font-size:var(--legacy-text-15, 15px);font-weight:700;margin-bottom:16px">Edit ${_isCardioSetShape(s) ? 'Round' : 'Set'} ${setIdx+1}</div>
+      <div style="font-size:var(--legacy-text-15, 15px);font-weight:700;margin-bottom:16px">Edit ${_isCardioSetShape(s) ? 'Round' : 'Set'} ${escapeHtml(setIdx+1)}</div>
       <div style="display:flex;gap:10px;margin-bottom:16px">
         ${_isCardioSetShape(s) ? `
         <div style="flex:1">
@@ -3651,13 +3652,13 @@ function editRunnerSet(exIdx, setIdx) {
         </div>
         <div style="flex:1">
           <label style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text-muted);text-transform:uppercase">Reps</label>
-          <input id="wr-edit-reps" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${s.reps||''}" placeholder="—" type="number">
+          <input id="wr-edit-reps" class="field-input" style="width:100%;margin-top:4px;font-size:var(--legacy-text-22, 22px);font-weight:700;text-align:center" value="${escapeHtml(s.reps||'')}" placeholder="—" type="number">
         </div>`}
       </div>
       <div style="display:flex;gap:8px">
         <button onclick="document.getElementById('wr-edit-overlay').remove()" style="flex:1;padding:13px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:transparent;font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer">Cancel</button>
-        <button onclick="deleteRunnerSet(${exIdx},${setIdx})" style="flex:1;padding:13px;border:1px solid #ef4444;border-radius:var(--radius, 10px);background:transparent;color:var(--danger-text);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer">Delete</button>
-        <button onclick="saveEditRunnerSet(${exIdx},${setIdx})" style="flex:2;padding:13px;border:none;border-radius:var(--radius, 10px);background:var(--accent);color:var(--on-accent);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer">Save</button>
+        <button onclick="deleteRunnerSet(${Number(exIdx)},${Number(setIdx)})" style="flex:1;padding:13px;border:1px solid #ef4444;border-radius:var(--radius, 10px);background:transparent;color:var(--danger-text);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer">Delete</button>
+        <button onclick="saveEditRunnerSet(${Number(exIdx)},${Number(setIdx)})" style="flex:2;padding:13px;border:none;border-radius:var(--radius, 10px);background:var(--accent);color:var(--on-accent);font-size:var(--text-lg, 14px);font-weight:700;cursor:pointer">Save</button>
       </div>
     </div>`
   mountModal(overlay)
@@ -4335,7 +4336,7 @@ async function showRunnerFinish() {
                       // a real 0 as "0 m" (needed for jump_distance) — so a bare call here would
                       // wrongly print "0 m" on every duration-only cardio set (the common case).
                       ? [s.duration ? escapeHtml(String(s.duration)) : null, _cardioDistanceM(s) > 0 ? fmtDistanceM(_cardioDistanceM(s)) : null].filter(Boolean).join(' · ')
-                      : [_hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'', s.reps?s.reps+' reps':''].filter(Boolean).join(' × ')
+                      : [_hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'', s.reps?escapeHtml(s.reps)+' reps':''].filter(Boolean).join(' × ')
                         // The set's effort, as it will be saved (_effortOrNull, the save's own guard). 2026-12-05 audit A10: no RPE showed.
                         + (_effortOrNull(s.effort) !== null ? (s.effortType === 'rir' ? ` · RIR ${escapeHtml(String(s.effort))}` : ` @ ${escapeHtml(String(s.effort))}`) : '')
                     }
@@ -4824,7 +4825,7 @@ function showPostSessionOneRMModal(clientId, candidates) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">New 1RM estimates from today</h2>
-        <button class="modal-close" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${clientId}')">✕</button>
+        <button class="modal-close" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${escapeAttr(clientId)}')">✕</button>
       </div>
       <div id="psorm-rows">
         ${candidates.map((c, i) => `
@@ -4832,13 +4833,13 @@ function showPostSessionOneRMModal(clientId, candidates) {
             <div style="font-size:var(--text-base, 13px);font-weight:700;color:var(--accent)">${escapeHtml(c.name)} — ${fmtWeight(c.weight)} × ${c.reps} reps</div>
             <div id="psorm-estimate-${i}" style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:4px 0 10px">That puts your estimated 1RM at ≈ ${fmtWeight(c.estimate, { spaced: true, decimals: 1 })}</div>
             <div style="display:flex;gap:6px">
-              <button class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px" onclick="_savePostSessionOneRM(${i},'${escapeAttr(clientId)}','${escapeAttr(c.name)}',${c.estimate},${c.exerciseId ? `'${escapeAttr(c.exerciseId)}'` : 'null'})">Save as my 1RM</button>
+              <button class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px" onclick="_savePostSessionOneRM(${i},'${escapeAttr(clientId)}','${escapeAttr(c.name)}',${Number(c.estimate)},${c.exerciseId ? `'${escapeAttr(c.exerciseId)}'` : 'null'})">Save as my 1RM</button>
               <button class="btn-secondary" style="flex:1;font-size:var(--text-md, 12px);padding:8px" onclick="document.getElementById('psorm-row-${i}').remove()">Skip</button>
             </div>
           </div>`).join('')}
       </div>
       <div class="modal-footer">
-        <button class="btn-primary" style="width:100%" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${clientId}')">Done</button>
+        <button class="btn-primary" style="width:100%" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${escapeAttr(clientId)}')">Done</button>
       </div>
     </div>
   `
@@ -4944,7 +4945,7 @@ function showRunnerOneRMSheet(exIdx) {
       <p class="modal-error" id="rorm-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('modal-runner-1rm').remove()">Cancel</button>
-        <button class="btn-primary" onclick="saveRunnerOneRM(${exIdx})">Save & recalculate</button>
+        <button class="btn-primary" onclick="saveRunnerOneRM(${Number(exIdx)})">Save & recalculate</button>
       </div>
     </div>
   `
@@ -5119,7 +5120,7 @@ function renderLogExercises() {
     return `
       <div style="border:1px solid var(--border);border-radius:var(--radius-md, 12px);overflow:hidden;margin-bottom:10px">
         <div style="display:flex;align-items:center;gap:8px;padding:9px 12px;background:rgba(99,102,241,.06);border-bottom:1px solid var(--border)">
-          <div style="width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-size:var(--text-sm, 11px);font-weight:600;flex-shrink:0">${String.fromCharCode(65+bi)}</div>
+          <div style="width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;font-size:var(--text-sm, 11px);font-weight:600;flex-shrink:0">${escapeHtml(String.fromCharCode(65+bi))}</div>
           <input id="ls-exname-${bi}" class="field-input" style="padding:5px 8px;font-size:var(--text-xl, 16px);font-weight:500;flex:1;background:transparent;border-color:transparent" placeholder="Exercise name" value="${escapeHtml(String(block.name || ''))}" oninput="window._logBlocks[${bi}].name=this.value">
           <select id="ls-extype-${bi}" class="field-input" style="padding:5px 8px;font-size:var(--text-xl, 16px);width:100px;flex-shrink:0" onchange="flushLogState();window._logBlocks[${bi}].type=this.value;renderLogExercises()">
             <option value="strength" ${!isCardio?'selected':''}>Strength</option>
@@ -5194,7 +5195,7 @@ async function showLogSessionModal(clientId) {
         <label class="field-label">Load from a workout</label>
         <select class="field-input" id="ls-template" onchange="loadTemplateIntoLog(this.value)">
           <option value="">— No workout / custom —</option>
-          ${(templates || []).map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
+          ${(templates || []).map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
         </select>
       </div>
 
@@ -5209,7 +5210,7 @@ async function showLogSessionModal(clientId) {
       <p class="modal-error" id="ls-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="closeLogSessionModal()">Cancel</button>
-        <button class="btn-primary" onclick="saveWorkoutSession('${clientId}')">Save session</button>
+        <button class="btn-primary" onclick="saveWorkoutSession('${escapeAttr(clientId)}')">Save session</button>
       </div>
     </div>
   `
@@ -5593,7 +5594,7 @@ async function openWorkoutLog(logId, clientId) {
 
   if (keyed && !_subViewIsCurrent(subKey)) return   // Back was pressed while it loaded: History is already drawn
   el.innerHTML = `
-    <a class="back-btn page-back" href="#" onclick="backToClientWorkouts('${clientId}');return false">
+    <a class="back-btn page-back" href="#" onclick="backToClientWorkouts('${escapeAttr(clientId)}');return false">
       <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
       All sessions
     </a>
@@ -5603,7 +5604,7 @@ async function openWorkoutLog(logId, clientId) {
         <h2 style="font-size:var(--text-3xl, 20px);font-weight:700;margin-bottom:4px">${escapeHtml(session.name)}</h2>
         <p style="color:var(--text-muted)">${dateStr}</p>
       </div>
-      ${_isCoachView ? `<button class="btn-danger" style="font-size:var(--text-base, 13px);padding:6px 12px" onclick="deleteWorkoutLog('${logId}','${clientId}')">Delete</button>` : ''}
+      ${_isCoachView ? `<button class="btn-danger" style="font-size:var(--text-base, 13px);padding:6px 12px" onclick="deleteWorkoutLog('${escapeAttr(logId)}','${escapeAttr(clientId)}')">Delete</button>` : ''}
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px">
@@ -5706,10 +5707,10 @@ async function openWorkoutLog(logId, clientId) {
                         ${isCardio
                           ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${s.duration_seconds ? fmtDuration(s.duration_seconds) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.distance_m) ? fmtDistanceM(s.distance_m) : '—'}</td>${hasCal ? `<td style="padding:8px 0 8px 12px;font-size:var(--text-base, 13px)" data-cal>${_hasNumVal(s.calories) ? escapeHtml(String(s.calories)) : '—'}</td>` : ''}`
                           : isJumpHeight
-                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.height_cm) ? fmtJumpHeight(s.height_cm, { spaced: true }) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${s.reps_achieved || '—'}</td>`
+                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.height_cm) ? fmtJumpHeight(s.height_cm, { spaced: true }) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${escapeHtml(s.reps_achieved || '—')}</td>`
                           : isJumpDistance
-                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.distance_m) ? fmtDistanceM(s.distance_m) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${s.reps_achieved || '—'}</td>`
-                          : `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${s.reps_achieved || '—'}</td><td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.weight_kg) ? fmtWeight(s.weight_kg, { spaced: true }) : '—'}</td>${hasRpe ? `<td style="padding:8px 0;font-size:var(--text-base, 13px)">${s.effort_value != null ? (effortMixed ? (s.effort_type === 'rir' ? 'RIR ' : 'RPE ') + s.effort_value : s.effort_value) : '—'}</td>` : ''}`
+                          ? `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.distance_m) ? fmtDistanceM(s.distance_m) : '—'}</td><td style="padding:8px 0;font-size:var(--text-base, 13px)">${escapeHtml(s.reps_achieved || '—')}</td>`
+                          : `<td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${escapeHtml(s.reps_achieved || '—')}</td><td style="padding:8px 12px 8px 0;font-size:var(--text-base, 13px)">${_hasNumVal(s.weight_kg) ? fmtWeight(s.weight_kg, { spaced: true }) : '—'}</td>${hasRpe ? `<td style="padding:8px 0;font-size:var(--text-base, 13px)">${escapeHtml(s.effort_value != null ? (effortMixed ? (s.effort_type === 'rir' ? 'RIR ' : 'RPE ') + s.effort_value : s.effort_value) : '—')}</td>` : ''}`
                         }
                       </tr>
                     `).join('')}
@@ -5730,7 +5731,7 @@ async function openWorkoutLog(logId, clientId) {
         <div style="font-size:var(--text-sm, 11px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:8px">${_isPersonalView() ? 'Notes' : 'Coach notes'}</div>
         ${_isCoachView
           ? `<textarea id="wl-coach-notes" class="field-input" rows="3" placeholder="${_isPersonalView() ? 'Anything to remember about this session' : 'Add coaching feedback, cues, or observations…'}" style="resize:vertical">${escapeHtml(session.notes)}</textarea>
-             <button onclick="saveCoachNotes('${logId}')" class="btn-primary" style="margin-top:8px;font-size:var(--text-base, 13px);padding:7px 16px">Save notes</button>
+             <button onclick="saveCoachNotes('${escapeAttr(logId)}')" class="btn-primary" style="margin-top:8px;font-size:var(--text-base, 13px);padding:7px 16px">Save notes</button>
              <span id="wl-notes-saved" style="display:none;margin-left:10px;font-size:var(--text-md, 12px);color:var(--success-fg);font-weight:600">Saved ✓</span>`
           : session.notes
             ? `<div style="white-space:pre-wrap;font-size:var(--text-lg, 14px);line-height:1.5">${escapeHtml(session.notes)}</div>`

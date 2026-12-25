@@ -6,10 +6,8 @@ const { loginAsPT } = require('./helpers')
 // backLabel: '<client name>' from the client-programme views), so a client named
 // `<img src=x onerror=…>` ran script in the COACH's browser with the coach's session.
 //
-// Why a behavioural test and not the escaping checker: a neuter run on 2026-09-27 showed that removing the
-// escapeHtml here failed NOTHING. scripts/check-escaping.mjs only treats a line as markup if the line itself
-// contains `<`, and this interpolation sits on its own continuation line of a multi-line template. That
-// blind spot is filed separately. This test drives the real render instead. Owns its fixture.
+// Why a behavioural test as well as the escaping check: when this was written the check could not see a value on a line of its own, and removing the
+// escapeHtml here failed nothing. It can since 2026-12-25 (scripts/check-escaping.mjs); this drives the real render. Owns its fixture.
 const TAG = '[E2E-BACKLABEL]'
 
 test('a hostile client name in the template Back button renders as text, never as an element', async ({ page }) => {

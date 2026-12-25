@@ -161,7 +161,7 @@ async function _openAddWorkoutSheet(ds) {
   const when = ds === _ymdLocal(new Date()) ? 'today' : _dashFormatDate(ds)
   const list = error ? '<p class="modal-error" data-aw-error>Could not load your workouts. Check your connection and try again.</p>'
     : !(data || []).length ? '<p class="wk-sub" data-aw-empty>You have no workouts yet. Create one on the Workouts page first.</p>'
-    : `<div class="aw-list">${data.map(t => `<button type="button" class="aw-item" data-aw-template="${escapeHtml(t.id)}" onclick="_pickWorkoutForDay('${escapeAttr(t.id)}','${ds}')">${escapeHtml(t.name)}</button>`).join('')}</div>`
+    : `<div class="aw-list">${data.map(t => `<button type="button" class="aw-item" data-aw-template="${escapeHtml(t.id)}" onclick="_pickWorkoutForDay('${escapeAttr(t.id)}','${escapeAttr(ds)}')">${escapeHtml(t.name)}</button>`).join('')}</div>`
   overlay.innerHTML = `
     <div class="modal" style="max-width:420px;width:92%">
       <div class="modal-header">
@@ -368,7 +368,7 @@ async function renderCalendar(el) {
             const kind = logsByDate ? _dashDayKind(dateStr, todayStr, plannedFromStart[dateStr] || [], logsByDate[dateStr] || []) : 'rest'
             const mark = kind === 'done' ? { glyph: '✓', word: 'Done', colour: 'var(--success-fg)' } : kind === 'miss' ? { glyph: '×', word: 'Missed', colour: 'var(--danger-text)' } : null
             return `
-              <div onclick="showDayEvents('${dateStr}')" style="
+              <div onclick="showDayEvents('${escapeAttr(dateStr)}')" style="
                 padding:4px;border-radius:8px;cursor:pointer;min-height:52px;min-width:0;overflow:hidden;
                 background:${isToday ? 'var(--accent)' : hasWorkouts ? 'var(--surface-2)' : 'transparent'};
                 border:1px solid ${isToday ? 'transparent' : hasWorkouts ? 'var(--border)' : 'transparent'};
@@ -429,11 +429,11 @@ function renderEventList(events, clientMap, monthHasWorkouts = false) {
               <div style="flex:1;min-width:0">
                 <div style="font-size:var(--text-base, 13px);font-weight:600">${escapeHtml(e.title)}</div>
                 <div style="display:flex;gap:6px;margin-top:3px;align-items:center">
-                  <span style="font-size:11px;padding:2px 7px;border-radius:4px;background:${col.bg};color:${col.text};font-weight:600">${e.type}</span>
+                  <span style="font-size:11px;padding:2px 7px;border-radius:4px;background:${col.bg};color:${col.text};font-weight:600">${escapeHtml(e.type)}</span>
                   ${e.client_id ? `<span style="font-size:var(--legacy-text-11-5, 11.5px);color:var(--text-muted)">${escapeHtml(clientMap[e.client_id] || '')}</span>` : ''}
                 </div>
               </div>
-              <button onclick="deleteEvent('${e.id}')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:4px;font-size:var(--text-lg, 14px)" title="Delete">✕</button>
+              <button onclick="deleteEvent('${escapeAttr(e.id)}')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:4px;font-size:var(--text-lg, 14px)" title="Delete">✕</button>
             </div>
           `
         }).join('')}
@@ -523,16 +523,16 @@ function showClientDayDetail(dateStr) {
                   ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
                 </div>`}).join('')}
             </div>` : ''}
-            ${pw._clientTemplateId || pw.workout_templates?.id ? `<button onclick="startWorkoutRunner('${clientId}','${pw._clientTemplateId||pw.workout_templates?.id}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>`
+            ${pw._clientTemplateId || pw.workout_templates?.id ? `<button onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(pw._clientTemplateId||pw.workout_templates?.id)}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>`
               : '<div style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up: this day has no workout.</div>'}
-            ${pw._scheduled ? `<button type="button" class="btn-secondary" data-day-remove style="width:100%;margin-top:8px" onclick="_unscheduleWorkout('${escapeAttr(pw._scheduledEventId)}','${dateStr}',this)">Remove from this day</button>` : ''}
+            ${pw._scheduled ? `<button type="button" class="btn-secondary" data-day-remove style="width:100%;margin-top:8px" onclick="_unscheduleWorkout('${escapeAttr(pw._scheduledEventId)}','${escapeAttr(dateStr)}',this)">Remove from this day</button>` : ''}
           </div>`}).join('') : `
           <div style="text-align:center;padding:24px 0">
             <div style="font-size:var(--text-display, 32px);margin-bottom:8px">🛋️</div>
             <div style="font-size:var(--legacy-text-15, 15px);font-weight:600;margin-bottom:4px">Rest day</div>
             <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">No sessions scheduled</div>
           </div>`}
-        ${_isPersonalView() && dateStr >= _ymdLocal(new Date()) ? `<button type="button" class="btn-secondary" data-day-add-workout style="width:100%;margin-top:12px" onclick="_openAddWorkoutSheet('${dateStr}')">+ Add a workout</button>` : ''}
+        ${_isPersonalView() && dateStr >= _ymdLocal(new Date()) ? `<button type="button" class="btn-secondary" data-day-add-workout style="width:100%;margin-top:12px" onclick="_openAddWorkoutSheet('${escapeAttr(dateStr)}')">+ Add a workout</button>` : ''}
       </div>
     </div>`
 
@@ -580,7 +580,7 @@ function showAddEventModal(prefillDate = '') {
       <div class="field-row">
         <div class="field">
           <label class="field-label">Date <span style="color:var(--danger-text)">*</span></label>
-          <input class="field-input" id="ae-date" type="date" value="${prefillDate || todayStr}">
+          <input class="field-input" id="ae-date" type="date" value="${escapeHtml(prefillDate || todayStr)}">
         </div>
         <div class="field">
           <label class="field-label">Type</label>
@@ -688,7 +688,7 @@ function showClientAddEventModal(prefillDate = '') {
       <div class="field-row">
         <div class="field">
           <label class="field-label">Date <span style="color:var(--danger-text)">*</span></label>
-          <input class="field-input" id="ae-date" type="date" value="${prefillDate || todayStr}">
+          <input class="field-input" id="ae-date" type="date" value="${escapeHtml(prefillDate || todayStr)}">
         </div>
         <div class="field">
           <label class="field-label">Type</label>
@@ -1105,7 +1105,7 @@ function goalCard(g, clientId) {
 function showAddGoalModal(clientId) {
   if (!_canManageGoals()) { showToast('Only your coach can change your goals', 'warn'); return }
   _goalLinkLift = null
-  const w = escapeHtml(window._unitPrefs?.weight || 'kg')
+  const w = window._unitPrefs?.weight || 'kg'
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
   overlay.id = 'add-goal-modal'

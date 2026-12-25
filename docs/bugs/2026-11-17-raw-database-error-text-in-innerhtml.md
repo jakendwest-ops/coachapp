@@ -1,9 +1,9 @@
 ---
 id: 2026-11-17-raw-database-error-text-in-innerhtml
-status: open
+status: closed
 priority: low
 reported: 2026-11-17
-status_detail: "Not fixed. No user input reaches these queries, so hygiene only."
+status_detail: "CLOSED 2026-12-25, closure rule (b). The two cited lines were already wrapped; the same shape was left at js/app-clients.js:382 (openClient). The rewritten check-escaping.mjs named it before the fix and is clean after, and it now refuses any raw error message put into the page."
 ---
 
 # Two library screens put a raw database error message into the page unescaped

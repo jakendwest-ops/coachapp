@@ -113,7 +113,7 @@ function _clientListDraw() {
     const n = b.querySelector('b'); if (n) n.textContent = String(v.counts[k] ?? 0)
   })
   list.innerHTML = v.rows.length ? v.rows.map(_clientRowHtml).join('')
-    : `<p class="dash-empty client-none">No ${v.status === 'all' ? '' : v.status + ' '}clients${v.q ? ` match "${escapeHtml(v.q)}"` : ''}.</p>`
+    : `<p class="dash-empty client-none">No ${escapeHtml(v.status === 'all' ? '' : v.status + ' ')}clients${v.q ? ` match "${escapeHtml(v.q)}"` : ''}.</p>`
 }
 
 function _clientRowHtml(c) {
@@ -379,7 +379,7 @@ async function openClient(id) {
     .eq('coach_id', currentUser.id)
     .single()
 
-  if (error) { log.error('openClient', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${error.message}</div>`; return }
+  if (error) { log.error('openClient', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message)}</div>`; return }
   log.ok('openClient', 'loaded')
 
   // No invite buttons in the header (MVP 7): Send invite lives in the cockpit, once, for an active client with no login. There is no "Resend
@@ -392,7 +392,7 @@ async function openClient(id) {
 
     <div class="page-header">
       <div style="display:flex;align-items:center;gap:14px">
-        <div class="avatar" style="width:48px;height:48px;font-size:var(--text-2xl, 18px)">${client.full_name.charAt(0).toUpperCase()}</div>
+        <div class="avatar" style="width:48px;height:48px;font-size:var(--text-2xl, 18px)">${escapeHtml(client.full_name.charAt(0).toUpperCase())}</div>
         <div>
           <h1 class="page-title" style="margin-bottom:2px">${escapeHtml(client.full_name)}</h1>
           <p class="page-subtitle">${escapeHtml(client.email || '')}</p>
@@ -407,13 +407,13 @@ async function openClient(id) {
     <div id="client-cockpit" data-cockpit-client="${escapeHtml(id)}"></div>
 
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab(this,'tab-overview','${id}')">Overview</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-goals','${id}')">Goals</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-workouts','${id}')">Workouts</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-weight','${id}')">Weight</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-performance','${id}')">Performance</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-programs','${id}')">Plans</button>
-      <button class="tab-btn" onclick="switchTab(this,'tab-1rms','${id}')">1RMs</button>
+      <button class="tab-btn active" onclick="switchTab(this,'tab-overview','${escapeAttr(id)}')">Overview</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-goals','${escapeAttr(id)}')">Goals</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-workouts','${escapeAttr(id)}')">Workouts</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-weight','${escapeAttr(id)}')">Weight</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-performance','${escapeAttr(id)}')">Performance</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-programs','${escapeAttr(id)}')">Plans</button>
+      <button class="tab-btn" onclick="switchTab(this,'tab-1rms','${escapeAttr(id)}')">1RMs</button>
     </div>
 
     <div id="tab-content"></div>
@@ -497,11 +497,11 @@ function clientOverviewTab(client, programName = null) {
       <div class="card-body">
         ${programName ? `<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border)"><span style="font-size:var(--text-sm, 11px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">Active plan</span><span style="font-size:var(--text-lg, 14px);font-weight:600;color:var(--accent)">${escapeHtml(programName)}</span></div>` : ''}
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:20px">
-          ${infoItem('Status', `<span class="badge badge-${client.status}">${client.status}</span>`)}
+          ${infoItem('Status', `<span class="badge badge-${escapeHtml(client.status)}">${escapeHtml(client.status)}</span>`)}
           ${infoItem('Email', client.email ? escapeHtml(client.email) : '—')}
           ${infoItem('Phone', client.phone ? escapeHtml(client.phone) : '—')}
           ${infoItem('Date of birth', age ? `${dob} (age ${age})` : dob)}
-          ${infoItem('Height', client.height_cm ? `${client.height_cm} cm` : '—')}
+          ${infoItem('Height', client.height_cm ? `${escapeHtml(client.height_cm)} cm` : '—')}
         </div>
         ${client.notes ? `<div class="divider"></div><p style="color:var(--text-muted);font-size:var(--legacy-text-13-5, 13.5px);line-height:1.6">${escapeHtml(client.notes)}</p>` : ''}
       </div>
@@ -541,7 +541,7 @@ async function renderClientOverview(id, el) {
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px">
           ${CHECKIN_METRICS.map(({ label, key }) => `
           <div style="text-align:center;background:var(--surface-2);border-radius:var(--radius-sm, 8px);padding:8px">
-            <div style="font-size:20px;font-weight:800;color:${_checkInColour(key, latestCI[key])}">${latestCI[key]}/5</div>
+            <div style="font-size:20px;font-weight:800;color:${_checkInColour(key, latestCI[key])}">${escapeHtml(latestCI[key] ?? '–')}/5</div>
             <div style="font-size:var(--text-xs, 10px);color:var(--text-muted);margin-top:2px">${label}</div>
             ${ciTrend(key)}
           </div>`).join('')}
@@ -556,7 +556,7 @@ async function renderClientOverview(id, el) {
             <span style="font-size:var(--text-md, 12px);color:var(--text-muted)">${new Date(ci.created_at).toLocaleDateString('en-GB', { day:'numeric',month:'short' }).replace('Sept', 'Sep')}</span>
             <div style="display:flex;gap:8px">
               ${CHECKIN_METRICS.map(({ key, abbr }) => `
-              <span style="font-size:12px;font-weight:600;color:${_checkInColour(key, ci[key])}">${abbr}:${ci[key]}</span>`).join('')}
+              <span style="font-size:12px;font-weight:600;color:${_checkInColour(key, ci[key])}">${abbr}:${escapeHtml(ci[key] ?? '–')}</span>`).join('')}
               ${ci.reviewed_at ? '<span class="ci-seen-mark" title="Seen">✓</span>' : ''}
             </div>
           </div>`).join('')}
@@ -682,12 +682,12 @@ function showUpdateEmailModal(clientId, currentEmail) {
       </div>
       <div class="field">
         <label class="field-label">Email address</label>
-        <input class="field-input" id="ue-email" type="email" value="${currentEmail}" placeholder="client@example.com">
+        <input class="field-input" id="ue-email" type="email" value="${escapeHtml(currentEmail)}" placeholder="client@example.com">
       </div>
       <p class="modal-error" id="ue-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="closeModal('update-email-modal')">Cancel</button>
-        <button class="btn-primary" onclick="saveUpdateEmail('${clientId}')">Save</button>
+        <button class="btn-primary" onclick="saveUpdateEmail('${escapeAttr(clientId)}')">Save</button>
       </div>
     </div>
   `
@@ -738,11 +738,11 @@ async function showEditClientModal(id) {
       <div class="field-row">
         <div class="field">
           <label class="field-label">Date of birth</label>
-          <input class="field-input" id="ec-dob" type="date" value="${c.date_of_birth || ''}">
+          <input class="field-input" id="ec-dob" type="date" value="${escapeHtml(c.date_of_birth || '')}">
         </div>
         <div class="field">
           <label class="field-label">Height (cm)</label>
-          <input class="field-input" id="ec-height" type="number" value="${c.height_cm || ''}">
+          <input class="field-input" id="ec-height" type="number" value="${escapeHtml(c.height_cm || '')}">
         </div>
       </div>
       <div class="field">
@@ -760,7 +760,7 @@ async function showEditClientModal(id) {
       <p class="modal-error" id="ec-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="closeModal('edit-client-modal')">Cancel</button>
-        <button class="btn-primary" onclick="saveEditClient('${id}')">Save changes</button>
+        <button class="btn-primary" onclick="saveEditClient('${escapeAttr(id)}')">Save changes</button>
       </div>
     </div>
   `

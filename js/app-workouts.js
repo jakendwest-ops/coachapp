@@ -651,7 +651,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:20px 16px 14px;border-bottom:1px solid var(--border);flex-shrink:0">
         <h2 style="font-size:var(--legacy-text-17, 17px);font-weight:700;margin:0">${escapeHtml(name)}</h2>
         <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
-          ${canEdit ? `<button onclick="_editFromSessionDetail('${templateId}')" style="border:1px solid var(--border);background:none;cursor:pointer;padding:5px 12px;border-radius:var(--radius-sm, 8px);color:var(--accent);font-size:var(--text-base, 13px);font-weight:700">Edit</button>` : ''}
+          ${canEdit ? `<button onclick="_editFromSessionDetail('${escapeAttr(templateId)}')" style="border:1px solid var(--border);background:none;cursor:pointer;padding:5px 12px;border-radius:var(--radius-sm, 8px);color:var(--accent);font-size:var(--text-base, 13px);font-weight:700">Edit</button>` : ''}
           <button onclick="closeSessionDetail()" style="border:none;background:none;cursor:pointer;padding:4px 8px;color:var(--text-muted);font-size:var(--legacy-text-22, 22px);line-height:1">✕</button>
         </div>
       </div>
@@ -733,7 +733,7 @@ function _builtWeekCount(sessions) {
 }
 
 function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs } = {}) {
-  const freeform = `startWorkoutRunner('${clientId}')`
+  const freeform = `startWorkoutRunner('${escapeAttr(clientId)}')`
   if (!activeAssignment?.programs) {
     return { eyebrow: 'Up next', title: 'No plan assigned', meta: 'Start a freeform session, or ask your PT to assign a plan.', action: freeform, btnLabel: 'Start a session' }
   }
@@ -751,7 +751,7 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
       eyebrow: 'Up next' + (when ? ' · ' + when : '') + (planWeek ? ' · ' + planWeek : ''),
       title: name || prog.name || 'Your plan',
       meta: (name ? [prog.name, where].filter(Boolean).join(' · ') : where) + (more ? ` · +${more} more ${when === 'Today' ? 'today' : 'that day'}` : ''),
-      action: cpw?.templateId ? `startWorkoutRunner('${clientId}','${cpw.templateId}')` : freeform,
+      action: cpw?.templateId ? `startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(cpw.templateId)}')` : freeform,
       btnLabel: '▶ Start'
     }
   }
@@ -929,14 +929,14 @@ async function renderClientWorkoutsPage(el) {
                 const dayPanelId = `${idPrefix}-d${day}`
                 const sessionSummary = daySessions.map(pw => (cpwMap[pw.id]?.name || 'Session').replace(/ — W\d+/, '')).join(', ')
                 return `<div style="border-top:1px solid var(--border)">
-                  <button onclick="toggleClientPhase('${dayPanelId}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
+                  <button onclick="toggleClientPhase('${escapeAttr(dayPanelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
                     <div style="min-width:0">
                       <div style="font-size:var(--text-md, 12px);font-weight:700;color:var(--accent);letter-spacing:.04em">${_dayHeadingLabel(day)}</div>
                       <div style="font-size:var(--text-base, 13px);font-weight:500;color:var(--text);margin-top:2px">${escapeHtml(sessionSummary)}</div>
                     </div>
-                    <svg id="${dayPanelId}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
+                    <svg id="${escapeHtml(dayPanelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
-                  <div id="${dayPanelId}" style="display:none;padding:0 14px 12px">
+                  <div id="${escapeHtml(dayPanelId)}" style="display:none;padding:0 14px 12px">
                     ${daySessions.map((pw, si) => {
                       const cpw = cpwMap[pw.id]
                       const name = (cpw?.name || 'Session').replace(/ — W\d+/, '')
@@ -946,7 +946,7 @@ async function renderClientWorkoutsPage(el) {
                         ${multi ? `<div style="font-size:var(--text-xs, 10px);font-weight:700;color:var(--accent);letter-spacing:.06em;margin-bottom:4px">SESSION ${si+1}/${daySessions.length}</div>` : ''}
                         <div style="display:flex;align-items:center;justify-content:${multi ? 'space-between' : 'flex-end'};margin-bottom:${exs.length ? '8px' : '0'}">
                           ${multi ? `<span style="font-size:var(--text-base, 13px);font-weight:600">${escapeHtml(name)}</span>` : ''}
-                          ${templateId ? `<button class="btn-primary" style="font-size:var(--text-md, 12px);padding:3px 10px;flex-shrink:0" onclick="startWorkoutRunner('${clientId}','${templateId}')">▶ Start</button>` : `<span style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up</span>`}
+                          ${templateId ? `<button class="btn-primary" style="font-size:var(--text-md, 12px);padding:3px 10px;flex-shrink:0" onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(templateId)}')">▶ Start</button>` : `<span style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up</span>`}
                         </div>
                         ${exs.length ? _wkExerciseBlockHtml(exs) : ''}
                       </div>`
@@ -957,20 +957,20 @@ async function renderClientWorkoutsPage(el) {
             }
 
             return `<div style="margin-bottom:6px;border:1px solid var(--border);border-radius:var(--radius, 10px);overflow:hidden">
-              <button onclick="toggleClientPhase('${panelId}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
+              <button onclick="toggleClientPhase('${escapeAttr(panelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
                 <div>
                   <span style="font-size:var(--text-base, 13px);font-weight:700;color:var(--text)">${escapeHtml(phase.name)}</span>
                   <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-left:8px">${_builtWeekCount(allSessions)}w · ${allSessions.length} session${allSessions.length !== 1 ? 's' : ''}</span>
                 </div>
-                <svg id="${panelId}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;flex-shrink:0;transform:rotate(${pi === 0 ? '180deg' : '0deg'})"><polyline points="6 9 12 15 18 9"/></svg>
+                <svg id="${escapeHtml(panelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;flex-shrink:0;transform:rotate(${pi === 0 ? '180deg' : '0deg'})"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
-              <div id="${panelId}" style="display:${pi === 0 ? 'block' : 'none'}">
+              <div id="${escapeHtml(panelId)}" style="display:${pi === 0 ? 'block' : 'none'}">
                 ${!weekNums.length ? NO_SESSIONS_EMPTY_STATE :
                   !showWeeks ? renderDays(weekMap[weekNums[0]], panelId) : `
                   <!-- Label is the tab's sequential position (wi+1), not the raw week_number -- see the
                        matching fix in app-programs.js's builder tabs for the same finding. -->
-                  <div class="week-tabs" style="padding:12px 12px 0;margin-bottom:2px">${weekNums.map((w, wi) => `<button class="week-tab" data-panel="${panelId}" data-week="${w}" aria-selected="${wi === 0}" onclick="_selectReadWeek('${panelId}',${w})"><span class="wt-n">WEEK</span>${wi + 1}</button>`).join('')}</div>
-                  ${weekNums.map((w, wi) => `<div class="rw-week" data-panel="${panelId}" data-week="${w}" style="display:${wi === 0 ? 'block' : 'none'}">${renderDays(weekMap[w], `${panelId}-w${w}`)}</div>`).join('')}`}
+                  <div class="week-tabs" style="padding:12px 12px 0;margin-bottom:2px">${weekNums.map((w, wi) => `<button class="week-tab" data-panel="${escapeHtml(panelId)}" data-week="${w}" aria-selected="${wi === 0}" onclick="_selectReadWeek('${escapeAttr(panelId)}',${w})"><span class="wt-n">WEEK</span>${wi + 1}</button>`).join('')}</div>
+                  ${weekNums.map((w, wi) => `<div class="rw-week" data-panel="${escapeHtml(panelId)}" data-week="${w}" style="display:${wi === 0 ? 'block' : 'none'}">${renderDays(weekMap[w], `${panelId}-w${w}`)}</div>`).join('')}`}
               </div>
             </div>`
           }).join('')}
@@ -987,11 +987,11 @@ async function renderClientWorkoutsPage(el) {
           const exs = (t.workout_template_exercises || []).sort((a,b) => a.order_index - b.order_index)
           return `<div style="border:1px solid var(--border);border-radius:var(--radius-md, 12px);margin-bottom:8px;overflow:hidden;background:var(--surface)">
             <div style="display:flex;align-items:center;gap:12px;padding:12px 14px">
-              <div class="row-info" style="flex:1;min-width:0;cursor:pointer" onclick="openSessionDetail('${t.id}','${escapeAttr(t.name)}')">
+              <div class="row-info" style="flex:1;min-width:0;cursor:pointer" onclick="openSessionDetail('${escapeAttr(t.id)}','${escapeAttr(t.name)}')">
                 <div class="row-name">${escapeHtml(t.name)}</div>
                 <div class="row-meta">${exs.length} exercise${exs.length!==1?'s':''} · tap to preview</div>
               </div>
-              <button class="btn-primary" style="font-size:var(--text-base, 13px);padding:6px 14px;flex-shrink:0" onclick="startWorkoutRunner('${clientId}','${t.id}')">▶ Start</button>
+              <button class="btn-primary" style="font-size:var(--text-base, 13px);padding:6px 14px;flex-shrink:0" onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(t.id)}')">▶ Start</button>
             </div>
           </div>`
         }).join('')}</div>`}
@@ -1017,7 +1017,7 @@ async function renderClientWorkoutsPage(el) {
       <div id="client-session-history" style="display:none">
         <div class="list" id="client-session-list">
           ${loggedLogs.slice(0, 5).map(l => `
-            <div class="list-row" style="cursor:pointer" onclick="openWorkoutLog('${l.id}','${clientId}')">
+            <div class="list-row" style="cursor:pointer" onclick="openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
               <div style="width:36px;height:36px;border-radius:var(--radius-sm, 8px);background:var(--surface-2);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:var(--text-xl, 16px)">✓</div>
               <div class="row-info">
                 <div class="row-name">${escapeHtml(l.name || 'Workout')}</div>
@@ -1037,7 +1037,7 @@ function _trainHistoryHtml(clientId, logs) {
     const n = l.workout_log_exercises?.length || 0
     const date = _dashFormatDate(l.date) + (l.date.slice(0, 4) === String(new Date().getFullYear()) ? '' : ' ' + l.date.slice(0, 4))
     return `<div class="list-row" data-history-session style="cursor:pointer" onclick="openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
-        <div class="row-info"><div class="row-name">${escapeHtml(l.name || 'Workout')}</div><div class="row-meta">${date} · ${n} exercise${n !== 1 ? 's' : ''}</div></div>
+        <div class="row-info"><div class="row-name">${escapeHtml(l.name || 'Workout')}</div><div class="row-meta">${escapeHtml(date)} · ${n} exercise${n !== 1 ? 's' : ''}</div></div>
         <svg style="width:15px;height:15px;color:var(--border-strong);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
       </div>`
   }).join('')
@@ -1189,7 +1189,7 @@ async function renderWorkoutTemplates(el) {
   templates.sort((a, b) => (b._lastUsed?.getTime() || 0) - (a._lastUsed?.getTime() || 0))
 
   const templateRow = t => `
-    <div class="list-row" onclick="openTemplate('${t.id}')">
+    <div class="list-row" onclick="openTemplate('${escapeAttr(t.id)}')">
       <div style="width:40px;height:40px;border-radius:var(--radius, 10px);background:rgba(99,102,241,.12);display:flex;align-items:center;justify-content:center;font-size:var(--text-2xl, 18px);flex-shrink:0">💪</div>
       <div class="row-info">
         <div class="row-name">${escapeHtml(t.name)}</div>
@@ -1249,7 +1249,7 @@ async function renderExerciseLibrary(el) {
                 <div class="row-name">${escapeHtml(e.name)}</div>
                 <div class="row-meta">${escapeHtml([e.category, e.default_sets ? `${e.default_sets} sets × ${e.default_reps} reps` : null].filter(Boolean).join(' · '))}</div>
               </div>
-              <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;flex-shrink:0" onclick="showEditExerciseModal('${e.id}');event.stopPropagation()">Edit</button>
+              <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;flex-shrink:0" onclick="showEditExerciseModal('${escapeAttr(e.id)}');event.stopPropagation()">Edit</button>
             </div>
           `).join('')}
         </div>
@@ -1453,11 +1453,11 @@ async function showEditExerciseModal(id) {
       <div class="field-row">
         <div class="field">
           <label class="field-label">Default sets</label>
-          <input class="field-input" id="ee-sets" type="number" value="${e.default_sets || ''}">
+          <input class="field-input" id="ee-sets" type="number" value="${escapeHtml(e.default_sets || '')}">
         </div>
         <div class="field">
           <label class="field-label">Default reps</label>
-          <input class="field-input" id="ee-reps" type="number" value="${e.default_reps || ''}">
+          <input class="field-input" id="ee-reps" type="number" value="${escapeHtml(e.default_reps || '')}">
         </div>
       </div>
       <div class="field">
@@ -1466,11 +1466,11 @@ async function showEditExerciseModal(id) {
       </div>
       <p class="modal-error" id="ee-error"></p>
       <div class="modal-footer">
-        <button class="btn-danger" onclick="deleteExercise('${id}')">Delete</button>
-        <button class="btn-secondary" onclick="toggleExerciseArchived('${id}', ${!e.is_archived})">${e.is_archived ? 'Unarchive' : 'Archive'}</button>
+        <button class="btn-danger" onclick="deleteExercise('${escapeAttr(id)}')">Delete</button>
+        <button class="btn-secondary" onclick="toggleExerciseArchived('${escapeAttr(id)}', ${!e.is_archived})">${e.is_archived ? 'Unarchive' : 'Archive'}</button>
         <div style="flex:1"></div>
         <button class="btn-secondary" onclick="closeModal('edit-exercise-modal')">Cancel</button>
-        <button class="btn-primary" onclick="saveEditExercise('${id}')">Save</button>
+        <button class="btn-primary" onclick="saveEditExercise('${escapeAttr(id)}')">Save</button>
       </div>
     </div>
   `
@@ -1782,7 +1782,7 @@ async function openTemplate(id, ctx = {}) {
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <h1 class="page-title">${escapeHtml(t.name)}</h1>
-          <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;flex-shrink:0" onclick="showEditTemplateModal('${id}')">Edit</button>
+          <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;flex-shrink:0" onclick="showEditTemplateModal('${escapeAttr(id)}')">Edit</button>
         </div>
         ${t.description ? `<p class="page-subtitle">${escapeHtml(t.description)}</p>` : ''}
       </div>
@@ -1790,9 +1790,9 @@ async function openTemplate(id, ctx = {}) {
         ${_quickPrefsIconHtml()}
         <button class="btn-secondary" id="tpl-reorder-btn" style="display:none" onclick="_toggleTemplateReorder()">Reorder</button>
         ${currentProfile?.role === 'solo' && window._soloClientId
-          ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${window._soloClientId}','${id}')">▶ Start</button>`
+          ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${escapeAttr(window._soloClientId)}','${escapeAttr(id)}')">▶ Start</button>`
           : _ctx.clientId
-            ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${_ctx.clientId}','${id}')">▶ Start</button>`
+            ? `<button class="btn-primary" id="tpl-start-btn" onclick="_tplStartFromEditor('${escapeAttr(_ctx.clientId)}','${escapeAttr(id)}')">▶ Start</button>`
             : ''}
       </div>
       <div id="save-template-draft-host"></div>
@@ -1834,7 +1834,7 @@ function _renderTemplateExerciseList() {
       <div class="empty-icon">➕</div>
       <div class="empty-title">No exercises yet</div>
       <div class="empty-text">Add exercises to build this workout</div>
-      <button class="btn-primary" onclick="showAddExerciseToTemplateModal('${id}')">+ Add exercise</button>
+      <button class="btn-primary" onclick="showAddExerciseToTemplateModal('${escapeAttr(id)}')">+ Add exercise</button>
     </div>
   ` : `<div class="list" id="tpl-ex-list">${(() => {
     const labels = _ssLabels(exercises)
@@ -1843,7 +1843,7 @@ function _renderTemplateExerciseList() {
     exercises.forEach((ex, i) => { if (labels[i]) lastOf[_ssKey(ex)] = i })
     return exercises.map((ex, i) => _tplCardAt(exercises, i, id, reorder, labels) + (!reorder && labels[i] && lastOf[_ssKey(ex)] === i ? _ssRestPanelHtml(exercises, _ssKey(ex)) : '')).join('')
   })()}</div>
-    <button type="button" class="tpl-add" id="tpl-add-btn" onclick="showAddExerciseToTemplateModal('${id}')">+ Add exercise</button>`) + _tplUndoHtml()
+    <button type="button" class="tpl-add" id="tpl-add-btn" onclick="showAddExerciseToTemplateModal('${escapeAttr(id)}')">+ Add exercise</button>`) + _tplUndoHtml()
 }
 
 // ─── THE WORKOUT PAGE'S EXERCISE CARDS (2026-10-28) ──────────────────────────────────────────────────────────────
@@ -2121,12 +2121,12 @@ function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
     return `<span class="tpl-ex-note"><em>${escapeHtml(ex.notes)}</em></span>`
   })()
   const lead = reorder
-    ? `<span class="tpl-ex-moves"><button type="button" data-move="-1" aria-label="Move ${name} up" ${(moves ? !moves.up : i === 0) ? 'disabled' : ''} onclick="_stageReorderExercise('${key}',-1)">▲</button><button type="button" data-move="1" aria-label="Move ${name} down" ${(moves ? !moves.down : i === n - 1) ? 'disabled' : ''} onclick="_stageReorderExercise('${key}',1)">▼</button></span>`
+    ? `<span class="tpl-ex-moves"><button type="button" data-move="-1" aria-label="Move ${name} up" ${(moves ? !moves.up : i === 0) ? 'disabled' : ''} onclick="_stageReorderExercise('${escapeAttr(key)}',-1)">▲</button><button type="button" data-move="1" aria-label="Move ${name} down" ${(moves ? !moves.down : i === n - 1) ? 'disabled' : ''} onclick="_stageReorderExercise('${escapeAttr(key)}',1)">▼</button></span>`
     : `<span class="tpl-ex-badge" aria-hidden="true">${i + 1}</span>`
   const text = `<span class="tpl-ex-text"><span class="tpl-ex-name">${name}${chips}</span>${lines}${notes}</span>`
-  return `<div class="card${ssLabel ? ' tpl-ss' : ''}" style="margin-bottom:0" data-draft-key="${key}" data-ex-name="${name}"${ssLabel ? ` data-ss="${escapeHtml(ssLabel)}"` : ''}>` + (reorder
+  return `<div class="card${ssLabel ? ' tpl-ss' : ''}" style="margin-bottom:0" data-draft-key="${escapeHtml(key)}" data-ex-name="${name}"${ssLabel ? ` data-ss="${escapeHtml(ssLabel)}"` : ''}>` + (reorder
     ? `<div class="tpl-ex-main">${lead}${text}</div>`
-    : `<button type="button" class="tpl-ex-main" aria-label="Edit ${name}" onclick="showEditTemplateExerciseModal('${key}','${id}')">${lead}${text}<span class="tpl-ex-chev" aria-hidden="true">›</span></button>`) + '</div>'
+    : `<button type="button" class="tpl-ex-main" aria-label="Edit ${name}" onclick="showEditTemplateExerciseModal('${escapeAttr(key)}','${escapeAttr(id)}')">${lead}${text}<span class="tpl-ex-chev" aria-hidden="true">›</span></button>`) + '</div>'
 }
 
 function _toggleTemplateReorder() {
@@ -2698,8 +2698,8 @@ function _tsStructureHtml(containerId, topMode) {
   return `<div class="wb-blk">
     <h4>How are the sets set up?</h4>
     <div class="wb-seg" role="group" aria-label="Set structure">
-      <button type="button" id="ts-straight-0" aria-pressed="${!topMode}" onclick="tsSetStructure('straight','${containerId}')">Straight sets</button>
-      <button type="button" id="ts-topset-0" aria-pressed="${topMode}" onclick="tsSetStructure('top','${containerId}')">Top set + back-offs</button>
+      <button type="button" id="ts-straight-0" aria-pressed="${!topMode}" onclick="tsSetStructure('straight','${escapeAttr(containerId)}')">Straight sets</button>
+      <button type="button" id="ts-topset-0" aria-pressed="${topMode}" onclick="tsSetStructure('top','${escapeAttr(containerId)}')">Top set + back-offs</button>
     </div>
     <p class="wb-hint">${topMode
       ? 'Set 1 is a heavy top set at an effort you choose. The sets after it are worked out from what you lifted.'
@@ -2707,13 +2707,13 @@ function _tsStructureHtml(containerId, topMode) {
   </div>`
 }
 
-// The grouped view's blocks. `ui` carries the little field builders renderTemplateSets already owns (mini/gmini/cell/more/dash), so this
+// The grouped view's blocks. `ui` carries the little field builders renderTemplateSets already owns (gmini/cell/more/dash), so this
 // function and the per-set cards cannot drift apart. Inline handlers are literal names (checks.sh verifies each against the declared functions).
 function _tsGroupedHtml({ containerId, topMode, sets, ui }) {
   const { gmini, cell, more, dash } = ui
   const esc = escapeHtml
   const val = v => (v == null || v === '' ? '' : ` value="${esc(String(v))}"`)
-  const eff = (i, type, label) => `<button type="button" class="wb-eff" aria-pressed="${(sets[i].effortType || 'rpe') === type}" onclick="setTsEffort(${i},'${type}','${containerId}')">${label}</button>`
+  const eff = (i, type, label) => `<button type="button" class="wb-eff" aria-pressed="${(sets[i].effortType || 'rpe') === type}" onclick="setTsEffort(${i},'${type}','${escapeAttr(containerId)}')">${label}</button>`
   const repsCell = (i, sync = '') => cell('Reps', gmini(`ts-rmin-${i}`, 'type="number" placeholder="0"' + sync + val(sets[i].repsMin)) + dash + gmini(`ts-rmax-${i}`, 'type="number" placeholder="0"' + val(sets[i].repsMax)))
   const restCell = i => cell('Rest between sets',
     gmini(`ts-restmin-${i}`, `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${esc(String(sets[i].restMin || '0:00'))}"`) + dash +
@@ -2727,7 +2727,7 @@ function _tsGroupedHtml({ containerId, topMode, sets, ui }) {
   const tempoCd = i => `<div class="ts-grid">${cell('Tempo', gmini(`ts-tempo-${i}`, 'type="text" maxlength="4" placeholder="e.g. 3011"' + val(sets[i].tempo)))}${cell('Countdown', gmini(`ts-cd-${i}`, 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"' + _cdShow(sets[i].countdown)))}</div>`
   const stepper = (label) => {
     const n = sets.length - _tsGroupStart(topMode)
-    return `<div class="ts-cell"><label>${label}</label><div class="wb-step"><button type="button" id="ts-step-dec" aria-label="One fewer set" onclick="tsStep(-1,'${containerId}')">−</button><output id="ts-step-n" aria-live="polite">${n}</output><button type="button" id="ts-step-inc" aria-label="One more set" onclick="tsStep(1,'${containerId}')">+</button></div></div>`
+    return `<div class="ts-cell"><label>${label}</label><div class="wb-step"><button type="button" id="ts-step-dec" aria-label="One fewer set" onclick="tsStep(-1,'${escapeAttr(containerId)}')">−</button><output id="ts-step-n" aria-live="polite">${n}</output><button type="button" id="ts-step-inc" aria-label="One more set" onclick="tsStep(1,'${escapeAttr(containerId)}')">+</button></div></div>`
   }
   const fixedWeight = i => cell(`Weight (${window._unitPrefs.weight})`, gmini(`ts-weight-${i}`, 'type="text" placeholder="—"' + (sets[i].weight ? ` ${weightInputAttrs(sets[i].weight)}` : '')))
 
@@ -2750,15 +2750,15 @@ function _tsGroupedHtml({ containerId, topMode, sets, ui }) {
           <p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp(b)}</p>
         </div>
         ${exampleHtml}
-        <div class="wb-bw"><span>Last back-off set: as many reps as possible</span>${_togPill('AMRAP', !!sets[sets.length - 1].amrap, `tsToggleLastAmrap('${containerId}')`, 'ts-amrap-last')}</div>
+        <div class="wb-bw"><span>Last back-off set: as many reps as possible</span>${_togPill('AMRAP', !!sets[sets.length - 1].amrap, `tsToggleLastAmrap('${escapeAttr(containerId)}')`, 'ts-amrap-last')}</div>
         ${more('Fixed weight, tempo and countdown', !!(sets[1].weight || sets[1].tempo || sets[1].countdown), `<div class="ts-grid">${fixedWeight(1)}</div>` + tempoCd(1))}
       </div>`
   }
   return `<div class="wb-blk" id="ts-block-all">
       <h4>Sets <em>all the same</em></h4>
       <div class="ts-grid">${stepper('Number of sets')}${repsCell(0)}${sets[0].bodyweight ? '' : fixedWeight(0)}${restCell(0)}${effortCell(0)}</div>
-      <div class="wb-bw"><span>Bodyweight exercise</span>${_togPill('BW', !!sets[0].bodyweight, `tsToggleAllBodyweight('${containerId}')`, 'ts-bw-all')}</div>
-      <div class="wb-bw"><span>Last set: as many reps as possible</span>${_togPill('AMRAP', !!sets[sets.length - 1].amrap, `tsToggleLastAmrap('${containerId}')`, 'ts-amrap-last')}</div>
+      <div class="wb-bw"><span>Bodyweight exercise</span>${_togPill('BW', !!sets[0].bodyweight, `tsToggleAllBodyweight('${escapeAttr(containerId)}')`, 'ts-bw-all')}</div>
+      <div class="wb-bw"><span>Last set: as many reps as possible</span>${_togPill('AMRAP', !!sets[sets.length - 1].amrap, `tsToggleLastAmrap('${escapeAttr(containerId)}')`, 'ts-amrap-last')}</div>
       ${more('% of 1RM, tempo and countdown', !!(sets[0].intensityMin || sets[0].intensityMax || sets[0].tempo || sets[0].countdown), `<div class="ts-grid">${cell('Intensity (%1RM)', gmini('ts-imin-0', 'type="number" placeholder="Min"' + val(sets[0].intensityMin)) + dash + gmini('ts-imax-0', 'type="number" placeholder="Max"' + val(sets[0].intensityMax)))}</div>` + tempoCd(0))}
     </div>`
 }
@@ -3280,7 +3280,7 @@ function _sfRender(container, containerId, type) {
   const pair = (a, b) => `<div class="sf-two">${a}<span class="sf-dash" aria-hidden="true">–</span>${b}</div>`
   // A number box with − and + either side (round 3). `bump` is the _SF_BUMP kind.
   const stp = (id, aria, attrs, value, bump) => `<div class="sf-stp"><button type="button" class="sf-pm" id="${id}-dec" aria-label="${aria}: less" onclick="sfBump('${id}','${bump}',-1)">−</button><input id="${id}" class="field-input sf-box" aria-label="${aria}" ${attrs}${value}><button type="button" class="sf-pm" id="${id}-inc" aria-label="${aria}: more" onclick="sfBump('${id}','${bump}',1)">+</button></div>`
-  const rangeLink = (k, i) => { const r = _sfIsRange(k, i); return lk(`sf-${k}-${r ? 'fixed' : 'range'}-${i}`, r ? 'Use one number' : 'Use a range', `onclick="sfSetRange('${k}',${i},${!r},'${cid}')"`) }
+  const rangeLink = (k, i) => { const r = _sfIsRange(k, i); return lk(`sf-${k}-${r ? 'fixed' : 'range'}-${i}`, r ? 'Use one number' : 'Use a range', `onclick="sfSetRange('${k}',${i},${!r},'${escapeAttr(cid)}')"`) }
   const NUM = 'type="text" inputmode="decimal" placeholder="—"'
   const INT = 'type="text" inputmode="numeric" placeholder="—"'
   const TIME = 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"'
@@ -3304,12 +3304,12 @@ function _sfRender(container, containerId, type) {
   let html = ''
   const uniOn = type === 'unilateral', bwOn = !!sets[g]?.bodyweight
   const refsSet1 = key === 'weight_reps' && type === 'weight_reps' && sets.slice(1).some(s => _isTopSetBasis(s?.intensityBasis) && (_hasNumVal(s?.intensityMin) || _hasNumVal(s?.intensityMax)))
-  html += `<div class="sf-meta" id="sf-meta"><button type="button" class="sf-lk sf-inline" id="sf-type-btn" aria-expanded="${!!ui.typeOpen}" onclick="sfTypeOpen('${cid}')">${_SF_TYPE_LABEL[key]} ▾</button>${key === 'weight_reps'
-    ? `<span aria-hidden="true">·</span>${lk('sf-chip-unilateral', 'Unilateral', `onclick="toggleUnilateralType('${cid}')"`, uniOn)}${refsSet1 ? '' : `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${cid}')"`, bwOn)}`}`
-    : key === 'timed_hold' ? `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${cid}')"`, bwOn)}` : ''}</div>`
+  html += `<div class="sf-meta" id="sf-meta"><button type="button" class="sf-lk sf-inline" id="sf-type-btn" aria-expanded="${!!ui.typeOpen}" onclick="sfTypeOpen('${escapeAttr(cid)}')">${_SF_TYPE_LABEL[key]} ▾</button>${key === 'weight_reps'
+    ? `<span aria-hidden="true">·</span>${lk('sf-chip-unilateral', 'Unilateral', `onclick="toggleUnilateralType('${escapeAttr(cid)}')"`, uniOn)}${refsSet1 ? '' : `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${escapeAttr(cid)}')"`, bwOn)}`}`
+    : key === 'timed_hold' ? `<span aria-hidden="true">·</span>${lk('ts-bw-all', 'Bodyweight', `onclick="tsToggleAllBodyweight('${escapeAttr(cid)}')"`, bwOn)}` : ''}</div>`
   if (ui.typeOpen || ui.askType) {
     const guess = ui.askType ? _sfTypeKey(_sfGuessType(_sfEl('att-name-display')?.textContent)) : null
-    html += `${ui.askType ? `<p class="sf-ask" id="sf-ask">What kind of exercise is <b>${esc(_sfEl('att-name-display')?.textContent || '')}</b>?</p>` : ''}<div class="sf-seg4 sf-col" role="group" aria-label="Exercise type" id="sf-type-list">${_SF_TYPES.map(([k, l]) => `<button type="button" id="sf-type-${k}" aria-pressed="${!ui.askType && key === k}" onclick="sfSetType('${k === 'jump' ? 'jump_height' : k}','${cid}')">${l}${k === guess ? ' <small>suggested</small>' : ''}</button>`).join('')}</div>`
+    html += `${ui.askType ? `<p class="sf-ask" id="sf-ask">What kind of exercise is <b>${esc(_sfEl('att-name-display')?.textContent || '')}</b>?</p>` : ''}<div class="sf-seg4 sf-col" role="group" aria-label="Exercise type" id="sf-type-list">${_SF_TYPES.map(([k, l]) => `<button type="button" id="sf-type-${k}" aria-pressed="${!ui.askType && key === k}" onclick="sfSetType('${k === 'jump' ? 'jump_height' : k}','${escapeAttr(cid)}')">${l}${k === guess ? ' <small>suggested</small>' : ''}</button>`).join('')}</div>`
     if (ui.askType) {
       html += `<p class="wb-hint">You can change it later from the type at the top of the exercise.</p>`
       container.dataset.sf = '1'; container.dataset.sfType = type; container.dataset.sfIdx = ''; container.dataset.tsView = 'custom'; container.dataset.tsTop = '0'
@@ -3324,8 +3324,8 @@ function _sfRender(container, containerId, type) {
   if (key === 'interval') {
     html += _sfCardioHtml(cid, stp, one, fh, lk)
   } else {
-    if (key === 'jump') html += `<p class="sf-lab">Measured by</p><div class="sf-seg4 sf-two-b" role="group" aria-label="Measured by">${[['height', 'Height'], ['distance', 'Distance']].map(([m, l]) => `<button type="button" id="sf-jump-${m}" aria-pressed="${type === 'jump_' + m}" onclick="sfJumpBy('${m}','${cid}')">${l}</button>`).join('')}</div>`
-    html += `<div class="wb-seg sf-style" role="group" aria-label="How are the sets set up?"><button type="button" id="sf-st-same" aria-pressed="${!custom}" onclick="sfStyle('same','${cid}')">Straight sets</button><button type="button" id="sf-st-each" aria-pressed="${custom}" onclick="sfStyle('each','${cid}')">Individual sets</button></div>
+    if (key === 'jump') html += `<p class="sf-lab">Measured by</p><div class="sf-seg4 sf-two-b" role="group" aria-label="Measured by">${[['height', 'Height'], ['distance', 'Distance']].map(([m, l]) => `<button type="button" id="sf-jump-${m}" aria-pressed="${type === 'jump_' + m}" onclick="sfJumpBy('${m}','${escapeAttr(cid)}')">${l}</button>`).join('')}</div>`
+    html += `<div class="wb-seg sf-style" role="group" aria-label="How are the sets set up?"><button type="button" id="sf-st-same" aria-pressed="${!custom}" onclick="sfStyle('same','${escapeAttr(cid)}')">Straight sets</button><button type="button" id="sf-st-each" aria-pressed="${custom}" onclick="sfStyle('each','${escapeAttr(cid)}')">Individual sets</button></div>
       <p class="wb-hint" id="sf-style-help">${custom ? 'Give each set its own numbers.' + (key === 'weight_reps' ? ' For a top set and back-offs, make the later sets a % of set 1.' : '') : 'Every set has the same numbers.'}</p>`
     if (!uniform && !sTop) html += `<div class="wb-notice" id="sf-differ">These sets have different numbers, so each one is shown.</div>`
     // Unilateral (or any type but weight_reps) cannot save a "today's" or last-session base: _cleanTemplateSets makes it 'stored'. Say so, never
@@ -3342,7 +3342,7 @@ function _sfRender(container, containerId, type) {
       drawn.push(i)
       const s = sets[i] || {}
       const rir = s.effortType === 'rir'
-      const amrap = custom && key === 'weight_reps' ? lk(`sf-amrap-${i}`, 'AMRAP', `onclick="sfAmrap(${i},'${cid}')"`, !!s.amrap) : ''
+      const amrap = custom && key === 'weight_reps' ? lk(`sf-amrap-${i}`, 'AMRAP', `onclick="sfAmrap(${i},'${escapeAttr(cid)}')"`, !!s.amrap) : ''
       const rest = rangeFld('rest', i, 'Rest', TIME, 'rest')
       if (key === 'timed_hold') return one(`ts-duration-${i}`, 'Hold (m:ss)', TIME, ` value="${esc(String(s.duration || ''))}"`, 'hold') + rest
       if (key === 'jump') {
@@ -3354,7 +3354,7 @@ function _sfRender(container, containerId, type) {
         return rangeFld('reps', i, 'Jumps', INT, 'reps') + tgt + rest
       }
       return rangeFld('reps', i, 'Reps', INT, 'reps', amrap)
-        + rangeFld('effort', i, `Effort (${rir ? 'RIR' : 'RPE'})`, `${NUM}${i === 0 ? ' oninput="_syncTopSetEffortWarning()"' : ''}`, rir ? 'rir' : 'rpe', lk(`sf-rir-${i}`, rir ? 'Use RPE' : 'Use RIR', `onclick="sfEffortScale('${rir ? 'rpe' : 'rir'}','${cid}','${custom ? i : sets.map((_, x) => x).join(',')}')"`))
+        + rangeFld('effort', i, `Effort (${rir ? 'RIR' : 'RPE'})`, `${NUM}${i === 0 ? ' oninput="_syncTopSetEffortWarning()"' : ''}`, rir ? 'rir' : 'rpe', lk(`sf-rir-${i}`, rir ? 'Use RPE' : 'Use RIR', `onclick="sfEffortScale('${rir ? 'rpe' : 'rir'}','${escapeAttr(cid)}','${custom ? i : sets.map((_, x) => x).join(',')}')"`))
         + rest
     }
     // The Weight block: always there on Strength and Timed hold (blank = no target), hidden on Bodyweight (round 3).
@@ -3366,7 +3366,7 @@ function _sfRender(container, containerId, type) {
       const mode = pctOk ? (ui.loadMode || (hasPct ? 'pct' : 'kg')) : 'kg'
       const unit = _sfWin._unitPrefs.weight
       let h = `<div class="sf-opt" id="sf-opt-load"><div class="sf-opt-head"><b>Weight${custom ? ` · Set ${i + 1}` : ''}</b><span class="wb-hint">optional</span></div>`
-      if (pctOk) h += `<div class="wb-seg" role="group" aria-label="Weight as"><button type="button" id="sf-load-kg" aria-pressed="${mode === 'kg'}" onclick="sfLoadMode('kg','${cid}')">Weight (${unit})</button><button type="button" id="sf-load-pct" aria-pressed="${mode === 'pct'}" onclick="sfLoadMode('pct','${cid}')">Percentage</button></div>`
+      if (pctOk) h += `<div class="wb-seg" role="group" aria-label="Weight as"><button type="button" id="sf-load-kg" aria-pressed="${mode === 'kg'}" onclick="sfLoadMode('kg','${escapeAttr(cid)}')">Weight (${unit})</button><button type="button" id="sf-load-pct" aria-pressed="${mode === 'pct'}" onclick="sfLoadMode('pct','${escapeAttr(cid)}')">Percentage</button></div>`
       if (mode === 'kg') {
         h += one(`ts-weight-${i}`, `Weight (${unit})`, 'type="text" inputmode="decimal" placeholder="—"', sets[i]?.weight ? ` ${weightInputAttrs(sets[i].weight)}` : '', unit === 'lb' ? 'lb' : 'kg')
       } else {
@@ -3379,7 +3379,7 @@ function _sfRender(container, containerId, type) {
         if (type !== 'weight_reps') return h + `<p class="wb-hint" id="ts-basis-help">${_intensityBasisHelp('stored')}</p></div>`
         h += `<p class="sf-lab">Percentage of</p><div class="sf-bases" role="group" aria-label="Percentage of">${[['stored', '% of saved 1RM'], ['topSetWeight', "% of set 1's weight today"], ['topSet', "% of today's e1RM (from set 1)"], ['lastBest', "% of last session's e1RM"]].map(([k, l]) => {
           const off = onSet1 && _isTopSetBasis(k)
-          return `<button type="button" id="sf-basis-${k}" aria-pressed="${b === k}"${off ? ' disabled aria-disabled="true"' : ` onclick="sfBasisAt('${k}',${pi},'${cid}')"`}>${l}</button>`
+          return `<button type="button" id="sf-basis-${k}" aria-pressed="${b === k}"${off ? ' disabled aria-disabled="true"' : ` onclick="sfBasisAt('${k}',${pi},'${escapeAttr(cid)}')"`}>${l}</button>`
         }).join('')}</div>`
         if (onSet1) h += `<p class="wb-hint" id="sf-set1-basis-note">Set 1 can't be a % of itself. Pick set 2 or later to use set 1's weight or today's e1RM.</p>`
         if (!custom && _isTopSetBasis(b)) h += `<p class="wb-hint" id="sf-set1-note">Set 1 is worked up to by effort; sets 2 on use the %.</p>`
@@ -3395,14 +3395,14 @@ function _sfRender(container, containerId, type) {
       const main = s => key === 'timed_hold' ? `<span>${esc(s.duration || '—')} hold</span>` : key === 'jump' ? `<span>${esc(line(s.repsMin, s.repsMax))} jumps</span>` : `<span>${esc(line(s.repsMin, s.repsMax))} reps</span><span>${(s.effortType === 'rir' ? 'RIR ' : 'RPE ') + esc(line(s.effortMin, s.effortMax))}</span>`
       const load = s => (_hasNumVal(s.intensityMin) || _hasNumVal(s.intensityMax)) ? `<span>${esc(line(s.intensityMin, s.intensityMax))}${esc(_intensityBasisShort(s.intensityBasis))}</span>` : (_hasNumVal(s.weight) && s.weight !== 'BW' ? `<span>${esc(fmtWeight(s.weight, { spaced: true }))}</span>` : '')
       const tags = (s, i) => [i === 0 && refsSet1 ? 'SETS THE WEIGHT' : '', s.amrap ? 'AMRAP' : '', s.optional ? 'OPTIONAL' : '', s.bodyweight && !bwOn ? 'BW' : ''].filter(Boolean).map(t => `<em class="sf-tag">${t}</em>`).join('')
-      html += `<div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${cid}')"><b>Set ${i + 1}</b>${main(s)}${load(s)}<span>${esc(restLine(s))}</span>${tags(s, i)}</button>`).join('')}</div>`
+      html += `<div class="sf-tiles" role="list">${sets.map((s, i) => `<button type="button" role="listitem" class="sf-tile" id="sf-tile-${i}" aria-pressed="${i === sel}" onclick="sfSelect(${i},'${escapeAttr(cid)}')"><b>Set ${i + 1}</b>${main(s)}${load(s)}<span>${esc(restLine(s))}</span>${tags(s, i)}</button>`).join('')}</div>`
       const tools = [
-        sel > 0 ? lk('sf-copy-prev', `Copy set ${sel}`, `onclick="sfCopyPrev(${sel},'${cid}')"`) : '',
-        sel < n - 1 ? lk('sf-copy-down', `Make ${sel + 2 === n ? `set ${n}` : `sets ${sel + 2}–${n}`} match this one`, `onclick="sfCopyDown(${sel},'${cid}')"`) : '',
-        n > 1 ? `<button type="button" class="sf-lk sf-danger" id="sf-del-${sel}" onclick="sfDeleteSet(${sel},'${cid}')">Delete set ${sel + 1}</button>` : '',
+        sel > 0 ? lk('sf-copy-prev', `Copy set ${sel}`, `onclick="sfCopyPrev(${sel},'${escapeAttr(cid)}')"`) : '',
+        sel < n - 1 ? lk('sf-copy-down', `Make ${sel + 2 === n ? `set ${n}` : `sets ${sel + 2}–${n}`} match this one`, `onclick="sfCopyDown(${sel},'${escapeAttr(cid)}')"`) : '',
+        n > 1 ? `<button type="button" class="sf-lk sf-danger" id="sf-del-${sel}" onclick="sfDeleteSet(${sel},'${escapeAttr(cid)}')">Delete set ${sel + 1}</button>` : '',
       ].filter(Boolean).join('')
-      html += `<div class="sf-setbar"><b id="sf-sel-name">Set ${sel + 1}</b><button type="button" class="sf-add" id="sf-add-set" aria-label="Add a set (a copy of set ${n})" onclick="sfAddSet('${cid}')">+ Add set</button></div>`
-      if (ui.undo) html += `<div class="sf-undo" id="sf-undo" role="status"><span>${esc(ui.undo.text)}</span><button type="button" id="sf-undo-btn" onclick="sfUndo('${cid}')">Undo</button></div>`
+      html += `<div class="sf-setbar"><b id="sf-sel-name">Set ${sel + 1}</b><button type="button" class="sf-add" id="sf-add-set" aria-label="Add a set (a copy of set ${n})" onclick="sfAddSet('${escapeAttr(cid)}')">+ Add set</button></div>`
+      if (ui.undo) html += `<div class="sf-undo" id="sf-undo" role="status"><span>${esc(ui.undo.text)}</span><button type="button" id="sf-undo-btn" onclick="sfUndo('${escapeAttr(cid)}')">Undo</button></div>`
       if (tools) html += `<div class="sf-tools" id="sf-tools">${tools}</div>`
       html += `<div class="sf-rows">${fields(sel)}</div>${loadHtml(sel)}`
     }
@@ -3413,14 +3413,14 @@ function _sfRender(container, containerId, type) {
   const tempoOn = key === 'weight_reps' && !!(ui.chips.tempo || sets.some(s => s.tempo))
   const cdOn = key !== 'interval' && !!(ui.chips.countdown || sets.some(s => s.countdown))
   const notesOn = !!(ui.chips.notes || _sfEl('att-notes')?.value.trim())
-  const rm = (k, label) => `<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfChipOff('${k}','${cid}')">✕ Remove</button>`
+  const rm = (k, label) => `<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfChipOff('${k}','${escapeAttr(cid)}')">✕ Remove</button>`
   if (tempoOn) html += `<div class="sf-opt" id="sf-opt-tempo"><div class="sf-opt-head"><b>Tempo${custom ? ` · Set ${at + 1}` : ''}</b>${rm('tempo', 'tempo')}</div><input id="ts-tempo-${at}" class="field-input sf-box" type="text" maxlength="4" aria-label="Tempo" placeholder="e.g. 3011"${v(sets[at]?.tempo)}></div>`
   if (cdOn) html += `<div class="sf-opt" id="sf-opt-countdown"><div class="sf-opt-head"><b>Countdown${custom ? ` · Set ${at + 1}` : ''}</b>${rm('countdown', 'countdown')}</div>${stp(`ts-cd-${at}`, 'Countdown', TIME, _cdShow(sets[at]?.countdown), 'cd')}</div>`
   const chips = []
   if (key === 'weight_reps' && !tempoOn) chips.push(['tempo', 'Tempo'])
   if (key !== 'interval' && !cdOn) chips.push(['countdown', 'Countdown'])
   if (!notesOn) chips.push(['notes', 'Notes'])
-  if (chips.length) html += `<div class="sf-chips" id="sf-chips"><p class="sf-lab">Add to this exercise</p><div class="sf-chip-row">${chips.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${cid}')">+ ${l}</button>`).join('')}</div></div>`
+  if (chips.length) html += `<div class="sf-chips" id="sf-chips"><p class="sf-lab">Add to this exercise</p><div class="sf-chip-row">${chips.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${escapeAttr(cid)}')">+ ${l}</button>`).join('')}</div></div>`
 
   container.dataset.sf = '1'
   container.dataset.sfType = type
@@ -3436,11 +3436,11 @@ function _sfRender(container, containerId, type) {
 // logger shows them as optional rather than missed. The state lives in the data (some set is optional), so nothing else has to remember it.
 function _sfSetsField(cid, sets, fh, lk) {
   const n = sets.length, lo = sets.filter(s => !s?.optional).length || n, r = lo < n
-  const link = lk(r ? 'sf-sets-fixed' : 'sf-sets-range', r ? 'Use one number' : 'Use a range', `onclick="sfSetsRange('${cid}')"`)
+  const link = lk(r ? 'sf-sets-fixed' : 'sf-sets-range', r ? 'Use one number' : 'Use a range', `onclick="sfSetsRange('${escapeAttr(cid)}')"`)
   const step = (ids, v, off, aria, dec, inc) => `<div class="wb-step sf-step"><button type="button" id="${ids[0]}" aria-label="${aria}: one fewer" ${dec}${off ? ' disabled' : ''}>−</button><output id="${ids[1]}" aria-live="polite">${v}</output><button type="button" id="${ids[2]}" aria-label="${aria}: one more" ${inc}>+</button></div>`
-  if (!r) return `<div class="sf-row2">${fh('Sets', link)}${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], n, n <= 1, 'Sets', `onclick="tsStep(-1,'${cid}')"`, `onclick="tsStep(1,'${cid}')"`)}</div>`
+  if (!r) return `<div class="sf-row2">${fh('Sets', link)}${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], n, n <= 1, 'Sets', `onclick="tsStep(-1,'${escapeAttr(cid)}')"`, `onclick="tsStep(1,'${escapeAttr(cid)}')"`)}</div>`
   const opt = n - lo === 1 ? `Set ${n} is optional` : `Sets ${lo + 1}–${n} are optional`
-  return `<div class="sf-row2">${fh('Sets', link)}<div class="sf-two">${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], lo, lo <= 1, 'Sets, from', `onclick="sfSetsStep('from',-1,'${cid}')"`, `onclick="sfSetsStep('from',1,'${cid}')"`)}<span class="sf-dash" aria-hidden="true">–</span>${step(['sf-sets-to-dec', 'sf-sets-to', 'sf-sets-to-inc'], n, n <= lo + 1, 'Sets, to', `onclick="sfSetsStep('to',-1,'${cid}')"`, `onclick="sfSetsStep('to',1,'${cid}')"`)}</div><p class="wb-hint" id="sf-sets-opt">${opt}: the logger shows ${n - lo === 1 ? 'it' : 'them'} as optional, never as missed.</p></div>`
+  return `<div class="sf-row2">${fh('Sets', link)}<div class="sf-two">${step(['ts-step-dec', 'ts-step-n', 'ts-step-inc'], lo, lo <= 1, 'Sets, from', `onclick="sfSetsStep('from',-1,'${escapeAttr(cid)}')"`, `onclick="sfSetsStep('from',1,'${escapeAttr(cid)}')"`)}<span class="sf-dash" aria-hidden="true">–</span>${step(['sf-sets-to-dec', 'sf-sets-to', 'sf-sets-to-inc'], n, n <= lo + 1, 'Sets, to', `onclick="sfSetsStep('to',-1,'${escapeAttr(cid)}')"`, `onclick="sfSetsStep('to',1,'${escapeAttr(cid)}')"`)}</div><p class="wb-hint" id="sf-sets-opt">${opt}: the logger shows ${n - lo === 1 ? 'it' : 'them'} as optional, never as missed.</p></div>`
 }
 // lo sets to do, hi in all: the sets there are stay as they are, new ones copy the last, and the ones past lo are optional.
 function _sfSetCount(lo, hi) {
@@ -3482,9 +3482,9 @@ function _sfCardioHtml(cid, stp, one, fh, lk) {
   const TIME = 'type="text" inputmode="numeric" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)"'
   const INT = 'type="text" inputmode="numeric" placeholder="—"'
   const tv = secs => ` value="${fmtRestCountdown(secs || 0)}"`
-  let h = `<div class="wb-seg" role="group" aria-label="Effort"><button type="button" id="sf-cardio-steady" aria-pressed="${steady}" onclick="sfCardioMode('steady','${cid}')">Steady effort</button><button type="button" id="sf-cardio-intervals" aria-pressed="${!steady}" onclick="sfCardioMode('intervals','${cid}')">Intervals</button></div>
+  let h = `<div class="wb-seg" role="group" aria-label="Effort"><button type="button" id="sf-cardio-steady" aria-pressed="${steady}" onclick="sfCardioMode('steady','${escapeAttr(cid)}')">Steady effort</button><button type="button" id="sf-cardio-intervals" aria-pressed="${!steady}" onclick="sfCardioMode('intervals','${escapeAttr(cid)}')">Intervals</button></div>
     <p class="wb-hint" id="sf-cardio-help">${steady ? 'One continuous piece of work.' : 'Sets of work and rest, in cycles, with a warm-up and cool-down if you want them.'}</p>
-    <p class="sf-lab">Work measured by</p><div class="sf-seg4 sf-three" role="group" aria-label="Work measured by">${[['time', 'Time'], ['distance', 'Distance'], ['calories', 'Calories']].map(([k, l]) => `<button type="button" id="sf-by-${k}" aria-pressed="${measure === k}" onclick="setTsWorkMeasure('${k}','${cid}')">${l}</button>`).join('')}</div><div class="sf-rows">`
+    <p class="sf-lab">Work measured by</p><div class="sf-seg4 sf-three" role="group" aria-label="Work measured by">${[['time', 'Time'], ['distance', 'Distance'], ['calories', 'Calories']].map(([k, l]) => `<button type="button" id="sf-by-${k}" aria-pressed="${measure === k}" onclick="setTsWorkMeasure('${k}','${escapeAttr(cid)}')">${l}</button>`).join('')}</div><div class="sf-rows">`
   if (!steady) h += one('ts-countdown-0', 'Initial countdown', TIME, tv(s.countdownSecs), 'bshort') + one('ts-warmup-0', 'Warm-up', TIME, tv(s.warmupSecs), 'blong')
   if (measure === 'time') h += one('ts-worksecs-0', 'Work (m:ss)', TIME, tv(s.workSecs), 'work')
   if (measure === 'calories') h += one('ts-workcal-0', 'Work (cal)', INT, s.workCalories ? ` value="${esc(String(s.workCalories))}"` : '', 'cal')
@@ -3502,7 +3502,7 @@ function _sfCardioHtml(cid, stp, one, fh, lk) {
   // More targets: one block each, added with a chip and taken away with ✕ Remove (which clears it). A min-max pair shows as one box until
   // "Use a range"; the hidden high end then follows the low end.
   const tg = [
-    ['pace', 'Pace / 500m', 'pace500Min', 'pace500Max', 'ts-p500min-0', 'ts-p500max-0', 'pace', 'text', `oninput="tsPace500Input(0,'${cid}')"`],
+    ['pace', 'Pace / 500m', 'pace500Min', 'pace500Max', 'ts-p500min-0', 'ts-p500max-0', 'pace', 'text', `oninput="tsPace500Input(0,'${escapeAttr(cid)}')"`],
     ['watts', 'Watts', 'wattsMin', 'wattsMax', 'ts-wattsmin-0', 'ts-wattsmax-0', 'watts', 'numeric', ''],
     ['hr', 'Heart rate (BPM)', 'hrZoneMin', 'hrZoneMax', 'ts-hrzmin-0', 'ts-hrzmax-0', 'bpm', 'numeric', ''],
     ['stroke', 'Stroke rate (spm)', 'strokeRateMin', 'strokeRateMax', 'ts-srmin-0', 'ts-srmax-0', 'spm', 'numeric', ''],
@@ -3517,15 +3517,15 @@ function _sfCardioHtml(cid, stp, one, fh, lk) {
     const box = (id, end) => `<div class="sf-stp"><button type="button" class="sf-pm" id="${id}-dec" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}: less" onclick="sfBumpPair('${ia}','${ib}','${bump}','${end}',-1)">−</button><input id="${id}" class="field-input sf-box" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}" ${attrs}${end === 'max' && !r ? ' data-sf-one="1"' : ''} value="${esc(String((end === 'max' ? s[bKey] : s[a]) ?? ''))}"><button type="button" class="sf-pm" id="${id}-inc" aria-label="${label}${r ? (end === 'max' ? ' to' : ' from') : ''}: more" onclick="sfBumpPair('${ia}','${ib}','${bump}','${end}',1)">+</button></div>`
     const body = r ? `<div class="sf-two">${box(ia, 'min')}<span class="sf-dash" aria-hidden="true">–</span>${box(ib, 'max')}</div>` : `${box(ia, 'min')}<div hidden>${box(ib, 'max')}</div>`
     const p1000 = k === 'pace' ? `<p class="wb-hint" id="ts-p1000-0">Pace / 1000m: ${calcPace1000(s.pace500Min, s.pace500Max)}</p>` : ''
-    h += `<div class="sf-opt" id="sf-opt-${k}"><div class="sf-opt-head"><b>${label}</b><span class="sf-fl">${lk(`sf-b-${k}-range`, r ? 'Use one number' : 'Use a range', `onclick="sfBlockRange('${k}','${cid}')"`)}<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfBlockTargetOff('${k}','${cid}')">✕ Remove</button></span></div>${body}${p1000}</div>`
+    h += `<div class="sf-opt" id="sf-opt-${k}"><div class="sf-opt-head"><b>${label}</b><span class="sf-fl">${lk(`sf-b-${k}-range`, r ? 'Use one number' : 'Use a range', `onclick="sfBlockRange('${k}','${escapeAttr(cid)}')"`)}<button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-${k}" aria-label="Remove ${label}" onclick="sfBlockTargetOff('${k}','${escapeAttr(cid)}')">✕ Remove</button></span></div>${body}${p1000}</div>`
   }
   const restHrOn = !!ui.chips.restHr || _hasNumVal(s.restHrMax)
-  if (restHrOn) h += `<div class="sf-opt" id="sf-opt-restHr"><div class="sf-opt-head"><b>Rest HR max (BPM)</b><button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-restHr" aria-label="Remove rest HR max" onclick="sfBlockTargetOff('restHr','${cid}')">✕ Remove</button></div>${stp('ts-resthr-0', 'Rest HR max', 'type="text" inputmode="numeric" placeholder="—"', _hasNumVal(s.restHrMax) ? ` value="${esc(String(s.restHrMax))}"` : '', 'bpm')}</div>`
+  if (restHrOn) h += `<div class="sf-opt" id="sf-opt-restHr"><div class="sf-opt-head"><b>Rest HR max (BPM)</b><button type="button" class="sf-lk sf-danger sf-inline" id="sf-x-restHr" aria-label="Remove rest HR max" onclick="sfBlockTargetOff('restHr','${escapeAttr(cid)}')">✕ Remove</button></div>${stp('ts-resthr-0', 'Rest HR max', 'type="text" inputmode="numeric" placeholder="—"', _hasNumVal(s.restHrMax) ? ` value="${esc(String(s.restHrMax))}"` : '', 'bpm')}</div>`
   else chipsLeft.push(['restHr', 'Rest HR max'])
   if (_hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)) {
     h += `<div class="sf-opt" id="sf-opt-pacekm"><div class="sf-opt-head"><b>Pace / km (legacy)</b></div><div class="sf-two"><input id="ts-pkmmin-0" class="field-input sf-box" type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${esc(s.paceKmMin || '')}"><span class="sf-dash">–</span><input id="ts-pkmmax-0" class="field-input sf-box" type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value, 4)" value="${esc(s.paceKmMax || '')}"></div></div>`
   }
-  if (chipsLeft.length) h += `<div class="sf-chips" id="sf-more-targets"><p class="sf-lab">More targets</p><div class="sf-chip-row">${chipsLeft.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${cid}')">+ ${l}</button>`).join('')}</div></div>`
+  if (chipsLeft.length) h += `<div class="sf-chips" id="sf-more-targets"><p class="sf-lab">More targets</p><div class="sf-chip-row">${chipsLeft.map(([k, l]) => `<button type="button" class="sf-chip" id="sf-chip-${k}" onclick="sfChip('${k}','${escapeAttr(cid)}')">+ ${l}</button>`).join('')}</div></div>`
   return h
 }
 // A cardio target's "Use a range" / "Use one number". One number: the high end takes the low end.
@@ -3593,7 +3593,7 @@ function renderTemplateSets(containerId, type) {
     // interval block "unilateral" has no defined meaning, and showing it there would let one tap
     // silently discard the type the user actually picked.
     pillHost.innerHTML = showSetToggles
-      ? _togPill('Unilateral (per side)', type === 'unilateral', `toggleUnilateralType('${containerId}')`)
+      ? _togPill('Unilateral (per side)', type === 'unilateral', `toggleUnilateralType('${escapeAttr(containerId)}')`)
       : ''
   }
   const row = (label, right) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border)"><span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">${label}</span><div style="display:flex;align-items:center;gap:6px">${right}</div></div>`
@@ -3652,8 +3652,8 @@ function renderTemplateSets(containerId, type) {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
         <span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">Effort</span>
         <div style="display:flex;gap:4px">
-          ${tog('Steady effort', isSteady, `toggleTsSteady('${containerId}')`)}
-          ${tog('Repeating', !isSteady, `toggleTsSteady('${containerId}')`)}
+          ${tog('Steady effort', isSteady, `toggleTsSteady('${escapeAttr(containerId)}')`)}
+          ${tog('Repeating', !isSteady, `toggleTsSteady('${escapeAttr(containerId)}')`)}
         </div>
       </div>
       <div style="display:${isSteady ? 'none' : 'block'}">
@@ -3667,9 +3667,9 @@ function renderTemplateSets(containerId, type) {
       <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
         <span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">Work measured by</span>
         <div style="display:flex;gap:4px">
-          ${tog('Time', measure === 'time', `setTsWorkMeasure('time','${containerId}')`)}
-          ${tog('Distance', measure === 'distance', `setTsWorkMeasure('distance','${containerId}')`)}
-          ${tog('Calories', measure === 'calories', `setTsWorkMeasure('calories','${containerId}')`)}
+          ${tog('Time', measure === 'time', `setTsWorkMeasure('time','${escapeAttr(containerId)}')`)}
+          ${tog('Distance', measure === 'distance', `setTsWorkMeasure('distance','${escapeAttr(containerId)}')`)}
+          ${tog('Calories', measure === 'calories', `setTsWorkMeasure('calories','${escapeAttr(containerId)}')`)}
         </div>
       </div>
       ${measure === 'time' ? row('Work', mini('ts-worksecs-0', `type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="${fmtRestCountdown(s.workSecs||0)}"`)) : ''}
@@ -3691,7 +3691,7 @@ function renderTemplateSets(containerId, type) {
           `<span id="ts-interval-total" style="font-size:var(--text-base, 13px);font-weight:700;color:var(--accent)">${txt}</span>`)
       })()}
       ${more('+ More targets', !!(_hasTimeTarget(s.pace500Min) || _hasTimeTarget(s.pace500Max) || s.wattsMin || s.wattsMax || s.hrZoneMin || s.hrZoneMax || s.restHrMax || s.strokeRateMin || s.strokeRateMax || _hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)), `
-        ${row('Pace / 500m', mini(`ts-p500min-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${containerId}')" value="${escapeHtml(s.pace500Min||'')}"`) + dash + mini(`ts-p500max-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${containerId}')" value="${escapeHtml(s.pace500Max||'')}"`))}
+        ${row('Pace / 500m', mini(`ts-p500min-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${escapeAttr(containerId)}')" value="${escapeHtml(s.pace500Min||'')}"`) + dash + mini(`ts-p500max-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${escapeAttr(containerId)}')" value="${escapeHtml(s.pace500Max||'')}"`))}
         ${row('Pace / 1000m', `<span id="ts-p1000-${i}" style="font-size:var(--text-base, 13px);font-weight:600;color:var(--accent);min-width:100px;text-align:right">${calcPace1000(s.pace500Min, s.pace500Max)}</span>`)}
         ${row('Watts', mini(`ts-wattsmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMin?` value="${escapeHtml(String(s.wattsMin))}"`:'')) + dash + mini(`ts-wattsmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMax?` value="${escapeHtml(String(s.wattsMax))}"`:'')))}
         ${row('HR Zone (BPM)', mini(`ts-hrzmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMin?` value="${escapeHtml(String(s.hrZoneMin))}"`:'')) + dash + mini(`ts-hrzmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMax?` value="${escapeHtml(String(s.hrZoneMax))}"`:'')))}
@@ -3762,24 +3762,24 @@ function renderTemplateSets(containerId, type) {
     // The structure control only exists for weight_reps: the top set is not offered on a unilateral exercise.
     headHtml = (type === 'weight_reps' ? _tsStructureHtml(containerId, topSetActive) : '') + headHtml
     if (!custom) {
-      const ui = { mini, gmini, cell, more, dash }
+      const ui = { gmini, cell, more, dash }
       // Drawn BEFORE the flag is written: a throw while drawing must not leave the container saying "grouped" over per-set cards
       // (flushTemplateSets would then copy set 1 over the rest).
       const groupedHtml = headHtml + _tsGroupedHtml({ containerId, topMode: topSetActive, sets: sets0, ui }) +
-        `<button type="button" class="wb-link" id="ts-show-each" onclick="tsShowEachSet(true,'${containerId}')">Customise each set (${sets0.length})</button>`
+        `<button type="button" class="wb-link" id="ts-show-each" onclick="tsShowEachSet(true,'${escapeAttr(containerId)}')">Customise each set (${sets0.length})</button>`
       container.dataset.tsView = 'uniform'
       container.innerHTML = groupedHtml
       return
     }
     if (!uniform) {
       headHtml += `<div class="wb-notice">These sets have different targets, so they are listed one by one.
-        <button type="button" class="wb-same" id="ts-make-same" onclick="tsMakeSetsSame('${containerId}')">Make every ${topSetActive ? 'back-off ' : ''}set the same as set ${_tsGroupStart(topSetActive) + 1}</button></div>`
+        <button type="button" class="wb-same" id="ts-make-same" onclick="tsMakeSetsSame('${escapeAttr(containerId)}')">Make every ${topSetActive ? 'back-off ' : ''}set the same as set ${_tsGroupStart(topSetActive) + 1}</button></div>`
     }
   }
   container.innerHTML = headHtml + (window._templateSets || []).map((s, i) => {
     const et = s.effortType || 'rpe'
     const tog = _togPill
-    const etbtn = (label, type) => `<button type="button" onclick="setTsEffort(${i},'${type}','${containerId}')" style="padding:4px 10px;font-size:11px;font-weight:700;border:1px solid ${et===type?'var(--accent)':'var(--border)'};background:${et===type?'var(--accent)':'transparent'};color:${et===type?'var(--on-accent)':'var(--text-muted)'};cursor:pointer;${type==='rpe'?'border-radius:6px 0 0 6px':'border-radius:0 6px 6px 0;border-left:none'}">${label}</button>`
+    const etbtn = (label, type) => `<button type="button" onclick="setTsEffort(${i},'${type}','${escapeAttr(containerId)}')" style="padding:4px 10px;font-size:11px;font-weight:700;border:1px solid ${et===type?'var(--accent)':'var(--border)'};background:${et===type?'var(--accent)':'transparent'};color:${et===type?'var(--on-accent)':'var(--text-muted)'};cursor:pointer;${type==='rpe'?'border-radius:6px 0 0 6px':'border-radius:0 6px 6px 0;border-left:none'}">${label}</button>`
     // A top-set basis makes this row's percentage a percentage OF something the lifter did today, so the dropdown sits with it, full width
     // ("Today's top set weight" does not fit half a row), and the field is called "Percentage" instead of "Intensity (%1RM)".
     //
@@ -3789,38 +3789,38 @@ function renderTemplateSets(containerId, type) {
     // Intensity (%1RM) has nothing to be a percentage OF on the top set's own row -- its whole point is to PRODUCE today's e1RM, not consume
     // one. Omitted only for that row; every other row keeps it exactly as before.
     const pctCell = (i === 0 && topSetActive) ? '' : cell(showBasis ? 'Percentage' : 'Intensity (%1RM)', gmini(`ts-imin-${i}`,'type="number" placeholder="Min"'+(s.intensityMin?` value="${escapeHtml(String(s.intensityMin))}"`:'')) + dash + gmini(`ts-imax-${i}`,'type="number" placeholder="Max"'+(s.intensityMax?` value="${escapeHtml(String(s.intensityMax))}"`:'')))
-    const basisCell = showBasis ? cell('Of', `<select id="ts-basis-${i}" class="field-input" style="font-size:var(--text-base, 13px)" onchange="flushTemplateSets('${containerId}');window._templateSets[${i}].intensityBasis=this.value">
+    const basisCell = showBasis ? cell('Of', `<select id="ts-basis-${i}" class="field-input" style="font-size:var(--text-base, 13px)" onchange="flushTemplateSets('${escapeAttr(containerId)}');window._templateSets[${i}].intensityBasis=this.value">
       ${['topSetWeight', 'topSet', 'lastBest', 'stored'].map(b => `<option value="${b}"${_intensityBasisOrDefault(s.intensityBasis) === b ? ' selected' : ''}>${_intensityBasisLabel(b)}</option>`).join('')}
     </select>`) : ''
     return `<div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:0 14px;margin-bottom:6px">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
         <div style="display:flex;align-items:center;gap:6px">
           <span style="font-size:var(--text-md, 12px);font-weight:700;color:var(--text)">Set ${i+1}</span>
-          ${i > 0 ? `<button type="button" class="wb-same" onclick="copyPrevTsSet(${i},'${containerId}')" aria-label="Same as set ${i} (copy set ${i} into set ${i+1})">Same as set ${i}</button>` : ''}
+          ${i > 0 ? `<button type="button" class="wb-same" onclick="copyPrevTsSet(${i},'${escapeAttr(containerId)}')" aria-label="Same as set ${i} (copy set ${i} into set ${i+1})">Same as set ${i}</button>` : ''}
         </div>
         <div style="display:flex;gap:4px">
           ${showToggleRow ? `
-            ${showAmrap ? tog('AMRAP', s.amrap, `toggleTsSet(${i},'amrap','${containerId}')`) : ''}
-            ${showBodyweight ? tog('BW', s.bodyweight, `toggleTsSet(${i},'bodyweight','${containerId}')`) : ''}
+            ${showAmrap ? tog('AMRAP', s.amrap, `toggleTsSet(${i},'amrap','${escapeAttr(containerId)}')`) : ''}
+            ${showBodyweight ? tog('BW', s.bodyweight, `toggleTsSet(${i},'bodyweight','${escapeAttr(containerId)}')`) : ''}
           ` : ''}
           ${/* The TOP SET pill that sat here moved to the structure control above both views (_tsStructureHtml, 2026-10-28): same gate (the top set
                exists on weight_reps ONLY, matching the _cleanTemplateSets allowlist), same id (#ts-topset-0). Rendering it here too would duplicate that id. */''}
-          <button type="button" aria-label="Remove set ${i+1}" onclick="flushTemplateSets('${containerId}');window._templateSets.splice(${i},1);renderTemplateSets('${containerId}',document.getElementById('${tid}')?.value||'weight_reps')" style="width:26px;height:26px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text-muted);cursor:pointer;font-size:var(--legacy-text-15, 15px);line-height:1">×</button>
+          <button type="button" aria-label="Remove set ${i+1}" onclick="flushTemplateSets('${escapeAttr(containerId)}');window._templateSets.splice(${i},1);renderTemplateSets('${escapeAttr(containerId)}',document.getElementById('${tid}')?.value||'weight_reps')" style="width:26px;height:26px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text-muted);cursor:pointer;font-size:var(--legacy-text-15, 15px);line-height:1">×</button>
         </div>
       </div>
       ${isCardio ? `
         <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
           <span style="font-size:var(--text-base, 13px);font-weight:600;color:var(--text)">Target</span>
           <div style="display:flex;gap:4px">
-            ${tog('Duration', !s.isDistanceBased, `toggleTsSet(${i},'isDistanceBased','${containerId}')`)}
-            ${tog('Distance', s.isDistanceBased, `toggleTsSet(${i},'isDistanceBased','${containerId}')`)}
+            ${tog('Duration', !s.isDistanceBased, `toggleTsSet(${i},'isDistanceBased','${escapeAttr(containerId)}')`)}
+            ${tog('Distance', s.isDistanceBased, `toggleTsSet(${i},'isDistanceBased','${escapeAttr(containerId)}')`)}
           </div>
         </div>
         ${!s.isDistanceBased ? row('Duration', mini(`ts-duration-${i}`,'type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="'+escapeHtml(String(s.duration||'0:00'))+'"')) : ''}
         ${s.isDistanceBased ? row(`Distance (${window._unitPrefs.cardioDistance === 'mi' ? 'mi' : 'm'})`, mini(`ts-distm-${i}`, `type="number" step="${window._unitPrefs.cardioDistance === 'mi' ? '0.01' : '1'}" inputmode="decimal" placeholder="—"${_cardioDistanceM(s) ? ` value="${distanceToPref(_cardioDistanceM(s))}"` : ''}`)) : ''}
         ${row('Rest', mini(`ts-restmin-${i}`,'type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="'+escapeHtml(String(s.restMin||'0:00'))+'"') + dash + mini(`ts-restmax-${i}`,'type="text" placeholder="0:00" oninput="this.value=fmtRestInput(this.value)" value="'+escapeHtml(String(s.restMax||'0:00'))+'"'))}
         ${more('+ More targets', !!(_hasTimeTarget(s.pace500Min) || _hasTimeTarget(s.pace500Max) || s.wattsMin || s.wattsMax || s.hrZoneMin || s.hrZoneMax || s.restHrMax || s.strokeRateMin || s.strokeRateMax || _hasTimeTarget(s.paceKmMin) || _hasTimeTarget(s.paceKmMax)), `
-          ${row('Pace / 500m', mini(`ts-p500min-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${containerId}')" value="${escapeHtml(s.pace500Min||'')}"`) + dash + mini(`ts-p500max-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${containerId}')" value="${escapeHtml(s.pace500Max||'')}"`))}
+          ${row('Pace / 500m', mini(`ts-p500min-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${escapeAttr(containerId)}')" value="${escapeHtml(s.pace500Min||'')}"`) + dash + mini(`ts-p500max-${i}`, `type="text" placeholder="0:00" oninput="tsPace500Input(${i},'${escapeAttr(containerId)}')" value="${escapeHtml(s.pace500Max||'')}"`))}
           ${row('Pace / 1000m', `<span id="ts-p1000-${i}" style="font-size:var(--text-base, 13px);font-weight:600;color:var(--accent);min-width:100px;text-align:right">${calcPace1000(s.pace500Min, s.pace500Max)}</span>`)}
           ${row('Watts', mini(`ts-wattsmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMin?` value="${escapeHtml(String(s.wattsMin))}"`:'')) + dash + mini(`ts-wattsmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.wattsMax?` value="${escapeHtml(String(s.wattsMax))}"`:'')))}
           ${row('HR Zone (BPM)', mini(`ts-hrzmin-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMin?` value="${escapeHtml(String(s.hrZoneMin))}"`:'')) + dash + mini(`ts-hrzmax-${i}`,'type="number" inputmode="numeric" placeholder="—"'+(s.hrZoneMax?` value="${escapeHtml(String(s.hrZoneMax))}"`:'')))}
@@ -3884,7 +3884,7 @@ function renderTemplateSets(containerId, type) {
     ${_addSetBtn(containerId, tid, 'copy', 'Copy previous set')}
     ${_addSetBtn(containerId, tid, 'blank', '+ Add new set')}
   </div>
-  ${strength && _tsGroupUniform(window._templateSets, topSetActive) && window._templateSets.length > _tsGroupStart(topSetActive) ? `<button type="button" class="wb-link" id="ts-hide-each" onclick="tsShowEachSet(false,'${containerId}')">Set them all the same instead</button>` : ''}`
+  ${strength && _tsGroupUniform(window._templateSets, topSetActive) && window._templateSets.length > _tsGroupStart(topSetActive) ? `<button type="button" class="wb-link" id="ts-hide-each" onclick="tsShowEachSet(false,'${escapeAttr(containerId)}')">Set them all the same instead</button>` : ''}`
 }
 
 // Two buttons, not one, and none on the rows.
@@ -3930,7 +3930,7 @@ function addTemplateSet (containerId, tid, mode) {
 }
 
 function _addSetBtn (containerId, tid, mode, label) {
-  return `<button type="button" onclick="addTemplateSet('${containerId}','${tid}','${mode}')" style="flex:1 1 0;max-width:180px;min-height:44px;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius-sm, 8px);padding:6px 12px;cursor:pointer;font-size:var(--text-sm, 11px);font-weight:700;color:var(--text-muted)">${label}</button>`
+  return `<button type="button" onclick="addTemplateSet('${escapeAttr(containerId)}','${tid}','${mode}')" style="flex:1 1 0;max-width:180px;min-height:44px;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius-sm, 8px);padding:6px 12px;cursor:pointer;font-size:var(--text-sm, 11px);font-weight:700;color:var(--text-muted)">${label}</button>`
 }
 
 // runnerCtx = { mode: 'add'|'swap' } — set when opened from the workout runner's
@@ -4009,8 +4009,8 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
   const confirmLabel = editingTexId ? 'Save' : (isRunner ? (runnerCtx.mode === 'swap' ? 'Swap' : 'Add') : 'Add exercise')
   const modalId = editingTexId ? 'edit-tex-modal' : 'add-to-template-modal'
   const confirmAction = editingTexId
-    ? `_stageEditExercise('${editingTexId}')`
-    : (isRunner ? `_confirmRunnerExerciseFromModal('${runnerCtx.mode}')` : `_stageAddExercise()`)
+    ? `_stageEditExercise('${escapeAttr(editingTexId)}')`
+    : (isRunner ? `_confirmRunnerExerciseFromModal('${escapeAttr(runnerCtx.mode)}')` : `_stageAddExercise()`)
 
   window._exerciseDetailPicked = picked
   window._exerciseDetailReopenCtx = { targetId, runnerCtx, editingTexId, coachId, ssJoin }
@@ -4058,13 +4058,13 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
         <textarea class="field-input" id="att-notes" placeholder="e.g. Pause 1s at bottom, 3s eccentric" rows="2" style="resize:vertical">${escapeHtml(existingNotes || '')}</textarea>
       </div>
       ${!isRunner && ssMember ? `<p class="wb-hint" id="sf-ss-note">Superset ${escapeHtml(ssLetter)}: changing Sets changes every exercise in it.${_ssRestRows(draftRows, ssLetter).length + (ssJoin ? 1 : 0) >= 2 ? ' Its two rests are set once, under the superset.' : ''}</p>` : ''}
-      ${editingTexId && !isRunner && ssMember ? `<button type="button" class="sf-row sf-back" id="att-ss-remove" onclick="_stageEditExercise('${editingTexId}',false,true)">Remove from superset ${escapeHtml(ssLetter)}</button>` : ''}
+      ${editingTexId && !isRunner && ssMember ? `<button type="button" class="sf-row sf-back" id="att-ss-remove" onclick="_stageEditExercise('${escapeAttr(editingTexId)}',false,true)">Remove from superset ${escapeHtml(ssLetter)}</button>` : ''}
       <p class="modal-error" id="att-error"></p>
       <div class="modal-footer">
-        ${editingTexId ? `<button type="button" class="sf-remove-link" onclick="_stageRemoveExercise('${editingTexId}');closeModal('edit-tex-modal')">Remove</button><div style="flex:1"></div>` : ''}
+        ${editingTexId ? `<button type="button" class="sf-remove-link" onclick="_stageRemoveExercise('${escapeAttr(editingTexId)}');closeModal('edit-tex-modal')">Remove</button><div style="flex:1"></div>` : ''}
         <button type="button" class="btn-secondary" onclick="closeModal('${modalId}')">Cancel</button>
         <div class="sf-foot-break" aria-hidden="true"></div>
-        ${ssGrow && editingTexId ? `<button type="button" class="btn-secondary" id="att-add-superset" onclick="_stageEditExercise('${editingTexId}',true)">Save + superset</button>` : ''}
+        ${ssGrow && editingTexId ? `<button type="button" class="btn-secondary" id="att-add-superset" onclick="_stageEditExercise('${escapeAttr(editingTexId)}',true)">Save + superset</button>` : ''}
         ${ssGrow && !editingTexId ? `<button type="button" class="btn-secondary" id="att-add-superset" onclick="_stageAddExercise(false,true)">Add + superset</button>` : ''}
         ${!editingTexId && !isRunner ? `<button type="button" class="btn-secondary" id="att-add-another" onclick="_stageAddExercise(true)">Add another</button>` : ''}
         <button type="button" class="btn-primary" id="att-confirm-btn" data-busy-text="Saving…" onclick="${confirmAction}">${confirmLabel}</button>
@@ -4344,7 +4344,7 @@ function _renderExercisePickerResults(query) {
   // inline handler for any name with an apostrophe (e.g. "Farmer's Carry"). Keep escapeHtml()
   // only for the separately-rendered visible text.
   const jsArg = escapeAttr   // was a local JS-escape that left `"` live — a " closes the HTML attribute
-  const rowHtml = e => `<div onclick="_pickExercise('${e.id}','${jsArg(e.name)}','${e.metric_type || 'weight_reps'}')" style="padding:12px 4px;border-bottom:1px solid var(--border);cursor:pointer;font-size:var(--text-lg, 14px)">${escapeHtml(e.name)}${e.muscle_group ? `<span style="color:var(--text-muted);font-size:var(--text-md, 12px)"> · ${escapeHtml(e.muscle_group)}</span>` : ''}</div>`
+  const rowHtml = e => `<div onclick="_pickExercise('${escapeAttr(e.id)}','${jsArg(e.name)}','${escapeAttr(e.metric_type || 'weight_reps')}')" style="padding:12px 4px;border-bottom:1px solid var(--border);cursor:pointer;font-size:var(--text-lg, 14px)">${escapeHtml(e.name)}${e.muscle_group ? `<span style="color:var(--text-muted);font-size:var(--text-md, 12px)"> · ${escapeHtml(e.muscle_group)}</span>` : ''}</div>`
   // No Create row when an exact match (any case) is already in the list, active OR archived: it sat directly
   // above the match it duplicated. _createExerciseFromPicker also checks, so this is the UI half of a pair.
   const exactExists = !!q && all.some(e => (e.name || '').trim().toLowerCase() === q)
@@ -5375,12 +5375,12 @@ function _showClientCopyPropagateModal(clientNames, templateId, changes, laterWe
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Update assigned clients?</h2>
-        <button class="modal-close" onclick="_continueAfterClientCopy('${templateId}',false)">✕</button>
+        <button class="modal-close" onclick="_continueAfterClientCopy('${escapeAttr(templateId)}',false)">✕</button>
       </div>
       <p style="font-size:var(--text-lg, 14px);line-height:1.6;margin:0 0 20px"><strong>${n}</strong> client${n === 1 ? ' has' : 's have'} this workout assigned (${escapeHtml(names)}). ${escapeHtml(summary)}${laterWeeks ? ' This covers their copy of this week and of the later weeks you just updated.' : ''} ${_keptWordsSentence(changes, 'Their copies keep their own')}</p>
       <div class="modal-footer">
-        <button class="btn-secondary" onclick="_continueAfterClientCopy('${templateId}',false)">Not now</button>
-        <button class="btn-primary" onclick="_continueAfterClientCopy('${templateId}',true)">Update their copies</button>
+        <button class="btn-secondary" onclick="_continueAfterClientCopy('${escapeAttr(templateId)}',false)">Not now</button>
+        <button class="btn-primary" onclick="_continueAfterClientCopy('${escapeAttr(templateId)}',true)">Update their copies</button>
       </div>
     </div>
   `
@@ -5461,7 +5461,7 @@ function _propagateModalHtml ({ templateId, name, count, label, unlinked = 0, ch
       <div class="modal">
         <div class="modal-header">
           <h2 class="modal-title">Apply to other sessions?</h2>
-          <button class="modal-close" onclick="closeModal('propagate-modal');_afterSiblingStep('${templateId}')">✕</button>
+          <button class="modal-close" onclick="closeModal('propagate-modal');_afterSiblingStep('${escapeAttr(templateId)}')">✕</button>
         </div>
         <p style="font-size:var(--text-lg, 14px);line-height:1.6;margin:0 0 12px">There ${count === 1 ? 'is' : 'are'} <strong>${count}</strong> other cop${count === 1 ? 'y' : 'ies'} of "<strong>${escapeHtml(name)}</strong>" in ${escapeHtml(label)}.</p>
         ${weekScoped ? `<p style="font-size:var(--text-base, 13px);line-height:1.6;margin:0 0 12px;color:var(--text-muted)">Only this week and later weeks are updated. Earlier weeks are not changed${earlier ? ` (<strong>${earlier}</strong> earlier cop${earlier === 1 ? 'y' : 'ies'})` : ''}.${unknown ? ` <strong>${unknown}</strong> cop${unknown === 1 ? 'y' : 'ies'} whose week could not be read will not change either.` : ''}</p>` : ''}
@@ -5469,8 +5469,8 @@ function _propagateModalHtml ({ templateId, name, count, label, unlinked = 0, ch
         ${choice('whole', 'Whole workout', 'Every copy becomes an exact copy of this one. Each copy\'s own weights, reps, effort and extra exercises are replaced.', false, true)}
         ${unlinked ? `<p style="font-size:var(--text-base, 13px);line-height:1.6;margin:4px 0 0;color:var(--text-muted)"><strong>${unlinked}</strong> other session${one ? '' : 's'} here share${one ? 's' : ''} this name but ${one ? 'is' : 'are'} not linked to this one, so ${one ? 'it' : 'they'} will not change.</p>` : ''}
         <div class="modal-footer" style="margin-top:12px">
-          <button class="btn-secondary" onclick="closeModal('propagate-modal');_afterSiblingStep('${templateId}')">Just this session</button>
-          <button class="btn-primary" onclick="_applyToAllSessions('${templateId}',document.querySelector('#propagate-modal input[name=propagate-mode]:checked')?.value)">${action}</button>
+          <button class="btn-secondary" onclick="closeModal('propagate-modal');_afterSiblingStep('${escapeAttr(templateId)}')">Just this session</button>
+          <button class="btn-primary" onclick="_applyToAllSessions('${escapeAttr(templateId)}',document.querySelector('#propagate-modal input[name=propagate-mode]:checked')?.value)">${action}</button>
         </div>
       </div>
     `
@@ -5911,7 +5911,7 @@ async function showEditTemplateModal(id) {
       </div>
       <p class="modal-error" id="et-error"></p>
       <div class="modal-footer">
-        <button class="btn-danger" onclick="deleteTemplate('${id}')">Delete workout</button>
+        <button class="btn-danger" onclick="deleteTemplate('${escapeAttr(id)}')">Delete workout</button>
         <div style="flex:1"></div>
         <button class="btn-secondary" onclick="closeModal('edit-template-modal')">Cancel</button>
         <button class="btn-primary" onclick="_stageRenameTemplate()">Save</button>
@@ -6135,7 +6135,7 @@ function toggleYourWorkout(id) {
 
 // "Create a workout" and "Train now" (Jake, 2026-10-16: "Start an empty workout needs to be reworded to Create a workout"; the blank live session stays as a small link for the in-gym case).
 // 2026-12-05 audit A18: one primary on the page (Up next's Start). These two sit side by side as equals underneath, in Jake's 2026-10-16 words.
-const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-secondary" data-train-now onclick="startEmptyWorkout('${clientId}')">Train now</button><button type="button" class="btn-secondary" data-create-workout onclick="showCreateWorkoutSheet('${clientId}')">Create a workout</button></div>`
+const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-secondary" data-train-now onclick="startEmptyWorkout('${escapeAttr(clientId)}')">Train now</button><button type="button" class="btn-secondary" data-create-workout onclick="showCreateWorkoutSheet('${escapeAttr(clientId)}')">Create a workout</button></div>`
 
 const _wkNoPlanHtml = hasPlan => hasPlan
   ? '<div class="wk-noplan" data-no-plan>Your plan has no sessions set up yet. You can train any time, or <a href="#" onclick="navigate(\'programs\');return false">open your plans</a>.</div>'
@@ -6266,25 +6266,25 @@ function _yourWorkoutsHtml(data, { clientId, activeIds, programId, planName }) {
 function _ywItemHtml({ t, src, u, locked }) {
   const { clientId, programId, planName } = window._ywCtx || {}
   const n = (t.workout_template_exercises || []).length
-  const meta = `${n} exercise${n !== 1 ? 's' : ''}${u ? ` · last done ${_dashFormatDate(u.last)} · done ${u.n} time${u.n !== 1 ? 's' : ''}` : ' · not done yet'}`
+  const meta = `${n} exercise${n !== 1 ? 's' : ''}${u ? ` · last done ${_dashFormatDate(u.last)} · done ${Number(u.n)} time${u.n !== 1 ? 's' : ''}` : ' · not done yet'}`
   const exs = [...(t.workout_template_exercises || [])].sort((a, b) => a.order_index - b.order_index)
-  const copyBtn = `<button type="button" class="btn-secondary" data-yw-copy onclick="copyWorkout('${t.id}')">Make a copy</button>`
+  const copyBtn = `<button type="button" class="btn-secondary" data-yw-copy onclick="copyWorkout('${escapeAttr(t.id)}')">Make a copy</button>`
   // Put this workout on a day (2026-11-16, Personal view only): only a row of your own library ('you' rows are read with client_id, program_id and
   // generated_from_phase_id all null) - a plan's session already has its day, and the database guard refuses anything else.
   const schedBtn = _isPersonalView() && src === 'you'
-    ? `<button type="button" class="btn-secondary" data-yw-schedule onclick="_openScheduleSheet('${t.id}')">Add to calendar</button>` : ''
+    ? `<button type="button" class="btn-secondary" data-yw-schedule onclick="_openScheduleSheet('${escapeAttr(t.id)}')">Add to calendar</button>` : ''
   // Start lives inside the workout, first and primary (2026-12-05 audit A18: a purple Start on every one of 20 cards made a wall of equal buttons).
-  const startBtn = `<button type="button" class="btn-primary wk-go" data-yw-start onclick="startWorkoutRunner('${clientId}','${t.id}')">▶ Start</button>`
+  const startBtn = `<button type="button" class="btn-primary wk-go" data-yw-start onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(t.id)}')">▶ Start</button>`
   const acts = locked
-    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${startBtn}${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${programId}')">Open in Plans</button>` : ''}${copyBtn}</div>`
-    : `<div class="wk-acts">${startBtn}<button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${t.id}')">Edit</button>${copyBtn}${schedBtn}</div>`
+    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${startBtn}${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${escapeAttr(programId)}')">Open in Plans</button>` : ''}${copyBtn}</div>`
+    : `<div class="wk-acts">${startBtn}<button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${escapeAttr(t.id)}')">Edit</button>${copyBtn}${schedBtn}</div>`
   // Only your own workouts carry a badge, "Mine" (the prototype); a plan's session needs none.
   return `<div class="wk-item">
       <div class="wk-row" data-your-workout>
-        <button type="button" class="wk-grow wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="yw-${t.id}" onclick="toggleYourWorkout('${t.id}')"><span class="wk-name">${escapeHtml(t.name)}${src === 'plan' ? '' : ' <span class="badge badge-inactive" data-yw-src>Mine</span>'}</span><span class="wk-meta">${meta}</span></button>
-        <svg class="wk-chev" id="yw-${t.id}-chevron" aria-hidden="true" onclick="toggleYourWorkout('${t.id}')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        <button type="button" class="wk-grow wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="yw-${escapeHtml(t.id)}" onclick="toggleYourWorkout('${escapeAttr(t.id)}')"><span class="wk-name">${escapeHtml(t.name)}${src === 'plan' ? '' : ' <span class="badge badge-inactive" data-yw-src>Mine</span>'}</span><span class="wk-meta">${meta}</span></button>
+        <svg class="wk-chev" id="yw-${escapeHtml(t.id)}-chevron" aria-hidden="true" onclick="toggleYourWorkout('${escapeAttr(t.id)}')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
       </div>
-      <div class="wk-detail" id="yw-${t.id}" data-yw-detail style="display:none">${exs.length ? _wkExerciseBlockHtml(exs) : '<p class="wk-sub">No exercises in this workout.</p>'}${acts}</div>
+      <div class="wk-detail" id="yw-${escapeHtml(t.id)}" data-yw-detail style="display:none">${exs.length ? _wkExerciseBlockHtml(exs) : '<p class="wk-sub">No exercises in this workout.</p>'}${acts}</div>
     </div>`
 }
 
@@ -6377,7 +6377,7 @@ function showCreateWorkoutSheet(clientId) {
         <button class="modal-close" onclick="closeModal('cw-modal')" aria-label="Close">✕</button>
       </div>
       <p class="wk-sub">How do you want to start?</p>
-      <button type="button" class="wk-choice" data-cw-template onclick="showChooseTemplateSheet('${clientId}')"><b>Choose a workout</b><span>Copy one of your workouts or a past session, then change it.</span></button>
+      <button type="button" class="wk-choice" data-cw-template onclick="showChooseTemplateSheet('${escapeAttr(clientId)}')"><b>Choose a workout</b><span>Copy one of your workouts or a past session, then change it.</span></button>
       <button type="button" class="wk-choice" data-cw-new onclick="startCreateWorkout()"><b>Create new</b><span>Name it, add exercises, and it is saved to your workouts.</span></button>
     </div>`
   overlay.addEventListener('click', e => { if (e.target === overlay) closeModal('cw-modal') })
@@ -6404,10 +6404,10 @@ function showChooseTemplateSheet(clientId) {
       </div>
       <p class="wk-sub">It opens as a copy. The original stays as it is.</p>
       <div class="wk-seg" role="group" aria-label="Where to copy from">
-        <button type="button" data-cw-tab="mine" aria-pressed="true" onclick="cwTab('${clientId}','mine')">My workouts</button>
-        <button type="button" data-cw-tab="past" aria-pressed="false" onclick="cwTab('${clientId}','past')">Past sessions</button>
+        <button type="button" data-cw-tab="mine" aria-pressed="true" onclick="cwTab('${escapeAttr(clientId)}','mine')">My workouts</button>
+        <button type="button" data-cw-tab="past" aria-pressed="false" onclick="cwTab('${escapeAttr(clientId)}','past')">Past sessions</button>
       </div>
-      <input id="cw-q" class="field-input" type="search" placeholder="Search by name" autocomplete="off" aria-label="Search" oninput="cwSearch('${clientId}',this.value)">
+      <input id="cw-q" class="field-input" type="search" placeholder="Search by name" autocomplete="off" aria-label="Search" oninput="cwSearch('${escapeAttr(clientId)}',this.value)">
       <div class="wk-pastlist" id="cw-list"></div>
     </div>`
   overlay.addEventListener('click', e => { if (e.target === overlay) closeModal('cw-modal') })
@@ -6441,14 +6441,14 @@ function _cwDrawList(clientId) {
     if (_cwPast === false) { host.innerHTML = '<p class="wk-sub" data-cw-error>Could not load your sessions. Try again.</p>'; return }
     const rows = q ? _cwPast.filter(l => (l.name || 'Session').toLowerCase().includes(q)) : _cwPast.slice(0, 10)
     host.innerHTML = (rows.length
-      ? rows.map(l => `<button type="button" class="wk-row wk-pastrow" data-cw-past onclick="createWorkoutFromPastSession('${clientId}','${l.id}')"><span class="wk-grow"><span class="wk-name">${escapeHtml(l.name || 'Session')}</span><span class="wk-meta">${_dashFormatDate(l.date)} · ${l.workout_log_exercises.length} exercise${l.workout_log_exercises.length !== 1 ? 's' : ''}</span></span></button>`).join('')
+      ? rows.map(l => `<button type="button" class="wk-row wk-pastrow" data-cw-past onclick="createWorkoutFromPastSession('${escapeAttr(clientId)}','${escapeAttr(l.id)}')"><span class="wk-grow"><span class="wk-name">${escapeHtml(l.name || 'Session')}</span><span class="wk-meta">${_dashFormatDate(l.date)} · ${l.workout_log_exercises.length} exercise${l.workout_log_exercises.length !== 1 ? 's' : ''}</span></span></button>`).join('')
       : `<p class="wk-sub" data-cw-none>${_cwPast.length ? 'No session matches.' : 'No sessions logged yet. Train now, and it will be here next time.'}</p>`) +
       (!q && _cwPast.length > 10 ? `<p class="wk-sub" data-cw-more>Showing the newest 10 of ${_cwPast.length}. Search to find the others.</p>` : '')
     return
   }
   const all = _wkMatch(window._ywRows || [], _cwQ), rows = all.slice(0, 12)
   host.innerHTML = rows.length
-    ? rows.map(r => { const n = (r.t.workout_template_exercises || []).length; return `<button type="button" class="wk-row wk-pastrow" data-cw-mine onclick="copyWorkout('${r.t.id}')"><span class="wk-grow"><span class="wk-name">${escapeHtml(r.t.name)}</span><span class="wk-meta">${n} exercise${n !== 1 ? 's' : ''}</span></span></button>` }).join('') + (all.length > rows.length ? `<p class="wk-sub" data-cw-more>Showing ${rows.length} of ${all.length}. Search to find the rest.</p>` : '')
+    ? rows.map(r => { const n = (r.t.workout_template_exercises || []).length; return `<button type="button" class="wk-row wk-pastrow" data-cw-mine onclick="copyWorkout('${escapeAttr(r.t.id)}')"><span class="wk-grow"><span class="wk-name">${escapeHtml(r.t.name)}</span><span class="wk-meta">${n} exercise${n !== 1 ? 's' : ''}</span></span></button>` }).join('') + (all.length > rows.length ? `<p class="wk-sub" data-cw-more>Showing ${rows.length} of ${all.length}. Search to find the rest.</p>` : '')
     : `<p class="wk-sub" data-cw-none>${(window._ywRows || []).length ? 'No workout matches.' : 'You have no saved workouts yet.'}</p>`
 }
 
@@ -6496,13 +6496,13 @@ async function startWorkoutRunner(clientId, templateId) {
         <label class="field-label">Load from a workout</label>
         <select class="field-input" id="rs-template">
           <option value="">— Custom / blank —</option>
-          ${(templates||[]).map(t=>`<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
+          ${(templates||[]).map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
         </select>
       </div>
       <p class="modal-error" id="rs-error">${listErr ? 'Could not load your workouts. You can still start a blank one.' : ''}</p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('runner-setup').remove()">Cancel</button>
-        <button class="btn-primary" onclick="launchRunner('${clientId}')">▶ Start</button>
+        <button class="btn-primary" onclick="launchRunner('${escapeAttr(clientId)}')">▶ Start</button>
       </div>
     </div>
   `

@@ -32,7 +32,8 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 
 1. Failed loads: every read that ignored its error ([72](../../bugs/2026-12-24-seventy-two-loads-carry-on-when-they-fail.md)) now stops the save or says it could not
    load, and `checks.sh` 9y keeps it so. In v2026.12.14. Listed, not fixed: [failures noticed but said badly](../../bugs/2026-12-24-failed-loads-that-are-noticed-but-said-badly.md).
-2. Text put on a page is made safe by default, instead of each place remembering to do it.
+2. Text put on a page: every value now needs a proof that it is safe, or the commit is refused (`scripts/check-escaping.mjs`, rewritten 2026-12-25). Committed, not
+   released: Jake wants more in the next release first.
 3. Rules written in more than one place merged into one.
 
 Also here, in no step yet: about 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24, before step 1), and a release that fails on tests that

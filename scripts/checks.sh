@@ -403,23 +403,17 @@ if [ -n "$DUPES" ]; then
   fail "duplicate function definition(s) found: $DUPES"
 fi
 
-# -- 9d. Unescaped free-text interpolation (stored-XSS class) --
-# Delegated to scripts/check-escaping.mjs — see that file for why this is not an inline grep.
-# Short version: the rule needs per-MATCH (not per-line) extraction, has to know that a line building
-# no markup is not a sink, and has to know that escapeAttr is the WRONG primitive in a plain
-# value="" attribute. Two inline-grep versions got one of those wrong each, and both reported clean
-# while real sinks sat in the tree.
-echo "Checking for unescaped free-text interpolation..."
-# Self-test FIRST and blocking, same as the other checkers. Until 2026-09-20 this checker had none, so
-# nothing had ever shown it RED on the periodization `cfg.` sink and it exited 0 over a live stored-attribute
-# injection. The self-test holds that RED proof and the must-not-flag cases (a generic `.reps` rule was
-# measured to cry wolf on the runner, so it is deliberately not one).
+# -- 9d. Every value put into the page must be provably safe (stored-XSS class) --
+# scripts/check-escaping.mjs parses js/ and follows each value back to where it came from; anything without a proof is a finding (since 2026-12-25; before
+# that it matched lines against a list of field names, and passed whatever was not on the list). The whole of js/ is read whichever files are named.
+echo "Checking that every value put into the page is escaped..."
+# Self-test FIRST and blocking, same as the other checkers: it holds the must-block and must-pass forms, and takes every escaper out of the real js/ to see it go red.
 if ! node scripts/check-escaping.selftest.mjs > /dev/null 2>&1; then
   node scripts/check-escaping.selftest.mjs 2>&1 | sed 's/^/    /'
   fail "check-escaping self-test FAILED -- the escaping gate can no longer be trusted, fix it before relying on the result below."
 fi
 if ! node scripts/check-escaping.mjs $FILES; then
-  fail "unescaped free-text interpolation(s) -- see the paths above"
+  fail "value(s) reach the page without a proof that they are safe -- see the paths above"
 fi
 
 # -- 9e. Consent policy version must match the policy document -- BLOCKING from 2026-08-25 --

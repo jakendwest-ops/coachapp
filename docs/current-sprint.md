@@ -2,7 +2,7 @@
 
 Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
-**Snapshot:** 2026-12-24 (at v2026.12.14); re-run `git log` for anything time-sensitive.
+**Snapshot:** 2026-12-25; newer: `git log`. Held for the next release: audit Phase 3 step 2.
 
 ## Last shipped
 

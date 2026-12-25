@@ -23,8 +23,8 @@ fi
 
 # ─── Fast static checks that must not reach a commit ────────────────────────────────────────────
 #
-# WHY THESE TWO, AND WHY AT COMMIT TIME. Measured 2026-09-06: check-escaping runs in 174ms and
-# check-handler-targets in 224ms, against a hook that already costs 252ms. Both live in checks.sh,
+# WHY THESE TWO, AND WHY AT COMMIT TIME. check-escaping takes about 5 seconds (measured 2026-12-25; it follows every value
+# through the whole of js/) and check-handler-targets 224ms (2026-09-06). Both live in checks.sh,
 # which is the PRE-PUSH hook — so a wrong escaper could sit in a commit indefinitely and was caught
 # both times it happened (2026-09-05 search box, 2026-09-06 data-ex-name) by a REVIEW AGENT rather
 # than by any machinery. Reviews are not guaranteed to run; hooks are.
@@ -45,8 +45,8 @@ if git diff --cached --name-only | grep -qE '^(js/|index\.html)'; then
   ESC=$?
   if [ $ESC -eq 1 ]; then
     echo ""
-    echo "  [BLOCKED] Wrong escaper. escapeHtml() for text and PLAIN attributes; escapeAttr() ONLY for"
-    echo "            a JS string inside an attribute: onclick=\"fn('\${escapeAttr(x)}')\"."
+    echo "  [BLOCKED] A value reaches the page without a proof that it is safe. escapeHtml() for text and PLAIN"
+    echo "            attributes; escapeAttr() ONLY for a JS string inside one: onclick=\"fn('\${escapeAttr(x)}')\"."
     echo "            escapeAttr in a plain attribute silently corrupts the value it is meant to protect."
     echo ""
     exit 1

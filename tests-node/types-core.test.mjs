@@ -57,5 +57,5 @@ test('app-core helper types: nullable ids, boolean confirm, string escape', () =
   assert.ok(lines.has(7), 'confirmDialog() must resolve to boolean')
   assert.ok(!lines.has(8), 'confirmDialog() boolean must be assignable to boolean')
   assert.ok(lines.has(9), 'escapeHtml() must return string')
-  assert.ok(!lines.has(10), 'escapeHtml() must accept null (it returns "" for falsy input)')
+  assert.ok(!lines.has(10), 'escapeHtml() must accept null (it returns "" for nothing; a real 0 stays "0")')
 })

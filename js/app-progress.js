@@ -98,21 +98,21 @@ async function renderClient1RMs(clientId, el) {
   const chev = '<svg class="pb-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
   const rowHtml = (l, i) => {
     if (!l.entries.length) {
-      return `<div class="pb-row pb-row-static"><span class="pb-row-main"><span class="pb-name">${escapeHtml(l.name)}</span><span class="pb-sub">Not recorded yet</span></span><button type="button" class="btn-secondary pb-record" onclick="recordBest('${clientId}',${i})">Record best</button></div>`
+      return `<div class="pb-row pb-row-static"><span class="pb-row-main"><span class="pb-name">${escapeHtml(l.name)}</span><span class="pb-sub">Not recorded yet</span></span><button type="button" class="btn-secondary pb-record" onclick="recordBest('${escapeAttr(clientId)}',${i})">Record best</button></div>`
     }
     // The BEST is the highest entry; the latest is shown beside it only when it is not the best (a lower re-test), because % sets use it. The pill is the gain a NEW best made.
     const { best, prev, latest } = _pbBestOf(l.entries)
     const gain = best === latest && prev ? parseFloat(best.one_rm_kg) - parseFloat(prev.one_rm_kg) : 0
     const pill = gain > 0 ? `<span class="pw-pill is-good">+${_pbW(gain)}</span>` : ''
     const latestLine = best !== latest ? `<span class="pb-sub pb-latest">Latest ${_pbW(parseFloat(latest.one_rm_kg))} on ${_pwFmtDate(latest.recorded_at)} · used for % sets</span>` : ''
-    return `<button type="button" class="pb-row" onclick="openLiftPage('${clientId}',${i})"><span class="pb-row-main"><span class="pb-name">${escapeHtml(l.name)}</span><span class="pb-logged" data-pb-logged="${i}" hidden></span><span class="pb-sub">Recorded ${_pwFmtDate(best.recorded_at)}</span>${latestLine}</span>${pill}<strong class="pb-best">${_pbW(parseFloat(best.one_rm_kg))}</strong>${chev}</button>`
+    return `<button type="button" class="pb-row" onclick="openLiftPage('${escapeAttr(clientId)}',${i})"><span class="pb-row-main"><span class="pb-name">${escapeHtml(l.name)}</span><span class="pb-logged" data-pb-logged="${i}" hidden></span><span class="pb-sub">Recorded ${_pwFmtDate(best.recorded_at)}</span>${latestLine}</span>${pill}<strong class="pb-best">${_pbW(parseFloat(best.one_rm_kg))}</strong>${chev}</button>`
   }
   const recorded = lifts.map((l, i) => ({ l, i })).filter(x => x.l.entries.length)
   const missing = lifts.map((l, i) => ({ l, i })).filter(x => !x.l.entries.length)
   el.innerHTML = `
     <div class="pw-head">
       <h3 class="pw-title">${el.id === 'pb-1rms-section' ? 'My Personal Bests' : 'Personal Bests'}</h3>
-      <button class="btn-primary pw-log-btn" onclick="showAdd1RMModal('${clientId}')">+ Add lift</button>
+      <button class="btn-primary pw-log-btn" onclick="showAdd1RMModal('${escapeAttr(clientId)}')">+ Add lift</button>
     </div>
     <div class="pb-note">Tap a lift for its history, best sets by reps and estimated 1RM.</div>
     ${recorded.length ? `<div class="pw-list">${recorded.map(x => rowHtml(x.l, x.i)).join('')}</div>` : ''}
@@ -216,7 +216,7 @@ async function renderLiftPage() {
     _fetchExerciseSessions(clientId, name).then(sessions => ({ sessions, error: null }), error => ({ sessions: null, error }))
   ])
   if (token !== _pbLiftToken || !el.isConnected) return
-  const back = `<button type="button" class="pb-back page-back" onclick="closeLiftPage('${clientId}')"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Personal Bests</button>`
+  const back = `<button type="button" class="pb-back page-back" onclick="closeLiftPage('${escapeAttr(clientId)}')"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Personal Bests</button>`
   if (bestsR.error) {
     log.error('renderLiftPage', 'best history fetch failed', bestsR.error)
     el.innerHTML = _pbError("Couldn't load this lift", back)
@@ -234,7 +234,7 @@ async function renderLiftPage() {
          ${latest !== best ? `<div class="pb-note pb-current">Current 1RM ${_pbW(parseFloat(latest.one_rm_kg))} (${_pwFmtDate(latest.recorded_at)}), used for % of 1RM sets</div>` : ''}</div>`
     : `<div class="pw-card"><div class="pw-label">Personal best</div><div class="pb-note">None recorded yet. Tap Update best to add one.</div></div>`
 
-  const histRows = bests.map(b => `<div class="pw-item"><span class="pw-item-date">${_pwFmtDate(b.recorded_at)}</span><strong class="pw-item-w">${_pbW(parseFloat(b.one_rm_kg))}</strong><button type="button" class="pb-del" title="Delete" aria-label="Delete this entry" onclick="delete1RM('${b.id}','${clientId}')">×</button></div>`).join('')
+  const histRows = bests.map(b => `<div class="pw-item"><span class="pw-item-date">${_pwFmtDate(b.recorded_at)}</span><strong class="pw-item-w">${_pbW(parseFloat(b.one_rm_kg))}</strong><button type="button" class="pb-del" title="Delete" aria-label="Delete this entry" onclick="delete1RM('${escapeAttr(b.id)}','${escapeAttr(clientId)}')">×</button></div>`).join('')
   const histCard = `<div class="pw-card pb-card">${bests.length > 1 ? '<div class="pb-chart"><canvas id="pb-hist-chart"></canvas></div>' : ''}<div class="pw-list">${histRows || '<div class="pb-note" style="padding:12px 14px">Nothing recorded yet.</div>'}</div></div>`
 
   let repsCard, e1Card
@@ -310,7 +310,7 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
         <label class="field-label">Exercise</label>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm, 8px);background:var(--surface-2)">
           <span style="font-size:var(--legacy-text-15, 15px);font-weight:700">${escapeHtml(picked.name)}</span>
-          ${fixed ? '' : `<button type="button" class="btn-secondary" style="font-size:var(--text-md, 12px);padding:5px 12px;flex-shrink:0" onclick="_reopenExercisePickerFor1RM('${clientId}'${existingId ? `,'${existingId}'` : ',null'})">Change</button>`}
+          ${fixed ? '' : `<button type="button" class="btn-secondary" style="font-size:var(--text-md, 12px);padding:5px 12px;flex-shrink:0" onclick="_reopenExercisePickerFor1RM('${escapeAttr(clientId)}'${existingId ? `,'${escapeAttr(existingId)}'` : ',null'})">Change</button>`}
         </div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:14px">
@@ -320,7 +320,7 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
       <div id="orm-direct-fields">
         <div class="field">
           <label class="field-label">1RM (${window._unitPrefs.weight})</label>
-          <input class="field-input" id="1rm-weight" type="number" step="0.5" inputmode="decimal" placeholder="e.g. 120" value="${weight}">
+          <input class="field-input" id="1rm-weight" type="number" step="0.5" inputmode="decimal" placeholder="e.g. 120" value="${escapeHtml(weight)}">
         </div>
       </div>
       <div id="orm-epley-fields" style="display:none">
@@ -339,12 +339,12 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
       </div>
       <div class="field">
         <label class="field-label">Date recorded</label>
-        <input class="field-input" id="1rm-date" type="date" value="${date}">
+        <input class="field-input" id="1rm-date" type="date" value="${escapeHtml(date)}">
       </div>
       <p class="modal-error" id="1rm-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('modal-1rm').remove()">Cancel</button>
-        <button class="btn-primary" onclick="save1RM('${clientId}'${existingId ? `,'${existingId}'` : ''})">Save</button>
+        <button class="btn-primary" onclick="save1RM('${escapeAttr(clientId)}'${existingId ? `,'${escapeAttr(existingId)}'` : ''})">Save</button>
       </div>
     </div>
   `
@@ -592,7 +592,7 @@ async function renderClientPerformance(clientId, el, opts = {}) {
           <input id="pl-notes" type="text" class="field-input" placeholder="e.g. Competition day, fresh, with belt">
         </div>
         <p id="perf-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:4px 0 0"></p>
-        <button onclick="savePerformanceLog('${clientId}')" class="btn-primary" style="width:100%">Save record</button>
+        <button onclick="savePerformanceLog('${escapeAttr(clientId)}')" class="btn-primary" style="width:100%">Save record</button>
       </div>
 
       <!-- Records by category -->
@@ -624,7 +624,7 @@ async function renderClientPerformance(clientId, el, opts = {}) {
             <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md, 12px);margin-bottom:10px;overflow:hidden">
 
               <!-- Summary row — click to expand -->
-              <div onclick="togglePerfHistory('${slug}')"
+              <div onclick="togglePerfHistory('${escapeAttr(slug)}')"
                 style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;cursor:pointer">
                 <div style="display:flex;align-items:center;gap:10px">
                   <div>
@@ -635,17 +635,17 @@ async function renderClientPerformance(clientId, el, opts = {}) {
                 <div style="display:flex;align-items:center;gap:10px">
                   <span style="font-size:15px;font-weight:700;color:${colour}" data-perf-best>${escapeHtml(_perfFmtValue(best.value, best.unit))}</span>
                   <span style="font-size:var(--text-xs, 10px);font-weight:700;background:gold;color:#78350f;padding:2px 7px;border-radius:var(--radius-xs, 4px)">PB</span>
-                  <span id="perf-chevron-${slug}" style="color:var(--text-muted);font-size:var(--text-md, 12px);transition:transform 0.2s">▼</span>
+                  <span id="perf-chevron-${escapeHtml(slug)}" style="color:var(--text-muted);font-size:var(--text-md, 12px);transition:transform 0.2s">▼</span>
                 </div>
               </div>
 
               <!-- Expandable history + chart -->
-              <div id="perf-history-${slug}" style="display:none;border-top:1px solid var(--border)">
+              <div id="perf-history-${escapeHtml(slug)}" style="display:none;border-top:1px solid var(--border)">
 
                 <!-- Chart -->
                 ${records.length > 1 ? `
                 <div style="padding:16px;border-bottom:1px solid var(--border)">
-                  <canvas id="perf-chart-${slug}" height="80"></canvas>
+                  <canvas id="perf-chart-${escapeHtml(slug)}" height="80"></canvas>
                 </div>` : ''}
 
                 <!-- History table -->
@@ -665,14 +665,14 @@ async function renderClientPerformance(clientId, el, opts = {}) {
                       const isBest = r.id === best.id
                       return `
                     <tr style="border-top:${i > 0 ? '1px solid var(--border)' : 'none'}">
-                      <td style="padding:9px 14px;font-size:var(--legacy-text-12-5, 12.5px);color:var(--text-muted)">${r.date}</td>
+                      <td style="padding:9px 14px;font-size:var(--legacy-text-12-5, 12.5px);color:var(--text-muted)">${escapeHtml(r.date)}</td>
                       <td style="padding:9px 14px;text-align:right;font-size:13px;font-weight:${isBest ? '700' : '500'};color:${isBest ? colour : 'var(--text)'}">
                         ${escapeHtml(_perfFmtValue(r.value, r.unit))}
                         ${isBest ? `<span style="font-size:var(--text-2xs, 9px);font-weight:700;background:gold;color:#78350f;padding:1px 5px;border-radius:var(--legacy-radius-3, 3px);margin-left:4px">PB</span>` : ''}
                       </td>
                       <td style="padding:9px 14px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(r.notes || '—')}</td>
                       <td style="padding:9px 14px;text-align:right">
-                        <button onclick="deletePerfLog('${r.id}','${clientId}')"
+                        <button onclick="deletePerfLog('${escapeAttr(r.id)}','${escapeAttr(clientId)}')"
                           style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:var(--text-lg, 14px);padding:2px 5px">×</button>
                       </td>
                     </tr>`
@@ -908,7 +908,7 @@ async function renderClientWeight(clientId, el) {
           <input id="wl-notes" type="text" class="field-input" placeholder="e.g. morning, fasted">
         </div>
         <p id="wl-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:4px 0 0"></p>
-        <button onclick="saveWeightLog('${clientId}')" class="btn-primary" style="width:100%">Save entry</button>
+        <button onclick="saveWeightLog('${escapeAttr(clientId)}')" class="btn-primary" style="width:100%">Save entry</button>
       </div>
 
       <!-- Weight goals — sets the chart's Y-axis range below -->
@@ -927,7 +927,7 @@ async function renderClientWeight(clientId, el) {
           </div>
         </div>
         <p id="wg-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:4px 0 0"></p>
-        <button onclick="saveWeightGoals('${clientId}')" class="btn-secondary" style="width:100%">Save goals</button>
+        <button onclick="saveWeightGoals('${escapeAttr(clientId)}')" class="btn-secondary" style="width:100%">Save goals</button>
       </div>
       `}
 
@@ -937,12 +937,12 @@ async function renderClientWeight(clientId, el) {
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius, 10px);padding:14px;text-align:center">
           <div style="font-size:var(--text-sm, 11px);color:var(--text-muted);font-weight:600;margin-bottom:4px">CURRENT</div>
           <div style="font-size:var(--text-3xl, 20px);font-weight:700;color:var(--text)">${fmt(latest.weight_kg)}</div>
-          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${latest.date}</div>
+          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${escapeHtml(latest.date)}</div>
         </div>
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius, 10px);padding:14px;text-align:center">
           <div style="font-size:var(--text-sm, 11px);color:var(--text-muted);font-weight:600;margin-bottom:4px">CHANGE</div>
           <div style="font-size:20px;font-weight:700;color:${changeColour}">${change !== null ? (change > 0 ? '+' : '') + fmtWeight(change, { spaced: true, decimals: 1 }) : '—'}</div>
-          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${logs.length >= 2 ? oldest.date + ' → now' : 'Need 2+ entries'}</div>
+          <div style="font-size:var(--text-sm, 11px);color:var(--text-muted)">${escapeHtml(logs.length >= 2 ? oldest.date + ' → now' : 'Need 2+ entries')}</div>
         </div>
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius, 10px);padding:14px;text-align:center">
           <div style="font-size:var(--text-sm, 11px);color:var(--text-muted);font-weight:600;margin-bottom:4px">ENTRIES</div>
@@ -980,12 +980,12 @@ async function renderClientWeight(clientId, el) {
           <tbody>
             ${logs.map((l, i) => `
             <tr style="border-top:1px solid var(--border)${i === 0 ? ';background:rgba(99,102,241,0.03)' : ''}">
-              <td style="padding:10px 14px;font-size:13px;color:var(--text);font-weight:${i === 0 ? '600' : '400'}">${l.date}</td>
+              <td style="padding:10px 14px;font-size:13px;color:var(--text);font-weight:${i === 0 ? '600' : '400'}">${escapeHtml(l.date)}</td>
               <td style="padding:10px 14px;font-size:13px;color:var(--text);font-weight:${i === 0 ? '700' : '500'};text-align:right">${fmt(l.weight_kg)}</td>
-              <td style="padding:10px 14px;font-size:var(--text-base, 13px);color:var(--text-muted);text-align:right">${l.body_fat_pct != null ? l.body_fat_pct + '%' : '—'}</td>
+              <td style="padding:10px 14px;font-size:var(--text-base, 13px);color:var(--text-muted);text-align:right">${escapeHtml(l.body_fat_pct != null ? l.body_fat_pct + '%' : '—')}</td>
               <td style="padding:10px 14px;font-size:var(--text-base, 13px);color:var(--text-muted)">${escapeHtml(l.notes || '—')}</td>
               <td style="padding:10px 14px;text-align:right">
-                <button onclick="deleteWeightLog('${l.id}','${clientId}')" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:var(--legacy-text-15, 15px);padding:2px 6px;border-radius:var(--radius-xs, 4px)" title="Delete">×</button>
+                <button onclick="deleteWeightLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:var(--legacy-text-15, 15px);padding:2px 6px;border-radius:var(--radius-xs, 4px)" title="Delete">×</button>
               </td>
             </tr>`).join('')}
           </tbody>
@@ -2054,12 +2054,12 @@ const _sessionTotal = v => Math.round(Number(weightToPref(v))).toLocaleString() 
 // No total when there is nothing to weigh (bodyweight, holds, cardio), never "Total 0 kg → 0 kg".
 // `when`: the date of this lift's last time, under its name (each lift has its own, 2026-12-05).
 function _sessionExHtml(i, e, verdictHtml, sets, totals, when = '') {
-  const open = e.ei != null ? ` onclick="_expandPerfSessionExercise(${i},${e.ei})"` : ''
+  const open = e.ei != null ? ` onclick="_expandPerfSessionExercise(${Number(i)},${Number(e.ei)})"` : ''
   return `<div class="sc-ex" data-sc-ex="${escapeHtml(e.name)}"${open}>
       <div class="sc-head"><span>${escapeHtml(e.name)}</span>${verdictHtml}</div>
       ${when ? `<div class="xs-sub" data-sc-when>Last time ${escapeHtml(_dashFormatDate(when))}</div>` : ''}
       ${sets}${totals}
-      ${e.ei != null ? `<div id="perf-sess-${i}-ex-${e.ei}-chart" style="display:none;position:relative;height:80px;margin-top:8px"></div>` : ''}
+      ${e.ei != null ? `<div id="perf-sess-${escapeHtml(i)}-ex-${escapeHtml(e.ei)}-chart" style="display:none;position:relative;height:80px;margin-top:8px"></div>` : ''}
     </div>`
 }
 
@@ -2070,11 +2070,11 @@ function _sessionCompareHtml(i, cmp) {
     const verdict = e.verdict ? _SESSION_VERDICTS[e.verdict] : null
     const d = e.setDelta || 0, count = d ? `${d > 0 ? '+' : '−'}${Math.abs(d)} set${Math.abs(d) === 1 ? '' : 's'}` : ''
     // Cardio has no verdict, but a set added or dropped is still news.
-    const verdictHtml = verdict ? `<span class="${verdict[1]}" data-sc-verdict="${e.verdict}">${verdict[0]}${count ? ' · ' + count : ''}</span>` : count ? `<span class="xs-eq" data-sc-count>${count}</span>` : ''
+    const verdictHtml = verdict ? `<span class="${verdict[1]}" data-sc-verdict="${escapeHtml(e.verdict)}">${verdict[0]}${count ? ' · ' + count : ''}</span>` : count ? `<span class="xs-eq" data-sc-count>${count}</span>` : ''
     const sets = e.sets.map(x => {
       const only = x.mark && _SESSION_MARKS[x.mark]
       const change = only ? `<span class="${only[1]}">${only[0]}</span>` : (x.change || []).map(([text, kind]) => `<span class="${_SESSION_CHANGE_CLASS[kind]}">${escapeHtml(text)}</span>`).join('')
-      return `<div class="sc-set" data-sc-set><span>${escapeHtml(x.then ? _setDetailsLine([x.then]) : '–')}</span><span>${escapeHtml(x.now ? _setDetailsLine([x.now]) : '–')}</span><span class="sc-mark" data-sc-mark="${x.mark || ''}">${change}</span></div>`
+      return `<div class="sc-set" data-sc-set><span>${escapeHtml(x.then ? _setDetailsLine([x.then]) : '–')}</span><span>${escapeHtml(x.now ? _setDetailsLine([x.now]) : '–')}</span><span class="sc-mark" data-sc-mark="${escapeHtml(x.mark || '')}">${change}</span></div>`
     }).join('')
     const totals = !e.isCardio && e.thenKg != null && e.nowKg != null && (e.thenKg || e.nowKg) ? `<div class="xs-sub" data-sc-total>Total ${escapeHtml(_sessionTotal(e.thenKg))} → ${escapeHtml(_sessionTotal(e.nowKg))}</div>` : ''
     return _sessionExHtml(i, e, verdictHtml, sets, totals, e.thenDate)
@@ -2287,7 +2287,7 @@ function _weightSheetHtml(clientId, lastKg) {
           <div class="field"><label class="form-label" for="cwf-notes">Note</label><input type="text" id="cwf-notes" class="form-input" placeholder="optional"></div>
         </div>
         <p id="cwf-error" class="pw-error"></p>
-        <button type="button" class="btn btn-primary pw-save" onclick="saveClientWeight('${clientId}')">Save</button>
+        <button type="button" class="btn btn-primary pw-save" onclick="saveClientWeight('${escapeAttr(clientId)}')">Save</button>
       </div>
     </div>`
 }
@@ -2422,7 +2422,7 @@ async function renderProgressWeight(el) {
   // with the change since the last entry. The ids the save and the specs rely on (client-weight-form, cwf-*, wg-*, pw-chart) are unchanged, and so is the chart. (History: until 2026-07-08
   // the "+ Log weight" button called showClientWeightForm on a form that only existed on the dashboards; the form now lives here, as the same markup.)
   const lastKg = logs?.length ? logs[logs.length - 1].weight_kg : null
-  const addWeightBtn = `<div class="pw-head"><h3 class="pw-title">Body weight</h3><button class="btn-primary pw-log-btn" onclick="showClientWeightForm('${clientId}')">+ Log weight</button></div>${_weightSheetHtml(clientId, lastKg)}`
+  const addWeightBtn = `<div class="pw-head"><h3 class="pw-title">Body weight</h3><button class="btn-primary pw-log-btn" onclick="showClientWeightForm('${escapeAttr(clientId)}')">+ Log weight</button></div>${_weightSheetHtml(clientId, lastKg)}`
   // A failed load must not read as "no data" (the empty state below invites the person to start logging again), and
   // a failed CLIENT read must not render a blank goals editor that "Save goals" would write NULLs over. For a solo
   // account this is the ONLY place to log a weight, so the button stays and there is a way to retry.
@@ -2444,7 +2444,7 @@ async function renderProgressWeight(el) {
         </div>
       </div>
       <p id="wg-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:4px 0 0"></p>
-      <button onclick="saveWeightGoals('${clientId}')" class="btn-secondary" style="width:100%">Save goals</button>`
+      <button onclick="saveWeightGoals('${escapeAttr(clientId)}')" class="btn-secondary" style="width:100%">Save goals</button>`
   const hasBothGoals = startingWeightKg != null && goalWeightKg != null
   const goalsCard = linkedBw
     ? `<p class="pb-note" id="wg-linked">Your target comes from your goal: ${fmtWeight(goalWeightKg, { spaced: true })}.</p>`
@@ -4146,7 +4146,7 @@ function _xsHistHtml(st) {
   const rows = st.plotted.slice().reverse()   // newest first; Today, when there is one, leads
   const base = 5 + (st.model.today ? 1 : 0)
   const shown = st.showAll ? rows : rows.slice(0, base)
-  const row = r => `<button type="button" class="xs-row" data-xs-row="${r.key}"${r.key === sel.key ? ' aria-current="true"' : ''} onclick="_xsAct(this,'sel','${r.key}')">` +
+  const row = r => `<button type="button" class="xs-row" data-xs-row="${escapeHtml(r.key)}"${r.key === sel.key ? ' aria-current="true"' : ''} onclick="_xsAct(this,'sel','${escapeAttr(r.key)}')">` +
     `<span class="xs-rt"><span class="xs-date">${escapeHtml(r.key === 'today' ? 'Today · in progress' : _xsDate(r.date, true))}</span>${r.m.volume > 0 ? `<span class="xs-vol">${escapeHtml(_xsInt(_xsKg(r.m.volume)))} ${escapeHtml(_xsUnit())}</span>` : ''}</span>` +
     `<span class="xs-sets">${escapeHtml(r.sets.map(_xsSetText).join(' · '))}</span></button>`
   const more = rows.length > shown.length
@@ -4598,7 +4598,7 @@ async function renderSettings(el) {
             <label class="field-label">Logo</label>
             ${currentLogoUrl ? `
             <div style="margin-bottom:10px">
-              <img id="branding-logo-preview" src="${currentLogoUrl}" alt="Logo" style="height:64px;width:auto;max-width:200px;object-fit:contain;border-radius:var(--radius-sm, 8px);border:1px solid var(--border);padding:8px;background:var(--surface-2)">
+              <img id="branding-logo-preview" src="${escapeHtml(currentLogoUrl)}" alt="Logo" style="height:64px;width:auto;max-width:200px;object-fit:contain;border-radius:var(--radius-sm, 8px);border:1px solid var(--border);padding:8px;background:var(--surface-2)">
             </div>
             <button onclick="removeBrandingLogo()" style="background:none;border:1px solid #ef4444;color:var(--danger-text);padding:5px 12px;border-radius:var(--legacy-radius-7, 7px);font-size:var(--text-md, 12px);font-weight:600;cursor:pointer;margin-bottom:10px">Remove logo</button>
             ` : `
@@ -4764,7 +4764,7 @@ async function renderSettings(el) {
         <div class="card-body" style="padding:12px 20px 16px">
           <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
             <span style="font-size:var(--text-base, 13px);color:var(--text-muted)">Role</span>
-            <span style="font-size:var(--text-base, 13px);font-weight:600;text-transform:capitalize">${profile?.role || '—'}</span>
+            <span style="font-size:var(--text-base, 13px);font-weight:600;text-transform:capitalize">${escapeHtml(profile?.role || '—')}</span>
           </div>
           <div style="display:flex;justify-content:space-between;padding:7px 0">
             <span style="font-size:var(--text-base, 13px);color:var(--text-muted)">Member since</span>

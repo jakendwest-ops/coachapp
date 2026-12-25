@@ -1,8 +1,8 @@
 # Session Context
 
-A point-in-time snapshot, refreshed by hand. For anything time-sensitive run `/hello-claude`, which checks current state.
+A snapshot. For anything time-sensitive run `/hello-claude`, which checks current state.
 
-Snapshot date: 2026-12-24. The longer version of this file is archived verbatim:
+Snapshot date: 2026-12-25. Longer version:
 [archive/session-context-2026-10-05.md](archive/session-context-2026-10-05.md).
 
 ## Project Summary
@@ -29,7 +29,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Immediate Next Actions
 
 1. Jake's phone check of `v2026.12.4`-`9` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
-2. The next audit piece: [Phase 3 step 2](superpowers/plans/2026-12-24-codebase-audit-phases.md).
+2. The next audit piece: [Phase 3 step 3](superpowers/plans/2026-12-24-codebase-audit-phases.md). Step 2 is held for the next release.
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
 
@@ -39,4 +39,4 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 
 ## Requires Validation
 
-A hand-refreshed snapshot; the "Snapshot date" is its only freshness guarantee.
+Refreshed by hand: only as fresh as its date.

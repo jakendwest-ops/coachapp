@@ -112,13 +112,13 @@ async function renderClientPrograms(clientId, el) {
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
         <h2 class="section-title">Assigned plans</h2>
-        <button class="btn-primary" onclick="showAssignProgramModal('${clientId}')">+ Assign plan</button>
+        <button class="btn-primary" onclick="showAssignProgramModal('${escapeAttr(clientId)}')">+ Assign plan</button>
       </div>
       <div class="empty-state">
         <div class="empty-icon">📋</div>
         <div class="empty-title">No plans assigned</div>
         <div class="empty-text">Assign a plan from your library to give this client a structured routine.</div>
-        <button class="btn-primary" onclick="showAssignProgramModal('${clientId}')">+ Assign plan</button>
+        <button class="btn-primary" onclick="showAssignProgramModal('${escapeAttr(clientId)}')">+ Assign plan</button>
       </div>`
     return
   }
@@ -153,7 +153,7 @@ async function renderClientPrograms(clientId, el) {
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h2 class="section-title">Assigned plans</h2>
-      <button class="btn-primary" onclick="showAssignProgramModal('${clientId}')">+ Assign plan</button>
+      <button class="btn-primary" onclick="showAssignProgramModal('${escapeAttr(clientId)}')">+ Assign plan</button>
     </div>
     ${ordered.map(a => {
       const p = a.programs
@@ -166,10 +166,10 @@ async function renderClientPrograms(clientId, el) {
         : a === next ? chip('Next', 'next') : chip(started ? 'Earlier' : 'Upcoming', 'other')
       const when = started ? `Started ${startLabel}` : `Starts ${startLabel}`
       const nextBtn = a === current && !next && nextBlockStart && currentProfile?.role !== 'solo'
-        ? `<button class="btn-primary" data-assign-next-block style="font-size:var(--text-md, 12px);padding:4px 10px" onclick="showAssignProgramModal('${clientId}',{ startDate: '${nextBlockStart}', excludeProgramId: '${escapeAttr(p?.id || '')}', nextBlock: true })">Assign next block</button>`
+        ? `<button class="btn-primary" data-assign-next-block style="font-size:var(--text-md, 12px);padding:4px 10px" onclick="showAssignProgramModal('${escapeAttr(clientId)}',{ startDate: '${nextBlockStart}', excludeProgramId: '${escapeAttr(p?.id || '')}', nextBlock: true })">Assign next block</button>`
         : ''
       return `
-        <div class="card" style="margin-bottom:16px" data-assignment-id="${a.id}">
+        <div class="card" style="margin-bottom:16px" data-assignment-id="${escapeHtml(a.id)}">
           <div class="card-body">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:16px">
               <div>
@@ -180,8 +180,8 @@ async function renderClientPrograms(clientId, el) {
               </div>
               <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap">
                 ${nextBtn}
-                <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px" onclick="showEditStartDateModal('${clientId}','${a.id}','${a.start_date||''}')">Edit date</button>
-                <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;color:var(--danger-text);border-color:var(--danger)" onclick="unassignProgram('${clientId}','${a.id}')">Remove from plan</button>
+                <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px" onclick="showEditStartDateModal('${escapeAttr(clientId)}','${escapeAttr(a.id)}','${escapeAttr(a.start_date||'')}')">Edit date</button>
+                <button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:4px 10px;color:var(--danger-text);border-color:var(--danger)" onclick="unassignProgram('${escapeAttr(clientId)}','${escapeAttr(a.id)}')">Remove from plan</button>
               </div>
             </div>
             ${phases.map((phase, pi) => {
@@ -203,14 +203,14 @@ async function renderClientPrograms(clientId, el) {
                   const sessionSummary = daySessions.map(pw => (cpwMap[pw.id]?.name || 'Session').replace(/ — W\d+/, '')).join(', ')
                   return `
                     <div style="border-top:1px solid var(--border)">
-                      <button onclick="toggleClientPhase('${dayPanelId}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
+                      <button onclick="toggleClientPhase('${escapeAttr(dayPanelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
                         <div style="min-width:0">
                           <div style="font-size:var(--text-md, 12px);font-weight:700;color:var(--accent);letter-spacing:.04em">${_dayHeadingLabel(day)}</div>
                           <div style="font-size:var(--text-base, 13px);font-weight:500;color:var(--text);margin-top:2px">${escapeHtml(sessionSummary)}</div>
                         </div>
-                        <svg id="${dayPanelId}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
+                        <svg id="${escapeHtml(dayPanelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
                       </button>
-                      <div id="${dayPanelId}" style="display:none;padding:0 14px 12px">
+                      <div id="${escapeHtml(dayPanelId)}" style="display:none;padding:0 14px 12px">
                         ${daySessions.map((pw, si) => {
                           const cpw = cpwMap[pw.id]
                           const sessionName = (cpw?.name || 'Session').replace(/ — W\d+/, '')
@@ -221,7 +221,7 @@ async function renderClientPrograms(clientId, el) {
                               ${multi ? `<div style="font-size:var(--text-xs, 10px);font-weight:700;color:var(--accent);letter-spacing:.06em;margin-bottom:4px">SESSION ${si+1}/${daySessions.length}</div>` : ''}
                               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:${exs.length ? '8px' : '0'}">
                                 <span style="font-size:var(--text-base, 13px);font-weight:600">${escapeHtml(sessionName)}</span>
-                                ${templateId ? `<button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:3px 8px;flex-shrink:0" onclick="openTemplate('${templateId}',{backTo:'client',backLabel:'${clientName}',clientId:'${clientId}',clientName:'${clientName}',clientProgramId:'${a.id}'})">Edit</button>` : `<span style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up</span>`}
+                                ${templateId ? `<button class="btn-secondary" style="font-size:var(--text-md, 12px);padding:3px 8px;flex-shrink:0" onclick="openTemplate('${escapeAttr(templateId)}',{backTo:'client',backLabel:'${clientName}',clientId:'${escapeAttr(clientId)}',clientName:'${clientName}',clientProgramId:'${escapeAttr(a.id)}'})">Edit</button>` : `<span style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up</span>`}
                               </div>
                               ${exs.length ? `
                               <div style="padding:6px 8px;background:var(--surface-2);border-radius:6px">
@@ -251,14 +251,14 @@ async function renderClientPrograms(clientId, el) {
 
               return `
                 <div style="margin-bottom:6px;border:1px solid var(--border);border-radius:var(--radius, 10px);overflow:hidden">
-                  <button onclick="toggleClientPhase('${panelId}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
+                  <button onclick="toggleClientPhase('${escapeAttr(panelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--surface-2);border:none;cursor:pointer;text-align:left">
                     <div>
                       <span style="font-size:var(--text-base, 13px);font-weight:700;color:var(--text)">${escapeHtml(phase.name)}</span>
                       <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-left:8px">${_builtWeekCount(allSessions)}w · ${allSessions.length} session${allSessions.length !== 1 ? 's' : ''}</span>
                     </div>
-                    <svg id="${panelId}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
+                    <svg id="${escapeHtml(panelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;transform:rotate(0deg)"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
-                  <div id="${panelId}" style="display:none">
+                  <div id="${escapeHtml(panelId)}" style="display:none">
                     ${!weekNums.length ? NO_SESSIONS_EMPTY_STATE :
                       !showWeeks ? renderDays(weekMap[weekNums[0]], panelId) : weekNums.map(w => `
                       <div style="padding:8px 14px 2px;font-size:var(--text-sm, 11px);font-weight:700;color:var(--accent);background:var(--surface-2);border-top:1px solid var(--border)">WEEK ${w}</div>
@@ -322,19 +322,19 @@ function showAssignProgramModal(clientId, opts = {}) {
       ${opts.blockReview ? `<p data-block-review-note style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 12px">${reviewNote}</p>` : ''}
       <div class="field">
         <label class="field-label">Plan <span style="color:var(--danger-text)">*</span></label>
-        <select class="field-input" id="ap-program" onchange="_refreshMissingOneRMs(this.value,'${targetClientId}','ap-missing-1rm')">
+        <select class="field-input" id="ap-program" onchange="_refreshMissingOneRMs(this.value,'${escapeAttr(targetClientId)}','ap-missing-1rm')">
           <option value="">Select a plan…</option>
         </select>
       </div>
       <div id="ap-missing-1rm"></div>
       <div class="field">
         <label class="field-label">Start date</label>
-        <input class="field-input" id="ap-start" type="date" value="${startValue}"${opts.blockReview ? ` min="${todayStr}"` : ''}>
+        <input class="field-input" id="ap-start" type="date" value="${escapeHtml(startValue)}"${opts.blockReview ? ` min="${todayStr}"` : ''}>
       </div>
       <p class="modal-error" id="ap-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="closeModal('assign-program-modal')">Cancel</button>
-        <button class="btn-primary" id="ap-save-btn" onclick="saveAssignProgram('${targetClientId}')">${opts.blockReview ? 'Confirm' : isSolo ? 'Start this plan' : 'Assign'}</button>
+        <button class="btn-primary" id="ap-save-btn" onclick="saveAssignProgram('${escapeAttr(targetClientId)}')">${opts.blockReview ? 'Confirm' : isSolo ? 'Start this plan' : 'Assign'}</button>
       </div>
     </div>
   `
@@ -928,13 +928,13 @@ function showEditStartDateModal(clientId, assignmentId, currentDate) {
       <div class="modal-body">
         <div class="field">
           <label class="field-label">Plan start date</label>
-          <input class="field-input" type="date" id="esd-date" value="${currentDate}">
+          <input class="field-input" type="date" id="esd-date" value="${escapeHtml(currentDate)}">
         </div>
         <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin-top:8px">Changing the start date shifts all scheduled workouts on the client's calendar.</p>
       </div>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('esd-modal').remove()">Cancel</button>
-        <button class="btn-primary" onclick="saveEditStartDate('${clientId}','${assignmentId}')">Save</button>
+        <button class="btn-primary" onclick="saveEditStartDate('${escapeAttr(clientId)}','${escapeAttr(assignmentId)}')">Save</button>
       </div>
     </div>`
   overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove() })
@@ -973,7 +973,7 @@ async function showAssignProgramToClientModal(programId) {
       ${isSolo ? '' : `
       <div class="field">
         <label class="field-label">Client <span style="color:var(--danger-text)">*</span></label>
-        <select class="field-input" id="apc-client" onchange="_refreshMissingOneRMs('${programId}',this.value,'apc-missing-1rm')"><option value="">Loading…</option></select>
+        <select class="field-input" id="apc-client" onchange="_refreshMissingOneRMs('${escapeAttr(programId)}',this.value,'apc-missing-1rm')"><option value="">Loading…</option></select>
       </div>`}
       <div id="apc-missing-1rm"></div>
       ${isSolo ? '<p class="pgm-replaces" id="apc-replaces" hidden></p>' : ''}
@@ -984,7 +984,7 @@ async function showAssignProgramToClientModal(programId) {
       <p class="modal-error" id="apc-error"></p>
       <div class="modal-footer">
         <button class="btn-secondary" onclick="document.getElementById('apc-modal').remove()">Cancel</button>
-        <button class="btn-primary" id="apc-save-btn" onclick="saveAssignProgramToClient('${programId}','${isSolo ? (window._soloClientId || '') : ''}')">${isSolo ? 'Start this plan' : 'Assign'}</button>
+        <button class="btn-primary" id="apc-save-btn" onclick="saveAssignProgramToClient('${escapeAttr(programId)}','${escapeAttr(isSolo ? (window._soloClientId || '') : '')}')">${isSolo ? 'Start this plan' : 'Assign'}</button>
       </div>
     </div>`
 
@@ -1001,7 +1001,7 @@ async function showAssignProgramToClientModal(programId) {
       if (errEl) errEl.textContent = 'Could not load your clients. Close this and try again.'
       return
     }
-    if (sel) sel.innerHTML = '<option value="">Select client…</option>' + (clients || []).map(c => `<option value="${c.id}">${escapeHtml(c.full_name)}</option>`).join('')
+    if (sel) sel.innerHTML = '<option value="">Select client…</option>' + (clients || []).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.full_name)}</option>`).join('')
   } else if (window._soloClientId) {
     _refreshMissingOneRMs(programId, window._soloClientId, 'apc-missing-1rm')
     _showReplacedPlans(programId)
@@ -1124,7 +1124,7 @@ async function renderPrograms(el) {
     ` : `
       <div class="list">
         ${programs.map(p => `
-          <div class="list-row" onclick="openProgram('${p.id}')">
+          <div class="list-row" onclick="openProgram('${escapeAttr(p.id)}')">
             <div style="width:40px;height:40px;border-radius:var(--radius, 10px);background:rgba(99,102,241,.12);display:flex;align-items:center;justify-content:center;font-size:var(--text-2xl, 18px);flex-shrink:0">📋</div>
             <div class="row-info">
               <div class="row-name">${escapeHtml(p.name)}</div>
@@ -1293,10 +1293,7 @@ async function _buildProgramTemplatePool(templates) {
 function _periodizationLabel(ph) {
   const c = ph.periodization_config
   // The result is interpolated RAW into the phase header (openProgram), and its inputs come from
-  // periodization_config — an UNTYPED jsonb column — so every value is escaped HERE, at the source. The
-  // escaping checker cannot follow a taint across a function return, and this reader aliases the config as `c`
-  // rather than `cfg`, which is how it sat unflagged beside the modal it shares a column with until two
-  // independent reviewers found it (2026-09-20). String() first: escapeHtml(0) alone would return ''.
+  // periodization_config — an UNTYPED jsonb column — so every value is escaped HERE, at the source (2026-09-20).
   const esc = v => escapeHtml(String(v))
   const rpe = _pzBasis(c) === 'rpe'
   if (ph.periodization_type === 'linear') {
@@ -1367,7 +1364,7 @@ async function openProgram(programId) {
       <h1 class="page-title pgm-title">${escapeHtml(program.name)}</h1>
       <button type="button" class="pgm-manage" aria-label="Plan actions" onclick="document.getElementById('program-manage-modal').style.display='flex'">⋯</button>
     </div>
-    <p class="pgm-facts"><b>${phases.length} block${phases.length !== 1 ? 's' : ''}</b> · <b>${totalWeeks} week${totalWeeks !== 1 ? 's' : ''}</b><span id="pgm-facts-sess"></span>${onPlan ? ' · <span class="badge badge-active" data-onplan>On my plan</span>' : ''}</p>
+    <p class="pgm-facts"><b>${phases.length} block${phases.length !== 1 ? 's' : ''}</b> · <b>${escapeHtml(totalWeeks)} week${totalWeeks !== 1 ? 's' : ''}</b><span id="pgm-facts-sess"></span>${onPlan ? ' · <span class="badge badge-active" data-onplan>On my plan</span>' : ''}</p>
     ${program.description ? `<p class="pgm-desc is-clamped" id="pgm-desc">${escapeHtml(program.description)}</p><button type="button" class="pgm-more" id="pgm-more" hidden onclick="togglePgmDesc()">Show more</button>` : ''}
     ${cta ? `<div class="pgm-cta">${cta}</div>` : ''}
     ${phases.length ? `<div class="pgm-tl" id="pgm-tl" role="group" aria-label="The blocks of this plan, as wide as their weeks">${phases.map((ph, i) => _pgmSegHtml(ph, i, openState[ph.id])).join('')}</div>
@@ -1379,7 +1376,7 @@ async function openProgram(programId) {
       ${!phases.length ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px)">No blocks yet. Add the first block to get started.</p>` :
         phases.map((ph, i) => _pgmCardHtml(ph, i, program.id, openState[ph.id])).join('')}
     </div>
-    <button type="button" class="pgm-addph" onclick="showAddPhaseForm('${program.id}')">+ Add block</button>
+    <button type="button" class="pgm-addph" onclick="showAddPhaseForm('${escapeAttr(program.id)}')">+ Add block</button>
 
     <!-- Add/edit phase form -->
     <div id="phase-form" class="modal-overlay" style="display:none"><div class="modal">
@@ -1398,7 +1395,7 @@ async function openProgram(programId) {
       </div>
       <p id="pf-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:0 0 8px"></p>
       <div style="display:flex;gap:8px">
-        <button class="btn btn-primary" style="font-size:var(--text-base, 13px);padding:6px 14px" id="pf-save-btn" onclick="savePhase('${program.id}')">Add block</button>
+        <button class="btn btn-primary" style="font-size:var(--text-base, 13px);padding:6px 14px" id="pf-save-btn" onclick="savePhase('${escapeAttr(program.id)}')">Add block</button>
         <button class="btn-secondary" style="font-size:var(--text-base, 13px);padding:6px 14px" onclick="document.getElementById('phase-form').style.display='none'">Cancel</button>
       </div>
     </div></div>
@@ -1424,7 +1421,7 @@ async function openProgram(programId) {
         <p id="pm-error" style="color:var(--danger-text);font-size:var(--text-md, 12px);margin:0 0 10px"></p>
         <div style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-secondary" onclick="closeProgramModal()">Cancel</button>
-          <button class="btn btn-primary" id="pm-save-btn" onclick="saveProgram('${program.id}')">Save changes</button>
+          <button class="btn btn-primary" id="pm-save-btn" onclick="saveProgram('${escapeAttr(program.id)}')">Save changes</button>
         </div>
       </div>
     </div>
@@ -1440,16 +1437,16 @@ async function openProgram(programId) {
           <button type="button" class="pgm-close" onclick="document.getElementById('program-manage-modal').style.display='none'">Close</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
-          <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';showEditProgramModal('${program.id}','${escapeAttr(program.name)}','${escapeAttr((program.description||''))}')">Edit name and description</button>
-          <button class="btn btn-secondary" onclick="copyProgramWorkoutsToLibrary('${program.id}')" title="Copy every workout in this plan into your reusable Library">Copy workouts to Library</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';showEditProgramModal('${escapeAttr(program.id)}','${escapeAttr(program.name)}','${escapeAttr((program.description||''))}')">Edit name and description</button>
+          <button class="btn btn-secondary" onclick="copyProgramWorkoutsToLibrary('${escapeAttr(program.id)}')" title="Copy every workout in this plan into your reusable Library">Copy workouts to Library</button>
           <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';_openQuickPrefsPopover()">⚙ Units and preferences</button>
           ${program.is_personal
             ? (window._masterAccount /* the copy lands in the COACHING pool: a native solo has no coaching view to list, open or delete it — bugs/2026-09-06-copy-to-coaching-creates-an-undeletable-orphan-for-a-solo-user */
-                ? `<button class="btn btn-secondary" onclick="copyProgramToCoaching('${program.id}')" title="Make a coaching copy you can assign to clients">Copy to coaching plans</button>`
+                ? `<button class="btn btn-secondary" onclick="copyProgramToCoaching('${escapeAttr(program.id)}')" title="Make a coaching copy you can assign to clients">Copy to coaching plans</button>`
                 : '')
-            : (window._soloClientId && currentProfile?.role !== 'solo' ? `<button class="btn btn-secondary" onclick="moveProgramToPersonal('${program.id}')" title="Move into your Personal view — no longer assignable to clients">Move to Personal</button>` : '')}
-          ${onPlan ? `<button class="btn btn-secondary" data-remove-from-plan onclick="document.getElementById('program-manage-modal').style.display='none';removeFromMyPlan('${program.id}')">Remove from my plan</button>` : ''}
-          <button class="btn btn-secondary pgm-danger-text" onclick="deleteProgram('${program.id}')">Delete plan</button>
+            : (window._soloClientId && currentProfile?.role !== 'solo' ? `<button class="btn btn-secondary" onclick="moveProgramToPersonal('${escapeAttr(program.id)}')" title="Move into your Personal view — no longer assignable to clients">Move to Personal</button>` : '')}
+          ${onPlan ? `<button class="btn btn-secondary" data-remove-from-plan onclick="document.getElementById('program-manage-modal').style.display='none';removeFromMyPlan('${escapeAttr(program.id)}')">Remove from my plan</button>` : ''}
+          <button class="btn btn-secondary pgm-danger-text" onclick="deleteProgram('${escapeAttr(program.id)}')">Delete plan</button>
         </div>
       </div>
     </div>`
@@ -1540,7 +1537,7 @@ function _pgmOpenState(programId, phases, currentId) {
 function _pgmSegHtml(ph, i, open) {
   const weeks = Math.max(1, Number(ph.duration_weeks) || 1)
   const name = escapeHtml(`Block ${i + 1}, ${ph.name}, ${weeks} week${weeks !== 1 ? 's' : ''}`)
-  return `<button type="button" class="pgm-seg ${_pgmPhaseMethod(ph)}" style="flex:${weeks}" aria-pressed="${!!open}" aria-label="${name}" onclick="jumpToPhase('${ph.id}')"><span>${escapeHtml(ph.name)} · ${weeks} wk</span></button>`
+  return `<button type="button" class="pgm-seg ${escapeHtml(_pgmPhaseMethod(ph))}" style="flex:${weeks}" aria-pressed="${!!open}" aria-label="${name}" onclick="jumpToPhase('${escapeAttr(ph.id)}')"><span>${escapeHtml(ph.name)} · ${weeks} wk</span></button>`
 }
 
 // A phase card. Closed it is one line - number, name, weeks, sessions a week, method chip - and nothing else is in the DOM; open
@@ -1550,7 +1547,7 @@ function _pgmCardHtml(ph, i, programId, open) {
   const weeks = Math.max(1, Number(ph.duration_weeks) || 1)
   const method = _pgmPhaseMethod(ph)
   const label = _periodizationLabel(ph)
-  const chip = label ? `<span class="pgm-chip ${method}">${label}</span>` : ''
+  const chip = label ? `<span class="pgm-chip ${escapeHtml(method)}">${label}</span>` : ''
   const now = ph.id === window._pgmNowId ? '<span class="pgm-now" title="The block your plan is in this week">Now</span>' : ''
   const sess = _pgmSessionsText(_pgmWeek1Count(ph.id))
   // Add / Edit periodisation lives in the phase's ⋯ since 2026-11-08 (it changes the whole phase); Generate weeks stays on the screen, as the step
@@ -1558,17 +1555,17 @@ function _pgmCardHtml(ph, i, programId, open) {
   const per = weeks > 1 && ph.periodization_type ? `
       <div class="pgm-per">
         <p class="pgm-gen">Weeks 2–${weeks} follow Week 1. After you change Week 1, press Generate weeks to rebuild them.</p>
-        <button type="button" class="btn-primary pgm-sbtn" onclick="generatePhasePeriodization('${ph.id}','${programId}')">Generate weeks</button>
+        <button type="button" class="btn-primary pgm-sbtn" onclick="generatePhasePeriodization('${escapeAttr(ph.id)}','${escapeAttr(programId)}')">Generate weeks</button>
       </div>` : ''
   const noPer = weeks > 1 && !ph.periodization_type ? '<span>· no periodisation</span>' : ''
-  return `<section class="pgm-ph${open ? ' is-open' : ''}" id="ph-${ph.id}">
-    <button type="button" class="pgm-ph-h" aria-expanded="${!!open}" aria-controls="pgm-body-${ph.id}" onclick="togglePhaseCard('${ph.id}')">
-      <span class="pgm-num ${method}">${i + 1}</span>
-      <span class="pgm-ph-t"><b>${escapeHtml(ph.name)}</b><small>${now}<span>${weeks} week${weeks !== 1 ? 's' : ''}</span><span id="pgm-sess-${ph.id}">${sess}</span>${noPer}${chip}</small></span>
+  return `<section class="pgm-ph${open ? ' is-open' : ''}" id="ph-${escapeHtml(ph.id)}">
+    <button type="button" class="pgm-ph-h" aria-expanded="${!!open}" aria-controls="pgm-body-${escapeHtml(ph.id)}" onclick="togglePhaseCard('${escapeAttr(ph.id)}')">
+      <span class="pgm-num ${escapeHtml(method)}">${i + 1}</span>
+      <span class="pgm-ph-t"><b>${escapeHtml(ph.name)}</b><small>${now}<span>${weeks} week${weeks !== 1 ? 's' : ''}</span><span id="pgm-sess-${escapeHtml(ph.id)}">${sess}</span>${noPer}${chip}</small></span>
       <svg class="pgm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
-    <button type="button" class="pgm-ph-menu" aria-label="Actions for ${escapeHtml(ph.name)}" onclick="openPhaseMenu('${programId}','${ph.id}')">⋯</button>
-    ${open ? `<div class="pgm-ph-body" id="pgm-body-${ph.id}">${per}<div id="phase-workouts-${ph.id}"><div class="pgm-loading">Loading workouts…</div></div></div>` : ''}
+    <button type="button" class="pgm-ph-menu" aria-label="Actions for ${escapeHtml(ph.name)}" onclick="openPhaseMenu('${escapeAttr(programId)}','${escapeAttr(ph.id)}')">⋯</button>
+    ${open ? `<div class="pgm-ph-body" id="pgm-body-${escapeHtml(ph.id)}">${per}<div id="phase-workouts-${escapeHtml(ph.id)}"><div class="pgm-loading">Loading workouts…</div></div></div>` : ''}
   </section>`
 }
 
@@ -1657,7 +1654,7 @@ function _renderPhaseBody(phaseId) {
   const el = document.getElementById(`phase-workouts-${phaseId}`)
   const d = window._builderWeekData?.[phaseId]
   if (el && !d && /** @type {any} */ (window)._builderWeekFailed?.[phaseId]) {
-    el.innerHTML = `${_couldntLoadHtml('these workouts')}<div style="text-align:center;padding-bottom:16px"><button type="button" class="btn-secondary pgm-sbtn" data-plan-retry onclick="_retryPlanWeeks('${phaseId}')">Try again</button></div>`
+    el.innerHTML = `${_couldntLoadHtml('these workouts')}<div style="text-align:center;padding-bottom:16px"><button type="button" class="btn-secondary pgm-sbtn" data-plan-retry onclick="_retryPlanWeeks('${escapeAttr(phaseId)}')">Try again</button></div>`
     return
   }
   if (!el || !d) return
@@ -1670,12 +1667,12 @@ function _renderPhaseBody(phaseId) {
     // WEEK 3" instead of "WEEK 1 / WEEK 2". data-week/onclick still carry the real value, which is
     // what _selectBuilderWeek needs to look up the right entry in byWeek. Numbers only since 2026-11-08 (the row is headed "Week"),
     // in a grid that wraps, so a long phase never runs off the edge.
-    ? `<div class="week-tabs">${weekNums.map(w => `<button class="week-tab" data-phase="${phaseId}" data-week="${w}" aria-selected="${w === active}" aria-label="Week ${weekNums.indexOf(w) + 1}" onclick="_selectBuilderWeek('${phaseId}',${w})">${weekNums.indexOf(w) + 1}</button>`).join('')}</div>`
+    ? `<div class="week-tabs">${weekNums.map(w => `<button class="week-tab" data-phase="${escapeHtml(phaseId)}" data-week="${w}" aria-selected="${w === active}" aria-label="Week ${weekNums.indexOf(w) + 1}" onclick="_selectBuilderWeek('${escapeAttr(phaseId)}',${w})">${weekNums.indexOf(w) + 1}</button>`).join('')}</div>`
     : ''
   // Only the active week's grid is in the DOM at once — keeps the day/add/remove controls unambiguous
   // (one set on screen) and avoids duplicating a whole phase's grid per week.
   const note = _pgmWeeksNote(Object.keys(d.byWeek).map(Number), d.phase?.duration_weeks)
-  el.innerHTML = `<div class="pgm-wk-head"><span class="pgm-wk-l">${tabsHtml ? 'Week' : 'Week 1'}</span><span class="pgm-wk-actions" id="pgm-wk-actions-${phaseId}">${_pgmWeekActionsHtml(phaseId, d, active)}</span></div>${tabsHtml ? `<div class="pgm-wk">${tabsHtml}</div>` : ''}${note ? `<p class="pgm-wk-note" data-weeks-note style="margin:4px 0 8px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(note)}</p>` : ''}<div class="bw-week" id="phase-week-${phaseId}" data-phase="${phaseId}">${renderPhaseWeekGrid(d.phase, active, d.byWeek[active] || [])}</div>`
+  el.innerHTML = `<div class="pgm-wk-head"><span class="pgm-wk-l">${tabsHtml ? 'Week' : 'Week 1'}</span><span class="pgm-wk-actions" id="pgm-wk-actions-${escapeHtml(phaseId)}">${_pgmWeekActionsHtml(phaseId, d, active)}</span></div>${tabsHtml ? `<div class="pgm-wk">${tabsHtml}</div>` : ''}${note ? `<p class="pgm-wk-note" data-weeks-note style="margin:4px 0 8px;font-size:var(--text-md, 12px);color:var(--text-muted)">${escapeHtml(note)}</p>` : ''}<div class="bw-week" id="phase-week-${escapeHtml(phaseId)}" data-phase="${escapeHtml(phaseId)}">${renderPhaseWeekGrid(d.phase, active, d.byWeek[active] || [])}</div>`
 }
 
 // "Try again" on a block whose workouts did not load. When the plan opened they were all asked for at once and failed together, so every block that failed is asked for
@@ -1749,7 +1746,7 @@ function openPhaseMenu(programId, phaseId) {
 function _pgmWeekActionsHtml(phaseId, d, week) {
   if (!d || week == null || !(d.byWeek[week] || []).length) return ''
   const w = Number(week)
-  return `<button type="button" class="pgm-dots" aria-label="Actions for this week" onclick="openWeekMenu('${phaseId}',${w})">⋯</button>`
+  return `<button type="button" class="pgm-dots" aria-label="Actions for this week" onclick="openWeekMenu('${escapeAttr(phaseId)}',${w})">⋯</button>`
 }
 
 // Switching week tabs repaints only the grid, so the ⋯ is redone with it: the week switched to may have nothing in it.
@@ -1879,10 +1876,10 @@ guardReentry('saveProgram')   // it writes the plan and, for solo, its first blo
 function _assignBtnHtml(program, mine) {
   if (currentProfile?.role === 'solo') {
     if (_pgmOnMyPlan(mine)) return ''
-    return `<button class="btn btn-primary" onclick="showAssignProgramToClientModal('${program.id}')">Start this plan</button>`
+    return `<button class="btn btn-primary" onclick="showAssignProgramToClientModal('${escapeAttr(program.id)}')">Start this plan</button>`
   }
   if (program.is_personal) return ''
-  return `<button class="btn btn-primary" onclick="showAssignProgramToClientModal('${program.id}')">Assign to client</button>`
+  return `<button class="btn btn-primary" onclick="showAssignProgramToClientModal('${escapeAttr(program.id)}')">Assign to client</button>`
 }
 
 // Is this program on the solo viewer's own plan? `mine` is their assignment of it (null when none; { error } when the lookup failed, which keeps the
@@ -2461,19 +2458,19 @@ function renderPeriodizationBody(durationWeeks) {
   // a stored `foo" onmouseover="…` broke out of value="" and landed a live handler on the input, and even a
   // plain quote in a reps string truncated the field). Each cfg.* reaching an attribute goes through
   // escapeHtml(String(...)) — escapeHtml, NOT escapeAttr, which is only for a JS string inside a handler —
-  // and check-escaping.mjs now treats `cfg.` as free text. Conditionals are computed here, once, so the
+  // and check-escaping.mjs refuses one that does not. Conditionals are computed here, once, so the
   // template interpolates a constant rather than a cfg expression.
   const cfg = window._pzConfig || {}
   const deloadOn = !!cfg.deloadWeek
   const tierDefault = { heavy: 85, moderate: 70, light: 55 }
-  const tog = (label, val) => `<button type="button" onclick="setPeriodizationType('${val}',${durationWeeks})" style="padding:6px 14px;font-size:12px;font-weight:700;border-radius:6px;border:1px solid ${type===val?'var(--accent)':'var(--border-strong)'};background:${type===val?'var(--accent)':'transparent'};color:${type===val?'var(--on-accent)':'var(--text-muted)'};cursor:pointer">${label}</button>`
+  const tog = (label, val) => `<button type="button" onclick="setPeriodizationType('${val}',${Number(durationWeeks)})" style="padding:6px 14px;font-size:12px;font-weight:700;border-radius:6px;border:1px solid ${type===val?'var(--accent)':'var(--border-strong)'};background:${type===val?'var(--accent)':'transparent'};color:${type===val?'var(--on-accent)':'var(--text-muted)'};cursor:pointer">${label}</button>`
 
   // The RPE method's fields (2026-10-04). Same rule as everything above: each cfg.* reaching an attribute is escaped. The ids are
   // new (pz-start-rpe, pz-end-rpe, pz-deload-rpe, pz-tier-<t>-rpe); the deload checkbox and week keep the % side's ids because only
   // one side is ever on screen. Neither method has a Reps box any more (removed 2026-10-04, Jake: "remove"): it was saved but never applied
   // to a generated week - only a tier's %1RM / RPE is read (_computePeriodizedPct / _computePeriodizedRpe).
   const rpeDefault = { heavy: 9, moderate: 8, light: 7 }
-  const how = (label, val) => `<button type="button" id="pz-basis-${val}" aria-pressed="${val === _pzW._pzMethod}" onclick="setPeriodizationBasis('${val}',${durationWeeks})">${label}</button>`
+  const how = (label, val) => `<button type="button" id="pz-basis-${val}" aria-pressed="${val === _pzW._pzMethod}" onclick="setPeriodizationBasis('${val}',${Number(durationWeeks)})">${label}</button>`
   const kgUnit = _pzUnit()
   // A saved step goes through the weight helpers, so an unchanged Save returns the stored kg exactly (2.5 kg shown as 5.5 lb must not come back as 2.4948). What was typed in this dialog wins over it.
   const savedStep = _pzNum(cfg.stepKg), shownStep = cfg.stepShown
@@ -2489,10 +2486,10 @@ function renderPeriodizationBody(durationWeeks) {
         </label>
       </div>
       <div id="pz-deload-fields" style="display:${deloadOn ? 'grid' : 'none'};grid-template-columns:minmax(0,1fr);gap:10px">
-        <div class="field"><label class="field-label" for="pz-deload-week">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${durationWeeks}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
+        <div class="field"><label class="field-label" for="pz-deload-week">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${escapeHtml(durationWeeks)}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
       </div>`
   const rpeLinear = `
-      <p class="pz-help">The RPE target steps evenly from the start to the end across ${durationWeeks} weeks, in half points. Every set in Week 1 that has an RPE or a RIR is regenerated per week (a RIR converts: RIR = 10 − RPE) — weight, reps, rest and tempo stay exactly as you set them.</p>
+      <p class="pz-help">The RPE target steps evenly from the start to the end across ${escapeHtml(durationWeeks)} weeks, in half points. Every set in Week 1 that has an RPE or a RIR is regenerated per week (a RIR converts: RIR = 10 − RPE) — weight, reps, rest and tempo stay exactly as you set them.</p>
       <div class="pz-grid2">
         <div class="field"><label class="field-label" for="pz-start-rpe">Start RPE</label><input class="field-input" id="pz-start-rpe" type="number" min="1" max="10" step="0.5" value="${escapeHtml(String(cfg.startRpe ?? 7))}"></div>
         <div class="field"><label class="field-label" for="pz-end-rpe">End RPE</label><input class="field-input" id="pz-end-rpe" type="number" min="1" max="10" step="0.5" value="${escapeHtml(String(cfg.endRpe ?? 9))}"></div>
@@ -2504,7 +2501,7 @@ function renderPeriodizationBody(durationWeeks) {
         </label>
       </div>
       <div id="pz-deload-fields" style="display:${deloadOn ? 'grid' : 'none'};grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field"><label class="field-label" for="pz-deload-week">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${durationWeeks}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
+        <div class="field"><label class="field-label" for="pz-deload-week">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${escapeHtml(durationWeeks)}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
         <div class="field"><label class="field-label" for="pz-deload-rpe">Deload RPE</label><input class="field-input" id="pz-deload-rpe" type="number" min="1" max="10" step="0.5" value="${escapeHtml(String(cfg.deloadRpe ?? 6))}"></div>
       </div>`
   const rpeUndulating = `
@@ -2528,7 +2525,7 @@ function renderPeriodizationBody(durationWeeks) {
       <div style="display:flex;gap:6px">${tog('None', '')}${tog('Linear', 'linear')}${tog('Undulating', 'undulating')}</div>
     </div>`}
     ${type === 'linear' && pct ? `
-      <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:4px 0 10px">Intensity steps evenly from the start % to the end % across ${durationWeeks} weeks. Every %1RM set in Week 1 is regenerated per week — reps, rest and tempo stay exactly as you set them.</p>
+      <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:4px 0 10px">Intensity steps evenly from the start % to the end % across ${escapeHtml(durationWeeks)} weeks. Every %1RM set in Week 1 is regenerated per week — reps, rest and tempo stay exactly as you set them.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div class="field"><label class="field-label">Start %1RM</label><input class="field-input" id="pz-start" type="number" min="1" max="100" value="${escapeHtml(String(cfg.startPct ?? 65))}"></div>
         <div class="field"><label class="field-label">End %1RM</label><input class="field-input" id="pz-end" type="number" min="1" max="100" value="${escapeHtml(String(cfg.endPct ?? 85))}"></div>
@@ -2540,7 +2537,7 @@ function renderPeriodizationBody(durationWeeks) {
         </label>
       </div>
       <div id="pz-deload-fields" style="display:${deloadOn ? 'grid' : 'none'};grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field"><label class="field-label">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${durationWeeks}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
+        <div class="field"><label class="field-label">Deload week #</label><input class="field-input" id="pz-deload-week" type="number" min="2" max="${escapeHtml(durationWeeks)}" value="${escapeHtml(String(cfg.deloadWeek || Math.min(durationWeeks, 4)))}"></div>
         <div class="field"><label class="field-label">Deload %1RM</label><input class="field-input" id="pz-deload-pct" type="number" min="1" max="100" value="${escapeHtml(String(cfg.deloadPct ?? 50))}"></div>
       </div>
     ` : ''}
@@ -2582,7 +2579,7 @@ async function loadDayTierAssignment(phaseId) {
   el.innerHTML = pws.map(pw => `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
       <span style="font-size:var(--text-md, 12px)">${escapeHtml(pw.day_label)} — ${escapeHtml(pw.workout_templates?.name || 'Untitled')}</span>
-      <select class="field-input" style="width:120px;padding:4px 8px;font-size:var(--text-xl, 16px)" onchange="_pzTierChange('${pw.id}', this.value)">
+      <select class="field-input" style="width:120px;padding:4px 8px;font-size:var(--text-xl, 16px)" onchange="_pzTierChange('${escapeAttr(pw.id)}', this.value)">
         <option value="heavy" ${tierOf(pw) === 'heavy' ? 'selected' : ''}>Heavy</option>
         <option value="moderate" ${tierOf(pw) === 'moderate' ? 'selected' : ''}>Moderate</option>
         <option value="light" ${tierOf(pw) === 'light' ? 'selected' : ''}>Light</option>
@@ -3274,8 +3271,8 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
     const name = pw.workout_templates?.name || 'Unknown'
     const n = (pw.workout_templates?.workout_template_exercises || []).length
     return `<div class="pwk-slot${pw.id === openId ? ' is-open' : ''}">
-      <div class="pwk-slot-head" data-pw="${pw.id}" role="button" tabindex="0" aria-expanded="${pw.id === openId}" onclick="_toggleBuilderSlot('${pw.id}','${phase.id}',${weekNum})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_toggleBuilderSlot('${pw.id}','${phase.id}',${weekNum})}">
-        ${pw.tier ? `<span class="pwk-tier" style="color:${tierColor[pw.tier]}">${pw.tier[0].toUpperCase()}</span>` : ''}
+      <div class="pwk-slot-head" data-pw="${escapeHtml(pw.id)}" role="button" tabindex="0" aria-expanded="${pw.id === openId}" onclick="_toggleBuilderSlot('${escapeAttr(pw.id)}','${escapeAttr(phase.id)}',${Number(weekNum)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();_toggleBuilderSlot('${escapeAttr(pw.id)}','${escapeAttr(phase.id)}',${Number(weekNum)})}">
+        ${pw.tier ? `<span class="pwk-tier" style="color:${tierColor[pw.tier]}">${escapeHtml(pw.tier[0].toUpperCase())}</span>` : ''}
         ${multi ? `<span class="pwk-ampm">${pw.session_order === 2 ? 'PM' : 'AM'}</span>` : ''}
         <span class="pwk-slot-name">${escapeHtml(name)}<small class="pwk-slot-n">${n} exercise${n === 1 ? '' : 's'}</small></span>
         <svg class="pwk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
@@ -3300,9 +3297,9 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
     return `<div class="pwk-detail">
       ${exHtml}
       <div class="pwk-slot-actions">
-        <button type="button" class="btn btn-secondary pwk-open" onclick="_editPhaseWorkout('${pw.template_id}','${pw.id}')">Open workout</button>
-        <button type="button" class="btn btn-secondary pwk-close" onclick="_toggleBuilderSlot('${pw.id}','${phase.id}',${weekNum})">Close</button>
-        <button type="button" class="pgm-dots" aria-label="More for this workout" onclick="openSlotMenu('${pw.id}','${phase.id}',${weekNum})">⋯</button>
+        <button type="button" class="btn btn-secondary pwk-open" onclick="_editPhaseWorkout('${escapeAttr(pw.template_id)}','${escapeAttr(pw.id)}')">Open workout</button>
+        <button type="button" class="btn btn-secondary pwk-close" onclick="_toggleBuilderSlot('${escapeAttr(pw.id)}','${escapeAttr(phase.id)}',${Number(weekNum)})">Close</button>
+        <button type="button" class="pgm-dots" aria-label="More for this workout" onclick="openSlotMenu('${escapeAttr(pw.id)}','${escapeAttr(phase.id)}',${Number(weekNum)})">⋯</button>
       </div>
     </div>`
   }
@@ -3325,7 +3322,7 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
         const openHere = daySessions.find(pw => pw.id === openId)
         return `<div class="pwk-day${daySessions.length ? '' : ' is-empty'}">
           <div class="pwk-dow">${label}</div>
-          ${daySessions.length ? daySessions.map(pw => slotHtml(pw, multi)).join('') : `<span class="pwk-rest">Rest</span><button type="button" class="pwk-add pwg-add" data-phase="${phase.id}" data-day="${dayNum}" data-session="1" data-week="${weekNum}" aria-label="Add a workout on ${label[0] + label.slice(1).toLowerCase()}" onclick="_openWorkoutPicker('${phase.id}',${dayNum},1,${weekNum})">+ Add</button>`}
+          ${daySessions.length ? daySessions.map(pw => slotHtml(pw, multi)).join('') : `<span class="pwk-rest">Rest</span><button type="button" class="pwk-add pwg-add" data-phase="${escapeHtml(phase.id)}" data-day="${dayNum}" data-session="1" data-week="${escapeHtml(weekNum)}" aria-label="Add a workout on ${label[0] + label.slice(1).toLowerCase()}" onclick="_openWorkoutPicker('${escapeAttr(phase.id)}',${dayNum},1,${Number(weekNum)})">+ Add</button>`}
         </div>${openHere ? detailHtml(openHere) : ''}`
       }).join('')}
     </div>`
@@ -3529,14 +3526,14 @@ function showDuplicateWeekModal(phaseId, sourceWeek) {
   overlay.className = 'modal-overlay'
   overlay.id = 'dup-week-modal'
   overlay.onclick = e => { if (e.target === overlay) closeModal('dup-week-modal') }
-  const chip = (c) => `<button class="btn btn-secondary" style="flex:1;min-height:44px" onclick="duplicatePhaseWeekTimes('${phaseId}',${sourceWeek},${c})">${c}×</button>`
+  const chip = (c) => `<button class="btn btn-secondary" style="flex:1;min-height:44px" onclick="duplicatePhaseWeekTimes('${escapeAttr(phaseId)}',${Number(sourceWeek)},${c})">${c}×</button>`
   overlay.innerHTML = `
     <div class="modal" style="max-width:340px">
       <div class="modal-header">
-        <h2 class="modal-title">Duplicate Week ${sourceWeek}</h2>
+        <h2 class="modal-title">Duplicate Week ${escapeHtml(sourceWeek)}</h2>
         <button class="modal-close" onclick="closeModal('dup-week-modal')">✕</button>
       </div>
-      <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:0 0 14px">Adds copies of Week ${sourceWeek} to the end of the block, extending it as needed.</p>
+      <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:0 0 14px">Adds copies of Week ${escapeHtml(sourceWeek)} to the end of the block, extending it as needed.</p>
       <div style="display:flex;gap:8px">${[1, 2, 3, 4].map(chip).join('')}</div>
     </div>`
   mountModal(overlay)
@@ -3727,7 +3724,7 @@ function _renderWorkoutPickerResults(query) {
   // duplicates all three are identical, which is exactly what Jake hit (2026-07-22). The usage line
   // is the discriminator that survives that case: it says WHICH copy this is.
   const rowHtml = t => `
-    <div onclick="_pickWorkout('${t.id}')" style="padding:12px 4px;border-bottom:1px solid var(--border);cursor:pointer;min-height:44px">
+    <div onclick="_pickWorkout('${escapeAttr(t.id)}')" style="padding:12px 4px;border-bottom:1px solid var(--border);cursor:pointer;min-height:44px">
       <div style="font-size:var(--text-lg, 14px);font-weight:600">${escapeHtml(t.name)}</div>
       ${t.description ? `<div style="font-size:var(--text-md, 12px);color:var(--text-muted);margin-top:2px">${escapeHtml(t.description)}</div>` : ''}
       ${t._exPreview ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:3px">${escapeHtml(t._exPreview)}</div>` : '<div style="font-size:11px;color:var(--text-muted);margin-top:3px;font-style:italic">No exercises yet</div>'}

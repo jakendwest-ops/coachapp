@@ -789,12 +789,16 @@ function fmtJumpHeight(cm, { spaced = false } = {}) {
 // units card and the new quick-prefs popover (below) both write through one place instead of
 // duplicating the update/overwrite logic. Returns the Supabase error (or null) so each caller can
 // show its own inline success/failure message in whatever shape it already uses.
+// The units as one of the words the app knows, whatever was stored or picked. They are printed beside every weight, so nothing else may get in here.
+function _unitPrefsFrom(weight, jumpHeight, cardioDistance) {
+  return { weight: weight === 'lb' ? 'lb' : 'kg', jumpHeight: jumpHeight === 'in' ? 'in' : 'cm', cardioDistance: cardioDistance === 'mi' ? 'mi' : 'km' }
+}
 async function _saveUnitPrefs(weight, jumpHeight, cardioDistance) {
   const { error } = await db.from('profiles').update({
     weight_unit: weight, jump_height_unit: jumpHeight, cardio_distance_unit: cardioDistance
   }).eq('id', currentUser.id)
   // No page reload needed — every render function reads window._unitPrefs fresh on each render.
-  if (!error) window._unitPrefs = { weight, jumpHeight, cardioDistance }
+  if (!error) window._unitPrefs = _unitPrefsFrom(weight, jumpHeight, cardioDistance)
   return error
 }
 
@@ -979,9 +983,9 @@ function parseClock(str) {
   return parts.reduce((t, n) => t * 60 + n, 0)
 }
 
-/** Anything in, safe HTML text out; falsy (null/undefined/''/0) gives ''.  @param {unknown} str  @returns {string} */
+/** Anything in, safe HTML text out. Nothing (null, undefined, '', false, NaN) gives ''; a real 0 stays "0".  @param {unknown} str  @returns {string} */
 function escapeHtml(str) {
-  if (!str) return ''
+  if (!str && str !== 0) return ''
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
 }
 
@@ -997,7 +1001,7 @@ function escapeHtml(str) {
 // which closes the HTML attribute itself and allows an injected event handler.
 /** @param {unknown} str  @returns {string} */
 function escapeAttr(str) {
-  if (!str) return ''
+  if (!str && str !== 0) return ''
   // Newlines too: a raw newline inside a JS string literal in an inline handler is a SyntaxError and
   // breaks the handler. (No injection risk — the quotes and angle brackets are already neutralised —
   // but a textarea-sourced value like a program description can contain them.)
@@ -1370,11 +1374,7 @@ async function loadUserInfo() {
 
   if (error) log.error('loadUserInfo', 'profile fetch failed', error)
   currentProfile = data
-  window._unitPrefs = {
-    weight: data?.weight_unit || 'kg',
-    jumpHeight: data?.jump_height_unit || 'cm',
-    cardioDistance: data?.cardio_distance_unit || 'km',
-  }
+  window._unitPrefs = _unitPrefsFrom(data?.weight_unit, data?.jump_height_unit, data?.cardio_distance_unit)
   window._weeklyTarget = error ? null : await targetRead
 
   // If profile has no role (invited client whose profile row may have been created without role),
@@ -1489,7 +1489,7 @@ function _applyBrandingToSidebar() {
   if (b.logoUrl) {
     brand.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 0">
-        <img src="${b.logoUrl}" alt="${escapeHtml(b.businessName) || 'Logo'}" style="height:52px;width:auto;max-width:160px;object-fit:contain;border-radius:6px">
+        <img src="${escapeHtml(b.logoUrl)}" alt="${escapeHtml(b.businessName) || 'Logo'}" style="height:52px;width:auto;max-width:160px;object-fit:contain;border-radius:6px">
         <span style="font-size:var(--text-2xs, 9px);color:var(--text-muted);font-weight:600;letter-spacing:.06em;text-transform:uppercase">powered by CoachApp</span>
       </div>`
   } else if (b.businessName) {
