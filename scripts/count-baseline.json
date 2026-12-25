@@ -25,13 +25,13 @@
     "toLocaleDateString(": {
       "pattern": "toLocaleDateString\\(",
       "scope": "js",
-      "count": 20,
+      "count": 19,
       "why": "Ten distinct option shapes across 36 sites, which is why dates render inconsistently between pages. Phase 3 introduces fmtDateGB(dateStr, shape)."
     },
     "role === 'solo'": {
       "pattern": "role === 'solo'",
       "scope": "js",
-      "count": 33,
+      "count": 30,
       "why": "The solo role test, inlined 38 times in CODE (comments stripped). Every one is a place a future _isSolo() change would have to be repeated -- and solo scoping is this project's most-shipped bug class (four separate coach_id/solo bugs). Phase 3 adds _isSolo()."
     },
     "weight truthy test": {
@@ -43,7 +43,7 @@
     "typeof shield": {
       "pattern": "typeof\\s+[A-Za-z_$][\\w$]*\\s*!==\\s*'undefined'",
       "scope": "js",
-      "count": 5,
+      "count": 1,
       "why": "A load-order shield. It does not throw -- it quietly yields the fallback, so the symptom is an empty list or a missing colour with no error anywhere. Phase 5 hoists the declarations and deletes these."
     },
     "waitForTimeout(": {

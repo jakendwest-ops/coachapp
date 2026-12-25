@@ -125,7 +125,7 @@ async function renderClientPrograms(clientId, el) {
 
   const cpIds = assignments.map(a => a.id)
   const { data: cpwRows, error: cpwErr } = await db.from('client_program_workouts')
-    .select('client_program_id, program_phase_workout_id, workout_template_id, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))')
+    .select('client_program_id, program_phase_workout_id, workout_template_id, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets, sets_json))')
     .in('client_program_id', cpIds)
   // Drawn without these, every session read "Not set up".
   if (cpwErr) { log.error('renderClientPrograms', 'client workouts fetch failed', cpwErr); el.innerHTML = _couldntLoadHtml("this client's plans"); return }
@@ -186,21 +186,19 @@ async function renderClientPrograms(clientId, el) {
             </div>
             ${phases.map((phase, pi) => {
               const allSessions = [...(phase.program_phase_workouts || [])].sort((x, y) => x.week_number - y.week_number || x.day_of_week - y.day_of_week || x.session_order - y.session_order)
-              const weekMap = {}
-              allSessions.forEach(pw => { (weekMap[pw.week_number || 1] = weekMap[pw.week_number || 1] || []).push(pw) })
+              const weekMap = _sessionsByWeek(allSessions)
               const weekNums = Object.keys(weekMap).map(Number).sort((a, b) => a - b)
               const showWeeks = weekNums.length > 1
               const panelId = `phase-panel-${a.id}-${pi}`
 
               const renderDays = (sessions, idPrefix) => {
-                const dayMap = {}
-                sessions.forEach(pw => { (dayMap[pw.day_of_week] = dayMap[pw.day_of_week] || []).push(pw) })
+                const dayMap = _sessionsByDay(sessions)
                 const days = Object.keys(dayMap).map(Number).sort((a,b) => a - b)
                 return days.map(day => {
                   const daySessions = dayMap[day]
                   const multi = daySessions.length > 1
                   const dayPanelId = `${idPrefix}-d${day}`
-                  const sessionSummary = daySessions.map(pw => (cpwMap[pw.id]?.name || 'Session').replace(/ — W\d+/, '')).join(', ')
+                  const sessionSummary = daySessions.map(pw => _wkWeekless(cpwMap[pw.id]?.name || 'Session')).join(', ')
                   return `
                     <div style="border-top:1px solid var(--border)">
                       <button onclick="toggleClientPhase('${escapeAttr(dayPanelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
@@ -213,7 +211,7 @@ async function renderClientPrograms(clientId, el) {
                       <div id="${escapeHtml(dayPanelId)}" style="display:none;padding:0 14px 12px">
                         ${daySessions.map((pw, si) => {
                           const cpw = cpwMap[pw.id]
-                          const sessionName = (cpw?.name || 'Session').replace(/ — W\d+/, '')
+                          const sessionName = _wkWeekless(cpw?.name || 'Session')
                           const templateId = cpw?.templateId
                           const exs = [...(cpw?.exercises || [])].sort((a,b) => a.order_index - b.order_index)
                           return `
@@ -225,22 +223,7 @@ async function renderClientPrograms(clientId, el) {
                               </div>
                               ${exs.length ? `
                               <div style="padding:6px 8px;background:var(--surface-2);border-radius:6px">
-                                ${exs.map(ex => {
-                                  // Same shared formatter as the client's own Workouts page and the
-                                  // builder slot — a coach reviewing a client's plan must see the
-                                  // prescription they wrote, not just a set count.
-                                  const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-                                  const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
-                                  const _setCount = _prescribedSetCount(ex.sets_json, _exIsInterval)
-                                  return `
-                                  <div style="padding:5px 0;border-bottom:1px solid var(--border)">
-                                    <div style="display:flex;justify-content:space-between;gap:8px">
-                                      <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-                                      <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
-                                    </div>
-                                    ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
-                                  </div>`
-                                }).join('')}
+                                ${_wkExerciseRowsHtml(exs)}
                               </div>` : ''}
                             </div>`
                         }).join('')}
@@ -284,7 +267,7 @@ function toggleClientPhase(panelId) {
 
 // The last day of an assignment: the Sunday of its last week (_dashProgramEnd, the calendar's reading). null without a start date or any weeks.
 function _assignmentEnd(cp) {
-  const weeks = (cp?.programs?.program_phases || []).reduce((n, ph) => n + (ph.duration_weeks || 0), 0)
+  const weeks = _planWeeks(cp?.programs?.program_phases)
   return weeks > 0 ? _dashProgramEnd(cp?.start_date, weeks) : null
 }
 
@@ -428,7 +411,7 @@ async function _archiveAssignmentBlock(clientProgramId, reason) {
   // file, but the failure mode here is unrecoverable rather than merely visible.
   const phases = cp.programs?.program_phases || []
   const plannedWeeks = phases.length
-    ? phases.reduce((s, p) => s + (p.duration_weeks || 1), 0)
+    ? _planWeeks(phases)
     : null
 
   const { error: insErr } = await db.from('client_program_blocks').insert({
@@ -631,54 +614,12 @@ async function _assignProgramTx(fnName, clientId, programId, startDate, restart)
 // Clones one master workout_template (+ its exercises) into a client-owned copy. Returns the new template id, or null on failure.
 async function _cloneTemplateForClient(tmpl, clientId) {
   if (!tmpl) return null
-  const { data: newTmpl, error: tErr } = await db
-    .from('workout_templates')
-    // family_id inherited (2026-08-14) so an assigned copy stays linked to the session it came from.
-    // Null is survivable — the BEFORE INSERT trigger falls back to the row's own id — but then the
-    // clone is orphaned from its family and propagation can never see it.
-    .insert({ coach_id: currentUser.id, client_id: clientId, program_id: null, is_personal: tmpl.is_personal, name: tmpl.name, description: tmpl.description || null, family_id: tmpl.family_id ?? null })
-    .select('id').single()
-  if (tErr || !newTmpl) { log.error('_cloneTemplateForClient', 'template clone failed', tErr); return null }
-
-  const exs = (tmpl.workout_template_exercises || []).map(ex => ({
-    template_id: newTmpl.id,
-    exercise_id: ex.exercise_id || null,
-    exercise_name: ex.exercise_name,
-    exercise_type: ex.exercise_type,
-    // metric_type drives the runner's whole shape routing (fast table vs wizard, jump/timed/unilateral
-    // columns). Omitted here until 2026-07-22, so every ASSIGNED copy silently fell back to
-    // weight_reps. The source select is workout_template_exercises(*), so it was always available.
-    // 'weight_reps' not null -- the column is NOT NULL DEFAULT 'weight_reps' and an explicit NULL
-    // does not take that default. See the fuller note in generatePhasePeriodization below.
-    metric_type: ex.metric_type || 'weight_reps',
-    order_index: ex.order_index,
-    sets: ex.sets || null,
-    sets_json: ex.sets_json || null,
-    notes: ex.notes || null,
-    superset_group: ex.superset_group || null
-  }))
-  // The template row already exists at this point. If its exercises fail to land we would return a
-  // perfectly valid id for a workout containing NOTHING — the client sees the session on their plan,
-  // opens it, and it is blank. Roll the shell back and return null, which is this function's existing
-  // failure contract (see the tErr guard above) and which every caller already handles.
-  if (exs.length) {
-    const { error: exErr } = await dbq('_cloneTemplateForClient:exercises',
-      db.from('workout_template_exercises').insert(exs), { showUserError: false })
-    if (exErr) {
-      // Ownership anchor even though newTmpl.id came from our OWN insert two lines up and cannot be
-      // attacker-controlled: an id-only delete on workout_templates is the exact shape the standing
-      // ledger finding is about, and a filter that costs nothing should not be omitted on a delete.
-      const { data: rolled } = await db.from('workout_templates').delete().eq('id', newTmpl.id).eq('coach_id', currentUser.id).select()
-      // A policy-blocked delete returns { data: [], error: null } — so the rollback needs a ROWCOUNT
-      // check, not an error check, or it is itself a silent write. Same shape as deleteTemplate. A
-      // surviving shell has client_id set and no cpw row pointing at it, so nothing ever reaps it, and
-      // downloadMyData exports it as a template the user never created.
-      if (!rolled?.length) log.error('_cloneTemplateForClient', 'rollback deleted no rows — empty template shell may survive', { templateId: newTmpl.id })
-      showToast('Could not copy a workout to the client — that session was skipped', 'error')
-      return null
-    }
-  }
-  return newTmpl.id
+  const made = await _insertWorkoutCopy('_cloneTemplateForClient', currentUser.id, {
+    client_id: clientId, program_id: null, is_personal: tmpl.is_personal,
+    name: tmpl.name, description: tmpl.description || null, family_id: tmpl.family_id ?? null
+  }, tmpl.workout_template_exercises)
+  if (!made) showToast('Could not copy a workout to the client — that session was skipped', 'error')
+  return made
 }
 
 // Which exercises a programme needs a STORED 1RM for, keyed by name, each with the exercise_id to
@@ -775,6 +716,10 @@ function _renderOneRMQuickEntry(idPrefix, exerciseName) {
     </div>`
 }
 
+// The "I know it / Estimate from a set" box, for every form that has one: the plan checklist above, the logger's sheet (rorm, app-runner.js) and My Progress
+// (orm, app-progress.js). They differ in layout only; the switch, the words and the reading are these three. Ids are `<prefix>-mode-direct`, `-direct-fields`,
+// `-epley-fields`, `-weight`, `-est-weight`, `-est-reps`, `-epley-preview`, and optionally `-epley-box`, shown only while there is something to say.
+/** @param {string} idPrefix @param {'direct'|'epley'} mode */
 function _setOneRMQuickEntryMode(idPrefix, mode) {
   document.getElementById(`${idPrefix}-direct-fields`).style.display = mode === 'direct' ? 'block' : 'none'
   document.getElementById(`${idPrefix}-epley-fields`).style.display = mode === 'epley' ? 'block' : 'none'
@@ -782,32 +727,30 @@ function _setOneRMQuickEntryMode(idPrefix, mode) {
   document.getElementById(`${idPrefix}-mode-epley`).className = mode === 'epley' ? 'btn-primary' : 'btn-secondary'
 }
 
+/** @param {string} idPrefix */
 function _updateOneRMQuickEntryPreview(idPrefix) {
   const w = weightFromPref(document.getElementById(`${idPrefix}-est-weight`)?.value)
   const r = parseInt(document.getElementById(`${idPrefix}-est-reps`)?.value)
-  const preview = document.getElementById(`${idPrefix}-epley-preview`)
   const est = _estimate1RM(w, r)
-  // At one rep there is nothing being estimated, so the label must not claim there is — the number
-  // shown IS the weight typed in. Same wording in _updateRunnerEpleyPreview (app-runner.js:2739);
-  // these two are a known duplicate pair the consolidation phase merges.
-  preview.textContent = est
+  // At one rep there is nothing being estimated, so the label must not claim there is — the number shown IS the weight typed in.
+  const text = est
     ? (r === 1
         ? `= ${fmtWeight(est, { spaced: true, decimals: 1 })} — a single IS your 1RM`
         : `≈ Epley estimate: ${fmtWeight(est, { spaced: true, decimals: 1 })}`)
     : (w && r > _ESTIMATE_1RM_MAX_REPS ? `Too many reps for a reliable estimate (max ${_ESTIMATE_1RM_MAX_REPS})` : '')
+  document.getElementById(`${idPrefix}-epley-preview`).textContent = text
+  const box = document.getElementById(`${idPrefix}-epley-box`)
+  if (box) box.style.display = text ? 'block' : 'none'
 }
 
-// Reads back one row's entered value (direct or Epley-estimated), converted to canonical kg. Null if
-// nothing valid was entered.
-function _readOneRMQuickEntry(idPrefix) {
-  const mode = document.getElementById(`${idPrefix}-epley-fields`)?.style.display === 'block' ? 'epley' : 'direct'
-  if (mode === 'direct') {
-    const v = weightFromPref(document.getElementById(`${idPrefix}-weight`)?.value)
-    return (v && v > 0) ? v : null
+// Reads back the value entered (direct or estimated), converted to canonical kg. Null if nothing valid was entered.
+/** @param {string} idPrefix @param {string} [directId] the "I know it" input, where it does not follow the pattern */
+function _readOneRMQuickEntry(idPrefix, directId = `${idPrefix}-weight`) {
+  if (document.getElementById(`${idPrefix}-epley-fields`)?.style.display === 'block') {
+    return _estimate1RM(weightFromPref(document.getElementById(`${idPrefix}-est-weight`)?.value), document.getElementById(`${idPrefix}-est-reps`)?.value)
   }
-  const w = weightFromPref(document.getElementById(`${idPrefix}-est-weight`)?.value)
-  const r = parseInt(document.getElementById(`${idPrefix}-est-reps`)?.value)
-  return _estimate1RM(w, r)
+  const v = weightFromPref(document.getElementById(directId)?.value)
+  return (v && v > 0) ? v : null
 }
 
 function _renderProgramOneRMChecklist(status) {
@@ -1332,7 +1275,7 @@ async function openProgram(programId) {
   if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
 
   const phases = (program.program_phases || []).sort((a, b) => a.order_index - b.order_index)
-  const totalWeeks = phases.reduce((sum, p) => sum + p.duration_weeks, 0)
+  const totalWeeks = _planWeeks(phases)
   // The day-slot picker's reuse pool is deliberately NOT fetched here (2026-08-07, Jake's live
   // "major slowdown ... going into programs" report). It was by far the heaviest thing on this page:
   // an UNCAPPED workout_templates query carrying a nested workout_template_exercises join for every
@@ -1514,7 +1457,7 @@ function _pgmCurrentPhaseId(phases, mine, todayStr) {
   if (!mine || mine.error || !mine.start_date || !(phases || []).length) return null
   const start = _mondayOfWeek(mine.start_date), today = _mondayOfWeek(todayStr)
   if (!start || !today || today < start) return null
-  const total = phases.reduce((n, p) => n + (p.duration_weeks || 0), 0)
+  const total = _planWeeks(phases)
   if (_programWeeksElapsed(mine.start_date, todayStr) >= total) return null
   return _programPhaseAt(phases, mine.start_date, todayStr)?.id ?? null
 }
@@ -1535,7 +1478,7 @@ function _pgmOpenState(programId, phases, currentId) {
 // One block of the overview bar: as wide as the phase has weeks, coloured by method, labelled with the phase's name and weeks
 // (a number until 2026-11-08). The phase name is free text, so it is escaped for both the label and the attribute.
 function _pgmSegHtml(ph, i, open) {
-  const weeks = Math.max(1, Number(ph.duration_weeks) || 1)
+  const weeks = _blockWeeks(ph)
   const name = escapeHtml(`Block ${i + 1}, ${ph.name}, ${weeks} week${weeks !== 1 ? 's' : ''}`)
   return `<button type="button" class="pgm-seg ${escapeHtml(_pgmPhaseMethod(ph))}" style="flex:${weeks}" aria-pressed="${!!open}" aria-label="${name}" onclick="jumpToPhase('${escapeAttr(ph.id)}')"><span>${escapeHtml(ph.name)} · ${weeks} wk</span></button>`
 }
@@ -1544,7 +1487,7 @@ function _pgmSegHtml(ph, i, open) {
 // it holds the periodization row and the week (filled in by _renderPhaseBody from the cached sessions). _periodizationLabel is
 // escaped at its source, so the chip is interpolated raw.
 function _pgmCardHtml(ph, i, programId, open) {
-  const weeks = Math.max(1, Number(ph.duration_weeks) || 1)
+  const weeks = _blockWeeks(ph)
   const method = _pgmPhaseMethod(ph)
   const label = _periodizationLabel(ph)
   const chip = label ? `<span class="pgm-chip ${escapeHtml(method)}">${label}</span>` : ''
@@ -1735,7 +1678,7 @@ function openPhaseMenu(programId, phaseId) {
   window._pgmMenu = { programId, phaseId }
   const rows = [{ id: 'pgm-edit-phase', kind: 'edit-phase', label: 'Edit block' }]
   // A one-week phase has nothing to periodise (the same rule the on-screen button had).
-  if ((Number(ph.duration_weeks) || 1) > 1) rows.push({ id: 'pgm-periodise', kind: 'periodise', label: ph.periodization_type ? 'Edit periodisation' : 'Add periodisation' })
+  if (_blockWeeks(ph) > 1) rows.push({ id: 'pgm-periodise', kind: 'periodise', label: ph.periodization_type ? 'Edit periodisation' : 'Add periodisation' })
   rows.push({ id: 'pgm-remove-phase', kind: 'remove-phase', label: 'Remove block', danger: true })
   _pgmSheet(ph.name, rows)
 }
@@ -2713,7 +2656,7 @@ async function generatePhasePeriodization(phaseId, programId) {
   let genFailures = 0
   let propFailures = 0
 
-  for (let week = 2; week <= phase.duration_weeks; week++) {
+  for (let week = 2; week <= _blockWeeks(phase); week++) {
     for (const bw of baseWorkouts) {
       const tmpl = bw.workout_templates
       // A slot that HAS a template_id but whose embed came back null means PostgREST silently NULLed
@@ -2724,79 +2667,29 @@ async function generatePhasePeriodization(phaseId, programId) {
       if (bw.template_id && !tmpl) { genFailures++; continue }
       if (!tmpl) continue
 
-      const { data: newTmpl, error: tErr } = await db.from('workout_templates')
-        // family_id inherited (2026-08-14) — THE case Jake reported. Week clones are named
-        // `${name} — W2`, and propagation used to match on exact name equality, so "X" never equalled
-        // "X — W2" and the "update all duplicated sessions?" prompt was STRUCTURALLY impossible for any
-        // periodized phase. Identity now travels with the clone, so the name is free to differ.
-        .insert({ coach_id: currentUser.id, program_id: null, client_id: null, generated_from_phase_id: phaseId, is_personal: tmpl.is_personal, name: `${tmpl.name} — W${week}`, description: tmpl.description || null, family_id: tmpl.family_id ?? null })
-        .select('id').single()
-      // Counted, not just logged. This was log-only while the exercise insert 20 lines down was
-      // counted — so the master template failing produced a short `newInserts` and still painted the
-      // green "Generated weeks 2–N (M sessions)" toast. Same silent-partial-failure defect the counter
-      // was added to fix, in the same loop.
-      if (tErr || !newTmpl) {
-        log.error('generatePhasePeriodization', 'template clone failed', tErr, { phaseId })
-        genFailures++
-        continue
-      }
-
-      const exs = (tmpl.workout_template_exercises || []).map(ex => {
-        // ONE method per phase (2026-10-04): an RPE phase steps the effort target of the sets that carry one, a % phase steps the
-        // %1RM exactly as before. waveSets counts what the wave actually rewrote, so a phase whose Week 1 holds nothing to step
-        // can say so instead of reporting a green success for weeks that are plain copies.
-        const sets = (ex.sets_json || []).map(s => {
-          const out = wave === 'kg'
-            ? _applyWaveKg(s, _computePeriodizedKg(config, week), ex.metric_type)
-            : rpeWave
-            ? _applyWaveRpe(s, () => _computePeriodizedRpe(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
-            : _applyWavePct(s, () => _computePeriodizedPct(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
-          // A kg set counts even in a week that adds nothing (a deload), so a short phase isn't told it has no weights.
-          if (out !== s || (wave === 'kg' && _applyWaveKg(s, 1, ex.metric_type) !== s)) waveSets++
-          return out
-        })
-        return {
-          template_id: newTmpl.id, exercise_id: ex.exercise_id || null, exercise_name: ex.exercise_name,
-          // metric_type MUST be carried. Omitting it made every generated week 2+ fall back to the
-          // column default (weight_reps), so a SkiErg interval or a Box Jump ran as plain weight×reps
-          // from week 2 onward -- no duration, no distance, no HR/watts, no jump height -- while week 1
-          // stayed correct, which reads as "the later weeks were built wrong". This is the THIRD sibling
-          // of a bug fixed twice already: _cloneTemplateForClient (:350, fixed 2026-07-22, and its
-          // comment describes this exact failure) and _cloneSharedMasterTemplate (app-workouts.js) both
-          // carry it. Silent at every layer -- the source select is workout_template_exercises(*) so the
-          // value was always here, and a missing key errors in neither JS, the insert, nor Postgres.
-          //   The fallback is 'weight_reps', NOT null: the column is `not null default 'weight_reps'`
-          //   (scripts/add-metric-type-2026-07-18.sql:16), and an explicit NULL in an INSERT does NOT
-          //   take a column default -- it violates the NOT NULL. The `|| null` this replaced could never
-          //   actually fire (the source column is NOT NULL, so ex.metric_type is always a string), but it
-          //   was a landmine pointed at an insert with NO error check on the line below, so a violation
-          //   would have failed the whole week's generation silently. Caught by the pre-push review.
-          metric_type: ex.metric_type || 'weight_reps',
-          exercise_type: ex.exercise_type, order_index: ex.order_index, sets: ex.sets || null,
-          sets_json: sets, notes: ex.notes || null, superset_group: ex.superset_group || null
-        }
+      // ONE method per phase (2026-10-04): an RPE phase steps the effort target of the sets that carry one, a % phase steps the
+      // %1RM exactly as before. waveSets counts what the wave actually rewrote, so a phase whose Week 1 holds nothing to step
+      // can say so instead of reporting a green success for weeks that are plain copies.
+      const waved = ex => (ex.sets_json || []).map(s => {
+        const out = wave === 'kg'
+          ? _applyWaveKg(s, _computePeriodizedKg(config, week), ex.metric_type)
+          : rpeWave
+          ? _applyWaveRpe(s, () => _computePeriodizedRpe(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
+          : _applyWavePct(s, () => _computePeriodizedPct(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
+        // A kg set counts even in a week that adds nothing (a deload), so a short phase isn't told it has no weights.
+        if (out !== s || (wave === 'kg' && _applyWaveKg(s, 1, ex.metric_type) !== s)) waveSets++
+        return out
       })
-      // Identical failure shape to _cloneTemplateForClient above: the template row is already in, so
-      // a failed exercise insert produces a generated week whose sessions are all empty. Skip the slot
-      // rather than schedule a blank workout, and bin the shell so it can't be picked up as a reusable
-      // template later.
-      if (exs.length) {
-        const { error: exErr } = await dbq('generatePhasePeriodization:exercises',
-          db.from('workout_template_exercises').insert(exs), { showUserError: false })
-        if (exErr) {
-          // Ownership anchor even though newTmpl.id came from our OWN insert above and cannot be
-          // attacker-controlled: an id-only delete on workout_templates is the exact shape the
-          // standing ledger finding is about, and a free filter should not be omitted on a delete.
-          const { data: rolled } = await db.from('workout_templates').delete().eq('id', newTmpl.id).eq('coach_id', currentUser.id).select()
-          if (!rolled?.length) log.error('generatePhasePeriodization', 'rollback deleted no rows — empty template shell may survive', { templateId: newTmpl.id })
-          genFailures++
-          continue
-        }
-      }
+      const newId = await _insertWorkoutCopy('generatePhasePeriodization', currentUser.id, {
+        program_id: null, client_id: null, generated_from_phase_id: phaseId, is_personal: tmpl.is_personal,
+        name: `${tmpl.name} — W${week}`, description: tmpl.description || null, family_id: tmpl.family_id ?? null
+      }, tmpl.workout_template_exercises, waved)
+      // Counted, not just logged: a week that could not be made must not end in the green "Generated weeks 2–N" toast.
+      if (!newId) { genFailures++; continue }
 
       newInserts.push({
         phase_id: phaseId, day_of_week: bw.day_of_week, day_label: bw.day_label,
-        session_order: bw.session_order, template_id: newTmpl.id, week_number: week,
+        session_order: bw.session_order, template_id: newId, week_number: week,
         tier: bw.tier || null, notes: bw.notes
       })
     }
@@ -3189,7 +3082,7 @@ async function loadAllPhaseWorkouts(phases) {
   // programs with many phases (e.g. Hyrox Hero's 12) were queuing up 12 awaits in a row.
   const phaseIds = phases.map(ph => ph.id)
   // Paged: a plan can hold more than the 200 rows one read returns, and Delete week sends the sessions shown here, so a week cut short could not be deleted.
-  const { data: allPws, error: pwsError } = await _fetchAllRows(() => db.from('program_phase_workouts').select('*, workout_templates(name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))', { count: 'exact' }).in('phase_id', phaseIds).order('week_number').order('day_of_week').order('session_order').order('id'))
+  const { data: allPws, error: pwsError } = await _fetchAllRows(() => db.from('program_phase_workouts').select('*, workout_templates(name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets, sets_json))', { count: 'exact' }).in('phase_id', phaseIds).order('week_number').order('day_of_week').order('session_order').order('id'))
   const w = /** @type {any} */ (window), weekFailed = w._builderWeekFailed ||= {}
   if (pwsError) {
     // Never drawn as empty weeks (docs/bugs/2026-10-31-programme-builder-shows-empty-weeks-when-its-read-times-out.md): the plan looked wiped, with "+ Add" on every day.
@@ -3211,11 +3104,10 @@ async function loadAllPhaseWorkouts(phases) {
     // Callers sometimes reload with a minimal {id} shape (e.g. after adding/removing one
     // workout) — look up the full phase record for duration_weeks rather than assuming it's present.
     const fullPhase = (window._openProgramPhases || []).find(p => p.id === ph.id) || ph
-    const durationWeeks = fullPhase.duration_weeks || 1
+    const durationWeeks = _blockWeeks(fullPhase)
 
     const pws = pwsByPhase[ph.id] || []
-    const byWeek = {}
-    pws.forEach(pw => { (byWeek[pw.week_number || 1] = byWeek[pw.week_number || 1] || []).push(pw) })
+    const byWeek = _sessionsByWeek(pws)
     const weekNums = Object.keys(byWeek).map(Number).sort((a, b) => a - b)
     if (!weekNums.length) weekNums.push(1)
 
@@ -3258,8 +3150,7 @@ function _selectBuilderWeek(phaseId, week) {
 function renderPhaseWeekGrid(phase, weekNum, sessions) {
   const dayLabels = _DAY_LABELS
   const tierColor = { heavy: '#ef4444', moderate: '#f59e0b', light: '#10b981' }
-  const byDay = {}
-  sessions.forEach(pw => { (byDay[pw.day_of_week] = byDay[pw.day_of_week] || []).push(pw) })
+  const byDay = _sessionsByDay(sessions)
 
   // Keyed per-phase: openProgram renders every phase's grid at once, so a single global id would
   // leave a stale panel open in phase A when you opened one in phase B (only B re-renders). Review.
@@ -3288,10 +3179,8 @@ function renderPhaseWeekGrid(phase, weekNum, sessions) {
       // Same prescription line as the client/solo Workouts page, via the one shared formatter in
       // app-workouts.js — a coach building the week sees exactly what the client will read.
       ? exs.map(ex => {
-          const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-          const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
-          const _setCount = _prescribedSetCount(ex.sets_json, _exIsInterval)
-          return `<div class="pwk-ex"><div style="flex:1;min-width:0"><span>${escapeHtml(ex.exercise_name)}</span>${presc ? `<div class="pwk-presc">${escapeHtml(presc)}</div>` : ''}</div><span class="s">${_setCountLabel(_setCount, ex.sets_json)}</span></div>`
+          const line = _exerciseLine(ex)
+          return `<div class="pwk-ex"><div style="flex:1;min-width:0"><span>${escapeHtml(ex.exercise_name)}</span>${line.presc ? `<div class="pwk-presc">${escapeHtml(line.presc)}</div>` : ''}</div><span class="s">${escapeHtml(line.sets)}</span></div>`
         }).join('')
       : '<div class="pwk-ex" style="color:var(--text-muted)">No exercises yet</div>'
     return `<div class="pwk-detail">
@@ -3377,7 +3266,7 @@ async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
   if (!(await _verifyPhaseOwnership('duplicatePhaseWeek', phaseId, window._openProgramId || null))) { showToast('Could not duplicate that week', 'error'); return false }
   let clientCopyFailures = 0
   const phase = (window._openProgramPhases || []).find(p => p.id === phaseId)
-  const durationWeeks = phase?.duration_weeks || 1
+  const durationWeeks = _blockWeeks(phase)
 
   // Everything this needs is read BEFORE the first write, so a read that fails can still change nothing. Read as "no weeks yet", a failure here copied the week on top of
   // Week 2 (docs/bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md). Newest week first and one row: the whole list stops at 200 rows without saying so.

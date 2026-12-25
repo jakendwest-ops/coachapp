@@ -7,7 +7,7 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 |---|---|---|
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | nearly done |
-| 3 | One safe way to do common jobs | step 1 of 3 done |
+| 3 | One safe way to do common jobs | step 1 live; steps 2 and 3 built, held for the next release |
 | 4 | Saves and deletes as one database step | all three steps live; the other plan actions below are not planned |
 | 5 | Backups and running it for others | not started |
 | 6 | Structure of the code | not started |
@@ -34,7 +34,10 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
    load, and `checks.sh` 9y keeps it so. In v2026.12.14. Listed, not fixed: [failures noticed but said badly](../../bugs/2026-12-24-failed-loads-that-are-noticed-but-said-badly.md).
 2. Text put on a page: every value now needs a proof that it is safe, or the commit is refused (`scripts/check-escaping.mjs`, rewritten 2026-12-25). Committed, not
    released: Jake wants more in the next release first.
-3. Rules written in more than one place merged into one.
+3. Rules written in more than one place merged into one (2026-12-25, not released). Each is named in `scripts/single-source.json` with the function to use,
+   and pinned by `tests-node/one-rule-one-place.test.mjs`. Copies that gave different answers:
+   [the row](../../bugs/2026-12-25-one-rule-in-several-places-gave-different-answers.md). Left: the copies inside the database
+   ([one that matters](../../bugs/2026-12-25-client-list-counts-sessions-with-nothing-logged.md)), and page code that is not a rule.
 
 Also here, in no step yet: about 45 `.single()` calls that treat "no row" as an error (counted 2026-12-24, before step 1), and a release that fails on tests that
 keep needing a second try (more than 5 skipped tests already fail it).

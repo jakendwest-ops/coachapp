@@ -82,7 +82,7 @@ async function _startFreshRunner(clientId) {
         const restSecs = ex.rest_seconds || parseRest(ex.sets_json?.[0]?.restMin || '')
         const s0 = ex.sets_json?.[0] || {}
         const oneRM = (ex.exercise_id && oneRMById[ex.exercise_id] != null) ? oneRMById[ex.exercise_id] : (oneRMByName[ex.exercise_name.trim().toLowerCase()] || null)
-        return { name: ex.exercise_name, exerciseId: ex.exercise_id || null, type: ex.exercise_type || 'strength', metricType: ex.metric_type || 'weight_reps', targetSets: ex.sets_json?.length || 3, targetReps: repsStr, targetWeight: ex.weight_kg || '', restSecs, loggedSets: [], bodyweight: !!s0.bodyweight, supersetGroup: ex.superset_group || null, sets_json: ex.sets_json || [], notes: ex.notes || null, oneRM }
+        return { name: ex.exercise_name, exerciseId: ex.exercise_id || null, type: ex.exercise_type || 'strength', metricType: ex.metric_type || 'weight_reps', targetSets: ex.sets_json?.length || ex.sets || 3, targetReps: repsStr, targetWeight: ex.weight_kg || '', restSecs, loggedSets: [], bodyweight: !!s0.bodyweight, supersetGroup: ex.superset_group || null, sets_json: ex.sets_json || [], notes: ex.notes || null, oneRM }
       })
   }
   if (!exercises.length) exercises = [{ name: '', type: 'strength', targetSets: 0, targetReps: '', targetWeight: '', loggedSets: [] }]
@@ -92,7 +92,7 @@ async function _startFreshRunner(clientId) {
   _runner = { clientId, name, date: _ymdLocal(new Date()), exercises, exIdx: 0, startTime: Date.now(), _timerInterval: null, templateDesc: template?.description || null, templateId: template ? template.id : null }
   _refreshPendingSaveBar()
   // Interval exercises store ONE sets_json entry describing the whole block, so the generic
-  // `targetSets: ex.sets_json?.length || 3` above always comes out as 1 (or 3, on a legacy fallback)
+  // `targetSets` above always comes out as 1 (or the bare set count, on a legacy fallback)
   // for them — expand now so targetSets reflects the real work-round count everywhere it's read
   // (round labels, badges, hitTarget checks), not the raw row count.
   exercises.forEach(ex => { if (_isIntervalExercise(ex)) _initIntervalPhases(ex) })
@@ -4922,8 +4922,8 @@ function showRunnerOneRMSheet(exIdx) {
         <button class="modal-close" onclick="document.getElementById('modal-runner-1rm').remove()">✕</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:14px">
-        <button id="rorm-mode-direct" onclick="_setRunnerOneRMMode('direct')" class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">I know it (${window._unitPrefs.weight})</button>
-        <button id="rorm-mode-epley" onclick="_setRunnerOneRMMode('epley')" class="btn-secondary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">Estimate from a set</button>
+        <button id="rorm-mode-direct" onclick="_setOneRMQuickEntryMode('rorm','direct')" class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">I know it (${window._unitPrefs.weight})</button>
+        <button id="rorm-mode-epley" onclick="_setOneRMQuickEntryMode('rorm','epley')" class="btn-secondary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">Estimate from a set</button>
       </div>
       <div id="rorm-direct-fields">
         <div class="field">
@@ -4934,11 +4934,11 @@ function showRunnerOneRMSheet(exIdx) {
       <div id="rorm-epley-fields" style="display:none">
         <div class="field">
           <label class="field-label">Weight lifted (${window._unitPrefs.weight})</label>
-          <input class="field-input" id="rorm-est-weight" type="number" step="0.5" inputmode="decimal" oninput="_updateRunnerEpleyPreview()">
+          <input class="field-input" id="rorm-est-weight" type="number" step="0.5" inputmode="decimal" oninput="_updateOneRMQuickEntryPreview('rorm')">
         </div>
         <div class="field">
           <label class="field-label">Reps</label>
-          <input class="field-input" id="rorm-est-reps" type="number" inputmode="numeric" oninput="_updateRunnerEpleyPreview()">
+          <input class="field-input" id="rorm-est-reps" type="number" inputmode="numeric" oninput="_updateOneRMQuickEntryPreview('rorm')">
         </div>
         <p id="rorm-epley-preview" style="font-size:var(--text-md, 12px);color:var(--text-muted)"></p>
       </div>
@@ -4952,41 +4952,11 @@ function showRunnerOneRMSheet(exIdx) {
   mountModal(overlay)
 }
 
-function _setRunnerOneRMMode(mode) {
-  document.getElementById('rorm-direct-fields').style.display = mode === 'direct' ? 'block' : 'none'
-  document.getElementById('rorm-epley-fields').style.display = mode === 'epley' ? 'block' : 'none'
-  document.getElementById('rorm-mode-direct').className = mode === 'direct' ? 'btn-primary' : 'btn-secondary'
-  document.getElementById('rorm-mode-epley').className = mode === 'epley' ? 'btn-primary' : 'btn-secondary'
-}
-
-function _updateRunnerEpleyPreview() {
-  const w = weightFromPref(document.getElementById('rorm-est-weight')?.value)
-  const r = parseInt(document.getElementById('rorm-est-reps')?.value)
-  const preview = document.getElementById('rorm-epley-preview')
-  const est = _estimate1RM(w, r)
-  // At one rep there is nothing being estimated — see the twin in _updateOneRMQuickEntryPreview
-  // (app-programs.js:666). Both changed together: fixing one and not the other is how this project's
-  // duplicate clusters drift apart in the first place.
-  preview.textContent = est
-    ? (r === 1
-        ? `= ${fmtWeight(est, { spaced: true, decimals: 1 })} — a single IS your 1RM`
-        : `≈ Epley estimate: ${fmtWeight(est, { spaced: true, decimals: 1 })}`)
-    : (w && r > _ESTIMATE_1RM_MAX_REPS ? `Too many reps for a reliable estimate (max ${_ESTIMATE_1RM_MAX_REPS})` : '')
-}
-
 async function saveRunnerOneRM(exIdx) {
   const ex = _runner.exercises[exIdx]
   const errEl = document.getElementById('rorm-error')
-  const mode = document.getElementById('rorm-epley-fields').style.display === 'block' ? 'epley' : 'direct'
-  let oneRM
-  if (mode === 'direct') {
-    oneRM = weightFromPref(document.getElementById('rorm-weight')?.value)
-  } else {
-    const w = weightFromPref(document.getElementById('rorm-est-weight')?.value)
-    const r = parseInt(document.getElementById('rorm-est-reps')?.value)
-    oneRM = _estimate1RM(w, r)
-  }
-  if (!oneRM || oneRM <= 0) { errEl.textContent = 'Enter a valid value'; return }
+  const oneRM = _readOneRMQuickEntry('rorm')
+  if (!oneRM) { errEl.textContent = 'Enter a valid value'; return }
   if (!(await _verifyClientAccess('saveRunnerOneRM', _runner.clientId))) { errEl.textContent = _refusal('Save failed — permission denied.'); return }
 
   const { error } = await dbq('saveRunnerOneRM', db.from('client_1rms').insert({
@@ -5159,15 +5129,7 @@ async function showLogSessionModal(clientId) {
   // This was the ONLY workout_templates fetch missing these two filters — every sibling carries both.
   // Without them, logging a past session for a REAL client offered the coach's own PERSONAL templates
   // and every periodization week-clone ("Bench Press — W2") in the dropdown.
-  const { data: templates, error } = await db
-    .from('workout_templates')
-    .select('*, workout_template_exercises(*)')
-    .eq('coach_id', coachId)
-    .is('client_id', null)
-    .is('program_id', null)
-    .is('generated_from_phase_id', null)
-    .eq('is_personal', currentProfile?.role === 'solo')
-    .order('name')
+  const { data: templates, error } = await _libraryOnly(db.from('workout_templates').select('*, workout_template_exercises(*)').eq('coach_id', coachId).order('name'))
   if (error) { log.error('showLogSessionModal', 'workout list read failed', error); return notLoaded() }
 
   window._logBlocks = []
@@ -5557,7 +5519,7 @@ async function openWorkoutLog(logId, clientId) {
   // Fetch previous session with same name for comparison
   let prevSession = null, prevFailed = false
   const { data: prevLog, error: prevErr } = await db.from('workout_logs')
-    .select('id, date, workout_log_exercises(*)')
+    .select('id, date, workout_log_exercises!inner(*)')      // !inner: the last REAL session (_isRealSession); compared with an abandoned one, everything lifted today read as a gain
     .eq('client_id', clientId).eq('name', session.name)
     .lt('date', session.date).order('date', { ascending: false }).limit(1).maybeSingle()   // no earlier session is normal: .single() turned it into a red 406 in the console
   if (prevErr) { prevFailed = true; log.error('openWorkoutLog', 'previous session read failed', prevErr) }

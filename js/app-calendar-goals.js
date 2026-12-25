@@ -26,10 +26,9 @@ function _programWorkoutsByDate(cp0, cpwMap) {
     // Group by week_number. A phase without generated periodization has only week_number=1 rows,
     // which repeat identically across every week of the phase. Once periodization generates weeks
     // 2+, each week's own rows are placed ONLY on their own week — no repeating.
-    const pwsByWeek = {}
-    ;(phase.program_phase_workouts || []).forEach(pw => { (pwsByWeek[pw.week_number || 1] = pwsByWeek[pw.week_number || 1] || []).push(pw) })
+    const pwsByWeek = _sessionsByWeek(phase.program_phase_workouts)
     const generated = Object.keys(pwsByWeek).length > 1
-    for (let w = 0; w < (phase.duration_weeks || 1); w++) {
+    for (let w = 0; w < _blockWeeks(phase); w++) {
       const weekPws = generated ? (pwsByWeek[w + 1] || []) : (pwsByWeek[1] || [])
       weekPws.forEach(pw => {
         // day_of_week is 1-BASED everywhere it is stored (Monday = 1), hence the -1.
@@ -42,7 +41,7 @@ function _programWorkoutsByDate(cp0, cpwMap) {
         byDate[ds].push({ ...pw, _clientTemplateId: _clone?.templateId || null, _clientExercises: _clone?.exercises || null, _phaseName: phase.name || '', _weekInPhase: w + 1 })
       })
     }
-    weekOffset += (phase.duration_weeks || 1)
+    weekOffset += _blockWeeks(phase)
   })
   Object.values(byDate).forEach(arr => arr.sort((a, b) => (a.session_order || 1) - (b.session_order || 1)))
   return byDate
@@ -73,7 +72,7 @@ function _programWorkoutsByDateAll(assignments, cpwMap, { fromStart = false } = 
 // points at one of the person's own library workouts (scripts/add-event-workout-link-2026-11-16.sql; its guard refuses anything else). These
 // helpers turn such events into the SAME shape a plan session has (workout_templates.name, _clientTemplateId = what ▶ Start runs), so the
 // dashboard, the week strip, the calendar, done and missed all treat them as planned without a second rule.
-const _SCHED_EXERCISE_COLS = 'exercise_name, exercise_type, metric_type, order_index, sets_json'
+const _SCHED_EXERCISE_COLS = 'exercise_name, exercise_type, metric_type, order_index, sets, sets_json'
 
 // { 'YYYY-MM-DD': [session, ...] } from events rows carrying template_id. Rows without a template_id are ordinary events and are skipped.
 function _scheduledByDate(rows) {
@@ -124,8 +123,7 @@ async function _scheduleWorkout(templateId, ds) {
   const clientId = await _getCurrentClientId()
   if (!clientId) { showToast(_refusal('Could not find your record')); return false }
   // The same rule as the database guard: one of your own Personal-library workouts (not a client's copy, not a plan's session).
-  const { data: t, error: tErr } = await db.from('workout_templates').select('id, name').eq('id', templateId).eq('coach_id', currentUser.id)
-    .is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', true).maybeSingle()
+  const { data: t, error: tErr } = await _libraryOnly(db.from('workout_templates').select('id, name').eq('id', templateId).eq('coach_id', currentUser.id), true).maybeSingle()
   if (tErr || !t) { log.error('_scheduleWorkout', 'workout not found among your own', tErr); showToast('That workout could not be found'); return false }
   // `any`: the type checker's copy of the events columns predates template_id (scripts/add-event-workout-link-2026-11-16.sql).
   const row = /** @type {any} */ ({ client_id: clientId, created_by: currentUser.id, title: t.name, type: 'session', date: ds, is_pt_assigned: false, template_id: t.id })
@@ -153,7 +151,7 @@ async function _unscheduleWorkout(eventId, ds, btn = null) {
 // "+ Add a workout" for a day: the same list of workouts as the old Train anyway picker (the person's own library), one tap adds it.
 async function _openAddWorkoutSheet(ds) {
   // Read first, then swap the day sheet for this one: closing it before the read left nothing on screen on a slow connection (review, 2026-11-16).
-  const { data, error } = await db.from('workout_templates').select('id, name').eq('coach_id', currentUser.id).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', true).order('name').limit(2000)
+  const { data, error } = await _libraryOnly(db.from('workout_templates').select('id, name').eq('coach_id', currentUser.id).order('name').limit(2000), true)
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'
   overlay.id = 'add-workout-modal'
@@ -257,7 +255,7 @@ async function renderCalendar(el) {
         : Promise.resolve({ data: [], error: null }),
       clientsId
         // Every assignment, not the newest: the current plan is picked by date and the block booked after it is drawn too (2026-10-29).
-        ? db.from('client_programs').select('id, start_date, created_at, programs(program_phases(duration_weeks, order_index, program_phase_workouts(id, day_of_week, session_order, week_number, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json)))))').eq('client_id', clientsId).order('created_at', { ascending: false })
+        ? db.from('client_programs').select('id, start_date, created_at, programs(program_phases(duration_weeks, order_index, program_phase_workouts(id, day_of_week, session_order, week_number, workout_templates(id, name, workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets, sets_json)))))').eq('client_id', clientsId).order('created_at', { ascending: false })
         : Promise.resolve({ data: [], error: null }),
       // One month of the person's own sessions. The embed is there to drop abandoned starts, as Recent sessions does.
       clientsId
@@ -274,7 +272,7 @@ async function renderCalendar(el) {
     if (logRes.error) { log.error('renderCalendar', 'sessions read failed', logRes.error); showToast('Could not load your logged sessions, so done and missed marks are not shown.', 'error') }
     else {
       logsByDate = {}
-      ;(logRes.data || []).filter(l => (l.workout_log_exercises?.length || 0) > 0).forEach(l => { (logsByDate[l.date] ||= []).push(l) })
+      ;(logRes.data || []).filter(_isRealSession).forEach(l => { (logsByDate[l.date] ||= []).push(l) })
     }
 
     // Step 3: client_program_workouts scoped to the current plan and the one booked after it
@@ -287,7 +285,7 @@ async function renderCalendar(el) {
       // master template's sets_json here would print numbers the runner never uses the moment a
       // client's copy diverges. Same embed shape as renderClientWorkoutsPage (app-workouts.js:588),
       // which is the screen Jake compared this one against.
-      const cpwRes = await db.from('client_program_workouts').select('program_phase_workout_id, workout_template_id, workout_templates(workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets_json))').in('client_program_id', drawn.map(cp => cp.id))
+      const cpwRes = await db.from('client_program_workouts').select('program_phase_workout_id, workout_template_id, workout_templates(workout_template_exercises(exercise_name, exercise_type, metric_type, order_index, sets, sets_json))').in('client_program_id', drawn.map(cp => cp.id))
       if (cpwRes.error) return couldNotLoad('plan workouts', cpwRes.error)
       ;(cpwRes.data || []).forEach(r => { _cpwMap[r.program_phase_workout_id] = { templateId: r.workout_template_id, exercises: r.workout_templates?.workout_template_exercises || [] } })
     }
@@ -493,35 +491,12 @@ function showClientDayDetail(dateStr) {
           <div style="padding:14px 0;border-bottom:1px solid var(--border)">
             ${multi ? `<div style="font-size:var(--text-xs, 10px);font-weight:700;color:var(--accent);letter-spacing:.06em;margin-bottom:4px">SESSION ${si+1}/${workouts.length}</div>` : ''}
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:${exs.length ? '8px' : '10px'}">
-              <span style="font-size:var(--legacy-text-15, 15px);font-weight:600">${escapeHtml((pw.workout_templates?.name || 'Workout').replace(/ — W\d+/, ''))}</span>
+              <span style="font-size:var(--legacy-text-15, 15px);font-weight:600">${escapeHtml(_wkWeekless(pw.workout_templates?.name || 'Workout'))}</span>
               ${pw._scheduled ? '<span class="badge badge-active" data-day-added title="You added this workout; it is not part of your plan">Added</span>' : ''}
             </div>
             ${exs.length ? `
             <div style="margin-bottom:10px;padding:6px 8px;background:var(--surface-2);border-radius:var(--radius-sm, 8px)">
-              ${exs.map(ex => {
-                // metric_type is the source of truth; exercise_type alone can't tell an interval
-                // block from real cardio — _deriveFromMetricType writes 'cardio' as the legacy
-                // exercise_type for both. _prescribedSetCount (app-workouts.js) reports the real
-                // work-round count (sets × cycles) for a block instead of its raw sets_json.length
-                // of 1 — see that function's comment for why.
-                const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-                // Jake, 2026-08-14: "The calendar for personal only shows the exercise name and does
-                // not show the same data for the same workout that is present on the 'workouts' page."
-                // Mirrors app-workouts.js:669-679 exactly — same helper, same options, same markup.
-                // This was the ONLY prescription-rendering surface in the app that never called
-                // _fmtSetsCollapsed, which is what app-workouts.js:198-199 already listed as a gap.
-                // escapeHtml is load-bearing, not decoration: _fmtSetDetail concatenates raw sets_json
-                // values and is explicitly NOT html-safe (see its header comment, app-workouts.js:216).
-                const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
-                const _setCount = _prescribedSetCount(ex.sets_json, _exIsInterval)
-                return `
-                <div style="padding:5px 0;border-bottom:1px solid var(--border)">
-                  <div style="display:flex;justify-content:space-between;gap:8px">
-                    <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-                    <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
-                  </div>
-                  ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
-                </div>`}).join('')}
+              ${_wkExerciseRowsHtml(exs)}
             </div>` : ''}
             ${pw._clientTemplateId || pw.workout_templates?.id ? `<button onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(pw._clientTemplateId||pw.workout_templates?.id)}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>`
               : '<div style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up: this day has no workout.</div>'}
@@ -889,10 +864,8 @@ const _goalNextStep = g => _goalSteps(g).find(m => !_goalStepDone(g, m)) || null
 
 // "21 weeks left", "5 days left", "due today", "3 days past due", from two YYYY-MM-DD days; null without a valid due date. Whole days apart, so a clock change cannot move it.
 function _goalTimeLeft(due, today) {
-  const ms = ymd => { const [y, m, d] = String(ymd || '').slice(0, 10).split('-').map(Number); return y && m && d ? Date.UTC(y, m - 1, d) : null }
-  const a = ms(due), b = ms(today)
-  if (a == null || b == null) return null
-  const days = Math.round((a - b) / 86400000), s = n => (n === 1 ? '' : 's')
+  const days = _daysBetweenYmd(today, due), s = n => (n === 1 ? '' : 's')
+  if (days == null) return null
   if (days < 0) return { text: `${-days} day${s(-days)} past due`, late: true }
   if (days === 0) return { text: 'due today', late: false }
   return { text: days < 14 ? `${days} day${s(days)} left` : `${Math.round(days / 7)} weeks left`, late: false }
@@ -909,10 +882,7 @@ function _goalLastUpdate(g) {
 }
 // Whole weeks since a YYYY-MM-DD day, when that is 2 weeks or more; 0 otherwise (or with no day). Whole days from the dates' own parts.
 function _goalStaleWeeks(since, today) {
-  const ms = ymd => { const [y, m, d] = String(ymd || '').slice(0, 10).split('-').map(Number); return y && m && d ? Date.UTC(y, m - 1, d) : null }
-  const a = ms(since), b = ms(today)
-  if (a == null || b == null) return 0
-  const days = Math.round((b - a) / 86400000)
+  const days = _daysBetweenYmd(since, today) ?? 0
   return days >= 14 ? Math.floor(days / 7) : 0
 }
 
@@ -925,11 +895,10 @@ function _goalStaleWeeks(since, today) {
 const _GOAL_RATE_DAYS = 42, _GOAL_ETA_WEEKS = 104
 function _goalProjection(points, n, due, today, windowDays = _GOAL_RATE_DAYS) {
   if (!n || (n.up ? n.cur >= n.target : n.cur <= n.target)) return null
-  const dayNo = ymd => { const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
   // A UTC day number back to its own date, from its UTC parts (not toISOString: checks.sh holds that pattern at 0, as it is the wrong day for a LOCAL date).
   const ymdOf = x => { const d = new Date(Math.round(x) * 86400000), p = n => String(n).padStart(2, '0'); return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}` }
-  const t = dayNo(today)
-  const pts = (points || []).map(p => ({ x: dayNo(p.date), y: Number(p.v) })).filter(p => Number.isFinite(p.y) && p.x <= t && p.x > t - windowDays).sort((a, b) => a.x - b.x)
+  const t = _dayNo(today)
+  const pts = (points || []).map(p => ({ x: _dayNo(p.date), y: Number(p.v) })).filter(p => Number.isFinite(p.y) && p.x <= t && p.x > t - windowDays).sort((a, b) => a.x - b.x)
   let perWeek = null, eta = null, slow = false
   if (pts.length >= 2 && pts[pts.length - 1].x - pts[0].x >= 7) {
     const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length, my = pts.reduce((s, p) => s + p.y, 0) / pts.length
@@ -943,7 +912,7 @@ function _goalProjection(points, n, due, today, windowDays = _GOAL_RATE_DAYS) {
       else slow = true
     }
   }
-  const dueDays = due ? dayNo(due) - t : null
+  const dueDays = due ? _dayNo(due) - t : null
   const neededPerWeek = dueDays != null && dueDays > 0 ? (n.target - n.cur) / (dueDays / 7) : null
   if (perWeek == null && neededPerWeek == null) return null
   return { perWeek, eta, slow, neededPerWeek, target: n.target, up: n.up }

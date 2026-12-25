@@ -314,8 +314,8 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
         </div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:14px">
-        <button id="orm-mode-direct" onclick="_setAdd1RMMode('direct')" class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">I know my 1RM</button>
-        <button id="orm-mode-epley" onclick="_setAdd1RMMode('epley')" class="btn-secondary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">Estimate from a set</button>
+        <button id="orm-mode-direct" onclick="_setOneRMQuickEntryMode('orm','direct')" class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">I know my 1RM</button>
+        <button id="orm-mode-epley" onclick="_setOneRMQuickEntryMode('orm','epley')" class="btn-secondary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">Estimate from a set</button>
       </div>
       <div id="orm-direct-fields">
         <div class="field">
@@ -326,15 +326,14 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
       <div id="orm-epley-fields" style="display:none">
         <div class="field">
           <label class="field-label">Weight (${window._unitPrefs.weight})</label>
-          <input class="field-input" id="orm-est-weight" type="number" step="0.5" inputmode="decimal" oninput="_updateAdd1RMEpleyPreview()">
+          <input class="field-input" id="orm-est-weight" type="number" step="0.5" inputmode="decimal" oninput="_updateOneRMQuickEntryPreview('orm')">
         </div>
         <div class="field">
           <label class="field-label">Reps</label>
-          <input class="field-input" id="orm-est-reps" type="number" inputmode="numeric" oninput="_updateAdd1RMEpleyPreview()">
+          <input class="field-input" id="orm-est-reps" type="number" inputmode="numeric" oninput="_updateOneRMQuickEntryPreview('orm')">
         </div>
-        <div id="orm-epley-result" style="display:none;background:var(--success-light);border:1px solid var(--success);border-radius:var(--radius-sm, 8px);padding:10px;text-align:center;margin-bottom:14px">
-          <div style="font-size:var(--text-sm, 11px);color:var(--success-text)">Estimated 1RM (Epley)</div>
-          <div id="orm-epley-value" style="font-size:var(--text-3xl, 20px);font-weight:800;color:var(--success-text)"></div>
+        <div id="orm-epley-box" style="display:none;background:var(--success-light);border:1px solid var(--success);border-radius:var(--radius-sm, 8px);padding:10px;text-align:center;margin-bottom:14px">
+          <div id="orm-epley-preview" style="font-size:var(--text-lg, 14px);font-weight:700;color:var(--success-text)"></div>
         </div>
       </div>
       <div class="field">
@@ -363,46 +362,14 @@ function _reopenExercisePickerFor1RM(clientId, existingId) {
   })
 }
 
-function _setAdd1RMMode(mode) {
-  document.getElementById('orm-direct-fields').style.display = mode === 'direct' ? 'block' : 'none'
-  document.getElementById('orm-epley-fields').style.display = mode === 'epley' ? 'block' : 'none'
-  document.getElementById('orm-mode-direct').className = mode === 'direct' ? 'btn-primary' : 'btn-secondary'
-  document.getElementById('orm-mode-epley').className = mode === 'epley' ? 'btn-primary' : 'btn-secondary'
-}
-
-function _updateAdd1RMEpleyPreview() {
-  const w = weightFromPref(document.getElementById('orm-est-weight')?.value)
-  const r = parseInt(document.getElementById('orm-est-reps')?.value)
-  const resultEl = document.getElementById('orm-epley-result')
-  const valueEl = document.getElementById('orm-epley-value')
-  const est = _estimate1RM(w, r)
-  if (est) {
-    valueEl.textContent = fmtWeight(est, { spaced: true, decimals: 1 })
-    resultEl.style.display = 'block'
-  } else if (w && r > _ESTIMATE_1RM_MAX_REPS) {
-    valueEl.textContent = `too many reps (max ${_ESTIMATE_1RM_MAX_REPS})`
-    resultEl.style.display = 'block'
-  } else {
-    resultEl.style.display = 'none'
-  }
-}
-
 async function save1RM(clientId, existingId = null) {
   if (!(await _verifyClientAccess('save1RM', clientId))) { const e = document.getElementById('1rm-error'); if (e) e.textContent = _refusal('Save failed — permission denied.'); return }
   const picked     = window._oneRMDetailPicked
-  const epleyMode  = document.getElementById('orm-epley-fields') && document.getElementById('orm-epley-fields').style.display === 'block'
-  let weight
-  if (epleyMode) {
-    const w = weightFromPref(document.getElementById('orm-est-weight')?.value)
-    const r = parseInt(document.getElementById('orm-est-reps')?.value)
-    weight = _estimate1RM(w, r)
-  } else {
-    weight = weightFromPref(document.getElementById('1rm-weight')?.value)
-  }
+  const weight   = _readOneRMQuickEntry('orm', '1rm-weight')
   const date     = document.getElementById('1rm-date')?.value
   const errEl    = document.getElementById('1rm-error')
   if (!picked?.name) { errEl.textContent = 'Exercise name is required'; return }
-  if (!weight || weight <= 0) { errEl.textContent = 'Enter a valid weight'; return }
+  if (weight == null || !(weight > 0)) { errEl.textContent = 'Enter a valid weight'; return }
   if (!date) { errEl.textContent = 'Enter the date'; return }
   // A Big 5 lift picked by name ("Record best") has no library id yet: resolve or create it, as the old grid did, so its history links by id. REFUSE when the client cannot be verified: this is the one
   // path here that writes into the exercise library (_resolveExerciseIdForSave INSERTs), so a client row we were denied must never resolve to "me".
@@ -2305,9 +2272,8 @@ function _stepWeightInput(btn, delta) {
 // Body weight over the last 28 days as a trend line, so one heavy morning does not swing it: kg per week, and the date it reaches the goal if it is heading that way. Null with under
 // two weigh-ins or less than a week between them. Pure.
 function _weightTrend(logs, goalKg, todayStr) {
-  const dayNo = ds => { const [y, m, d] = String(ds).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
-  const end = dayNo(todayStr)
-  const pts = (logs || []).map(l => ({ x: dayNo(l.date), y: parseFloat(l.weight_kg) })).filter(p => Number.isFinite(p.y) && p.x <= end && p.x > end - 28)
+  const end = _dayNo(todayStr)
+  const pts = (logs || []).map(l => ({ x: _dayNo(l.date), y: parseFloat(l.weight_kg) })).filter(p => Number.isFinite(p.y) && p.x <= end && p.x > end - 28)
   if (pts.length < 2 || pts[pts.length - 1].x - pts[0].x < 7) return null
   const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length, my = pts.reduce((s, p) => s + p.y, 0) / pts.length
   const slope = pts.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / pts.reduce((s, p) => s + (p.x - mx) ** 2, 0)
@@ -2526,8 +2492,7 @@ function _weightRangeStart(range, todayStr) {
 // (its own day included), or null when there is none. Whole days from the date's own parts, so a clock change cannot shift a window. v may be a string
 // (weightToPref returns one in lb): coerced, and anything not finite is left out, never averaged in as NaN.
 function _avgByDays(points, days = 7) {
-  const dayNo = ds => { const [y, m, d] = String(ds).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
-  const pts = (points || []).map(p => ({ x: dayNo(p.date), v: p.v == null || p.v === '' ? NaN : Number(p.v) }))
+  const pts = (points || []).map(p => ({ x: _dayNo(p.date), v: p.v == null || p.v === '' ? NaN : Number(p.v) }))
   return pts.map(p => {
     const inW = pts.filter(q => q.x <= p.x && q.x > p.x - days && Number.isFinite(q.v))
     return inW.length ? parseFloat((inW.reduce((s, q) => s + q.v, 0) / inW.length).toFixed(2)) : null
@@ -2876,7 +2841,7 @@ async function _loadProgramBlocks(clientId) {
         name: cp.programs?.name || 'Plan',
         startRaw: cp.start_date || (cp.created_at || '').split('T')[0],
         end: today,
-        weeks: phases.length ? phases.reduce((s, p) => s + (p.duration_weeks || 1), 0) : null,
+        weeks: phases.length ? _planWeeks(phases) : null,
         open: true,
       }
     }),
@@ -2939,15 +2904,9 @@ function _clampBlockChain(blocks) {
 // clamp there — leaving this a dumb, honest filter over a range that is already correct.
 const _ptsInBlock = (pts, block) => (pts || [])
   .filter(p => p.date >= block.start && p.date <= block.end)
-// Anchored at NOON, not midnight. Millisecond division over midnights is wrong across a DST change:
-// local midnight to local midnight over a spring-forward week is 7 days MINUS an hour, which floors to
-// week 0 and shifts every later week down by one — merging two real training weeks into one plotted
-// point, and giving a block that crosses the change a different week axis from one that doesn't. That
-// shared axis is the entire reason two blocks can sit on this chart. Noon puts 12h of slack either side.
-const _blockWeekIndex = (block, dateStr) => {
-  const days = Math.round((new Date(dateStr + 'T12:00:00') - new Date(block.start + 'T12:00:00')) / 86400000)
-  return Math.floor(days / 7) + 1
-}
+// Counted in calendar days (_dayNo), never clock time: local midnight to local midnight over a spring-forward week is 7 days MINUS an hour,
+// which floors to week 0 and merged two real training weeks into one plotted point.
+const _blockWeekIndex = (block, dateStr) => Math.floor((_dayNo(dateStr) - _dayNo(block.start)) / 7) + 1
 // Kept exactly as _aggregateSeries keeps values (`!= null && !isNaN`), NOT `> 0`. A 0 is a real
 // reading here — a bodyweight set logs topWeight 0 — and a truthy filter would make the summary
 // disagree with the line drawn directly above it.
@@ -2959,7 +2918,7 @@ const _usableMetricValue = v => v != null && !isNaN(v)
 let _blockDefaults = null   // the two block keys the Blocks table compares, for _pickBlockLift
 const _BLOCK_FALLBACK_DAYS = 42   // six weeks: the window used when there is no plan run to anchor on
 const _addDaysYmd = (ymd, n) => {
-  const d = new Date(ymd + 'T12:00:00')   // noon, like _blockWeekIndex: a DST change must not shift the day
+  const d = new Date(ymd + 'T12:00:00')   // noon: a DST change must not shift the day
   d.setDate(d.getDate() + n)
   return _ymdLocal(d)
 }
@@ -2978,7 +2937,7 @@ function _blockWindowsFor(blocks, today) {
       const end = o.end < cut ? o.end : cut
       if (end >= o.start) return { a, b: win(o.start, end, 'plan', o.name, o.key) }
     }
-    const len = Math.max(1, Math.round((new Date(r.end + 'T12:00:00').getTime() - new Date(r.start + 'T12:00:00').getTime()) / 86400000) + 1)
+    const len = Math.max(1, _dayNo(r.end) - _dayNo(r.start) + 1)
     return { a, b: win(_addDaysYmd(cut, -(len - 1)), cut, 'weeks') }
   }
   const aStart = _addDaysYmd(today, -(_BLOCK_FALLBACK_DAYS - 1))
@@ -3080,7 +3039,7 @@ const _exerciseNamesInBlocks = (exercises, blocks, keys) => {
 // "blocks". A finished run shorter than 7 days (inclusive) is left out; the current run and any block in `keep` (the two compared, and the two picked)
 // always stay, however short. Pure. tests-node/blocks-summary.test.mjs.
 function _blocksForPicker(blocks, keep) {
-  const days = b => Math.round((new Date(b.end + 'T12:00:00').getTime() - new Date(b.start + 'T12:00:00').getTime()) / 86400000) + 1
+  const days = b => _dayNo(b.end) - _dayNo(b.start) + 1
   return (blocks || []).filter(b => b.open || (keep || []).includes(b.key) || days(b) >= 7)
 }
 
@@ -3645,7 +3604,6 @@ function _chartTheme() {
 // `dates` (opt-in, 2026-11-18, audit backlog #5): one YYYY-MM-DD per point. The x axis is then a linear count of DAYS, so a three-week gap looks like three weeks,
 // not like the next day; the axis ticks and the tooltip title read as dates. Points become { x: day number, y }. Without it, the axis is the evenly spaced
 // category axis every other chart keeps. Day numbers come from the date's own parts (UTC), so a clock change cannot move a point.
-const _chartDayNo = ymd => { const [y, m, d] = String(ymd).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000 }
 // The day number's own date (UTC parts), worded by the file's one short-date formatter (_pwFmtShort: "23 Oct"), not another toLocaleDateString shape.
 const _chartDayLabel = x => { const d = new Date(Math.round(x) * 86400000), p = n => String(n).padStart(2, '0'); return _pwFmtShort(`${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`) }
 // The date axis's labels, on calendar days (Jake, 2026-12-05): Chart.js stepped round day NUMBERS from the first point, so labels fell on uneven dates
@@ -3718,7 +3676,7 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
   const showLegend = legend != null ? legend : series.filter(s => s.label).length > 1
   const fmtY = yFormat || (v => String(_tickNum(v)))
   const fmtY2 = y2Format || (v => _tickNum(v) + '%')
-  const xs = Array.isArray(dates) ? dates.map(_chartDayNo) : null
+  const xs = Array.isArray(dates) ? dates.map(_dayNo) : null
   const marked = series.some(s => s.fill === true)
   const mainIdx = series.findIndex(s => s.axis !== 'y2' && !s.dashed)
   const isMain = (s, i) => marked ? s.fill === true : (i === mainIdx && s.fill !== false)

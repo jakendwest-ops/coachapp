@@ -27,8 +27,7 @@ so check `docs/bugs/` and `docs/releases/` first.
 - **Carried from the 2026-10-04 pre-push review (non-blocking, none fixed):** the "Up next" button puts
   raw uuids in its inline handler; the Stats sheet matches history by NAME only while the Last time panel matches by exercise id first;
   "View as client" works only on the dashboard ([row](bugs/2026-10-04-view-as-client-only-works-on-the-dashboard.md)); `_renderMetricChart` leaves
-  a predecessor in `_activeCharts` until the next destroy (harmless); a phase with `duration_weeks` of 0 or null reads 0 weeks on the dashboard tile and
-  1 on the calendar (only a direct database edit can produce it).
+  a predecessor in `_activeCharts` until the next destroy (harmless).
 - **A PRESCRIBED weight of 0 still reads as empty (2026-10-11).** The zero-weight fix covers LOGGED weights (the runner's grey memory, the finish screen,
   the wizard's set list, the Stats sheet, Last time). The template builder's and library's set summaries and the runner's template defaults still test a
   prescribed weight for truthiness (`app-workouts.js` 352, 371, 480, 1665, 2192, 2212; `app-runner.js` 56, 3649). A prescribed 0 is not a real case today
@@ -44,8 +43,7 @@ so check `docs/bugs/` and `docs/releases/` first.
 **From the template-draft-save release (2026-09-17; deferred, detail in [releases/v2026.09.6.md](releases/v2026.09.6.md)):** `sudoAsClient`/`exitSudo`
 flip `currentProfile.role` before the dirty-draft check (the shape of the `switchView` bug that release fixed; narrower exposure; the fix mirrors
 `switchView`'s reorder); a propagation-dismissal modal can resolve `_waitForPropagationModalsToClear` before the handler's async work finishes
-(a confusing render, not a data-safety problem); the template editor's Start button and a few other exits bypass the unsaved-changes prompt; and a
-triplicated leave-guard block (`app-core.js` x2, `app-workouts.js` `_templateGoBack()`) wants one shared helper.
+(a confusing render, not a data-safety problem); and the template editor's Start button and a few other exits bypass the unsaved-changes prompt.
 
 **From planning the product-review releases (2026-09-20; read from code, impact unmeasured):** capped reads (still open: the unpaged `clients`
 roster reads and the sites `checks.sh` rule 9n pins); writes with no retry safety or transaction (the plan actions named below;

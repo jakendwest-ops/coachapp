@@ -35,7 +35,7 @@ const SAVES = [
     does: ['workout_templates.insert', 'program_phase_workouts.insert'], reads: ['program_phase_workouts:eq.phase_id,eq.week_number,eq.day_of_week'],
     html: '<input id="ct-name" value="New"><textarea id="ct-desc"></textarea><p id="ct-error"></p>' },
   { what: 'Save to Library', call: `saveTemplateToLibrary('T1', null)`, stubs: { _refreshProgramTemplates: 'async () => {}' }, says: /Could not save to Library/, does: ['workout_templates.insert'],
-    reads: [`workout_templates:eq.coach_id,eq.is_personal,${library}`], world: { 'workout_templates:eq.id': [workout] } },
+    reads: [`workout_templates:eq.coach_id,${library},eq.is_personal`], world: { 'workout_templates:eq.id': [workout] } },
   { what: 'Copy all to Library', call: `copyProgramWorkoutsToLibrary('P')`, stubs: { _refreshProgramTemplates: 'async () => {}' }, says: /Nothing was copied/, does: ['workout_templates.insert'],
     reads: ['program_phases:eq.program_id', 'program_phase_workouts:in.phase_id'],
     world: { 'program_phases:eq.program_id': [{ id: 'H' }], 'program_phase_workouts:in.phase_id': [slot], 'workout_templates:eq.id': [workout] } },

@@ -1,14 +1,14 @@
 {
   "_why": "tsc errors per js/ file; may only fall. See scripts/check-types.mjs.",
   "counts": {
-    "js/app-core.js": 70,
+    "js/app-core.js": 66,
     "js/starter-content.js": 1,
-    "js/app-dashboard.js": 34,
-    "js/app-programs.js": 201,
+    "js/app-dashboard.js": 32,
+    "js/app-programs.js": 199,
     "js/app-clients.js": 24,
     "js/app-calendar-goals.js": 51,
-    "js/app-workouts.js": 231,
-    "js/app-runner.js": 111,
-    "js/app-progress.js": 200
+    "js/app-workouts.js": 228,
+    "js/app-runner.js": 106,
+    "js/app-progress.js": 193
   }
 }

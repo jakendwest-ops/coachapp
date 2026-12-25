@@ -32,6 +32,84 @@
       "scope": "js",
       "file": "js/app-workouts.js",
       "why": "A unit constant. The related weight constants are ALREADY duplicated in two different forms (_WEIGHT_KG_TO_LB = 2.2046226218 in app-core.js:182 and lbs: v => v * 0.45359237 in app-progress.js:431), which is the Phase 3 consolidation -- this pins the one that is still clean before it goes the same way."
+    },
+    "An exercise as its copy": {
+      "pattern": "superset_group: *\\w+\\.superset_group (\\|\\||\\?\\?) null",
+      "scope": "js",
+      "file": "js/app-workouts.js",
+      "why": "The columns a copied exercise carries (_exerciseCopyRow). Three lists of them each lost metric_type, one at a time, and a SkiErg interval ran as a plain lift. Use _insertWorkoutCopy."
+    },
+    "Which rows are the library": {
+      "pattern": "\\.is\\('client_id', null\\).*\\.is\\('program_id', null\\)|\\.is\\('program_id', null\\)\\.is\\('generated_from_phase_id', null\\)|^\\s*\\.is\\('program_id', null\\)",
+      "scope": "js",
+      "file": "js/app-workouts.js",
+      "why": "The library filter (_libraryOnly). A query missing one part of it offered clients the coach's personal workouts and every periodised week's copy."
+    },
+    "An exercise's set count and prescription": {
+      "pattern": "_fmtSetsCollapsed\\(ex\\.",
+      "scope": "js",
+      "file": "js/app-workouts.js",
+      "why": "The line under an exercise (_exerciseLine). Three of four copies said \"0 sets\" for a workout saved from a past session."
+    },
+    "The week marker in a workout name": {
+      "pattern": "replace\\(/ — W\\\\d",
+      "scope": "js",
+      "file": "js/app-workouts.js",
+      "why": "Hiding \"— W2\" (_wkWeekless). The Today card once read \"Upper Body — W2\" while Up next read \"Upper Body\"."
+    },
+    "Which logged sessions count": {
+      "pattern": "workout_log_exercises(\\?\\.length \\|\\| 0\\)| \\|\\| \\[\\]\\)\\.length) *(> 0|>= 1|!== 0)|filter\\((\\w+|\\(\\w+\\)) => !*\\w+\\??\\.workout_log_exercises\\?*\\.length\\)",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "An abandoned start is not a session (_isRealSession). Lists that skipped this counted it as done."
+    },
+    "How long a block is": {
+      "pattern": "duration_weeks\\)? *(\\|\\||\\?\\?)|Number\\(\\w+\\??\\.duration_weeks\\)|(\\+=|\\+|<|<=) *\\w+\\??\\.duration_weeks\\b",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "A block is at least one week (_blockWeeks). Half the copies read an unset length as 0 weeks, half as 1."
+    },
+    "How long a plan is": {
+      "pattern": "reduce\\(.*(duration_weeks|_blockWeeks)",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "The sum of its blocks (_planWeeks)."
+    },
+    "A plan's sessions by week": {
+      "pattern": "week_number (\\|\\||\\?\\?) 1\\] *(\\|\\|)?=",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "No week number means week 1 (_sessionsByWeek)."
+    },
+    "A week's sessions by day": {
+      "pattern": "day_of_week\\] *(\\|\\|)?=",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "Use _sessionsByDay."
+    },
+    "A calendar day as a number": {
+      "pattern": "Date\\.UTC\\([^)]* - 1,|T(00|12):00:00'\\)(\\.getTime\\(\\))?\\)* */ *(86400000|864e5)",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "Whole days from the date's own parts (_dayNo, _daysBetweenYmd). Dividing clock times loses a day when the clocks change."
+    },
+    "Throwing away unsaved workout changes": {
+      "pattern": "exercisesBaseline\\.map\\(_toDraftRow\\)",
+      "scope": "js",
+      "file": "js/app-workouts.js",
+      "why": "Every way out of the workout editor asks _okToLeaveWorkout. Four copies had already come to treat a failed save differently."
+    },
+    "The words of the 1RM estimate": {
+      "pattern": "a single IS your 1RM",
+      "scope": "js",
+      "file": "js/app-programs.js",
+      "why": "One switch, one wording, one reading for every \"Estimate from a set\" box (_updateOneRMQuickEntryPreview and its two neighbours)."
+    },
+    "Reading the 1RM estimate boxes": {
+      "pattern": "-epley-fields.*=== 'block'",
+      "scope": "js",
+      "file": "js/app-programs.js",
+      "why": "Which half of the 1RM box is showing, and so which number is saved (_readOneRMQuickEntry)."
     }
   }
 }

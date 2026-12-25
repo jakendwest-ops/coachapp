@@ -590,7 +590,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
 
   const { data: exercises, error: exErr } = await db
     .from('workout_template_exercises')
-    .select('exercise_name, exercise_type, metric_type, order_index, sets_json, notes')
+    .select('exercise_name, exercise_type, metric_type, order_index, sets, sets_json, notes')
     .eq('template_id', templateId)
     .order('order_index')
 
@@ -635,7 +635,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
 
         return `<div style="margin-bottom:${isLast ? 0 : 16}px;padding-bottom:${isLast ? 0 : 16}px;border-bottom:${isLast ? 'none' : '1px solid var(--border)'}">
           <div style="font-size:var(--text-lg, 14px);font-weight:700;margin-bottom:6px">${escapeHtml(ex.exercise_name)}</div>
-          ${setsHtml || '<span style="font-size:12px;color:var(--text-muted)">No sets defined</span>'}
+          ${setsHtml || `<span style="font-size:12px;color:var(--text-muted)">${ex.sets ? escapeHtml(_exerciseLine(ex).sets) : 'No sets defined'}</span>`}
           ${ex.notes ? `<div style="font-size:var(--text-md, 12px);color:var(--text-muted);margin-top:6px;font-style:italic">${escapeHtml(ex.notes)}</div>` : ''}
         </div>`
       }).join('')
@@ -745,7 +745,7 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
   // (_dashProgramInfo), so the two cannot name different weeks for one date (2026-12-05 audit A2: "Week 2" here under a "W1 Mon" title read as a contradiction).
   const card = (row, when, phaseName, week, more, planWeek = '') => {
     const cpw = row ? cpwMap[row.id] : null
-    const name = (cpw?.name || '').replace(/ — W\d+/, '')   // a periodised week's copy is named "Upper Body — W2"
+    const name = _wkWeekless(cpw?.name)   // a periodised week's copy is named "Upper Body — W2"
     const where = [phaseName, week ? 'Week ' + week : ''].filter(Boolean).join(' · ') || (prog.description || '')
     return {
       eyebrow: 'Up next' + (when ? ' · ' + when : '') + (planWeek ? ' · ' + planWeek : ''),
@@ -776,13 +776,7 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
 
   // No dated plan (no start date, or no sessions): the first session of the program week the start date puts us in, as before. start_date
   // is nullable - treat unset as "just started" (week 1 of phase 1) rather than letting a NaN fall through to the LAST phase.
-  const weeksSinceStart = _programWeeksElapsed(activeAssignment.start_date, today)
-  const phases = [...(prog.program_phases || [])].sort((a, b) => a.order_index - b.order_index)
-  let cumWeeks = 0, currentPhase = phases[phases.length - 1] || null, weekInPhase = 1
-  for (const p of phases) {
-    if (weeksSinceStart < cumWeeks + p.duration_weeks) { currentPhase = p; weekInPhase = weeksSinceStart - cumWeeks + 1; break }
-    cumWeeks += p.duration_weeks
-  }
+  const { phase: currentPhase, week: weekInPhase } = _programPlaceAt(prog.program_phases, activeAssignment.start_date, today)
   // First day/session in the current phase's current week; falls back to the phase's first available week if that exact week has no rows
   // yet (e.g. periodization not generated that far, or a non-periodized phase where everything sits at week_number 1).
   const allRows = [...(currentPhase?.program_phase_workouts || [])].sort((a, b) => a.day_of_week - b.day_of_week || a.session_order - b.session_order)
@@ -852,7 +846,7 @@ async function renderClientWorkoutsPage(el) {
 
   // D3 (2026-09-07): drop 0-exercise logs (abandoned starts / test probes) from the history list,
   // same filter the client + solo dashboards apply to their "recent sessions".
-  const loggedLogs = (logs || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+  const loggedLogs = (logs || []).filter(_isRealSession)
 
   if (isOwn && wantHistory) { if (_subViewIsCurrent('train:history')) el.innerHTML = _trainHistoryHtml(clientId, loggedLogs); return }   // Back during the reads: leave what Back drew
 
@@ -860,7 +854,7 @@ async function renderClientWorkoutsPage(el) {
   const activeAssignment = _currentAssignment(cpAssignments, _ymdLocal(new Date())).current
   if (activeAssignment) {
     const { data: cpwRows, error: cpwErr } = await db.from('client_program_workouts')
-      .select('program_phase_workout_id, workout_template_id, workout_templates(id, name, description, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets_json, notes))')
+      .select('program_phase_workout_id, workout_template_id, workout_templates(id, name, description, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets, sets_json, notes))')
       .eq('client_program_id', activeAssignment.id)
     if (cpwErr) return couldNotLoad('plan workouts', cpwErr)
     ;(cpwRows || []).forEach(r => { cpwMap[r.program_phase_workout_id] = { templateId: r.workout_template_id, name: r.workout_templates?.name, desc: r.workout_templates?.description, exercises: r.workout_templates?.workout_template_exercises || [] } })
@@ -888,7 +882,7 @@ async function renderClientWorkoutsPage(el) {
     // ("Your coach hasn't added any workouts yet") was not honest either, so say it could not be loaded.
     if (!coachId) return couldNotLoad('library owner', null)
     {
-      const { data, error: tErr } = await db.from('workout_templates').select('id, name, description, workout_template_exercises(id, exercise_name, exercise_type, order_index, sets_json, notes)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(100)
+      const { data, error: tErr } = await _libraryOnly(db.from('workout_templates').select('id, name, description, workout_template_exercises(id, exercise_name, exercise_type, order_index, sets_json, notes)').eq('coach_id', coachId).order('name').limit(100))
       if (tErr) return couldNotLoad('library', tErr)
       templates = data
     }
@@ -913,21 +907,19 @@ async function renderClientWorkoutsPage(el) {
         <div style="margin-bottom:28px">
           ${phases.map((phase, pi) => {
             const allSessions = [...(phase.program_phase_workouts || [])].sort((a, b) => a.week_number - b.week_number || a.day_of_week - b.day_of_week || a.session_order - b.session_order)
-            const weekMap = {}
-            allSessions.forEach(pw => { (weekMap[pw.week_number || 1] = weekMap[pw.week_number || 1] || []).push(pw) })
+            const weekMap = _sessionsByWeek(allSessions)
             const weekNums = Object.keys(weekMap).map(Number).sort((a, b) => a - b)
             const showWeeks = weekNums.length > 1
             const panelId = `cl-phase-${activeAssignment.id}-${pi}`
 
             const renderDays = (sessions, idPrefix) => {
-              const dayMap = {}
-              sessions.forEach(pw => { (dayMap[pw.day_of_week] = dayMap[pw.day_of_week] || []).push(pw) })
+              const dayMap = _sessionsByDay(sessions)
               const days = Object.keys(dayMap).map(Number).sort((a,b) => a - b)
               return days.map(day => {
                 const daySessions = dayMap[day]
                 const multi = daySessions.length > 1
                 const dayPanelId = `${idPrefix}-d${day}`
-                const sessionSummary = daySessions.map(pw => (cpwMap[pw.id]?.name || 'Session').replace(/ — W\d+/, '')).join(', ')
+                const sessionSummary = daySessions.map(pw => _wkWeekless(cpwMap[pw.id]?.name || 'Session')).join(', ')
                 return `<div style="border-top:1px solid var(--border)">
                   <button onclick="toggleClientPhase('${escapeAttr(dayPanelId)}')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:none;border:none;cursor:pointer;text-align:left">
                     <div style="min-width:0">
@@ -939,7 +931,7 @@ async function renderClientWorkoutsPage(el) {
                   <div id="${escapeHtml(dayPanelId)}" style="display:none;padding:0 14px 12px">
                     ${daySessions.map((pw, si) => {
                       const cpw = cpwMap[pw.id]
-                      const name = (cpw?.name || 'Session').replace(/ — W\d+/, '')
+                      const name = _wkWeekless(cpw?.name || 'Session')
                       const templateId = cpw?.templateId
                       const exs = (cpw?.exercises || []).sort((a,b) => a.order_index - b.order_index)
                       return `<div style="margin-bottom:${si < daySessions.length - 1 ? '10px' : '0'};padding-bottom:${si < daySessions.length - 1 ? '10px' : '0'};border-bottom:${si < daySessions.length - 1 ? '1px solid var(--border)' : 'none'}">
@@ -1102,6 +1094,24 @@ function filterTemplates(term) {
   if (none) none.style.display = shown ? 'none' : ''
 }
 
+// { template id -> the day it was last trained }, from the newest 200 sessions on these workouts (see renderWorkoutTemplates).
+/** @param {string[]} ids */
+async function _lastTrainedByTemplate(ids) {
+  const { data: logs, error } = await db.from('workout_logs')
+    .select('template_id, date, workout_log_exercises(id)').eq('coach_id', currentUser.id)
+    .in('template_id', ids)
+    .order('date', { ascending: false }).limit(200)
+  // A failed lookup must not masquerade as "never trained". Every row would quietly fall back to its
+  // edit date and the page would look entirely correct — the failure mode this codebase keeps hitting.
+  if (error) log.error('renderWorkoutTemplates', 'trained dates unavailable — rows fall back to edit dates', error)
+  // Newest first, so the FIRST real session seen for a workout is its most recent training.
+  const trainedAt = new Map()
+  for (const l of (logs || []).filter(_isRealSession)) {
+    if (l.template_id && !trainedAt.has(l.template_id)) trainedAt.set(l.template_id, l.date)
+  }
+  return trainedAt
+}
+
 async function renderWorkoutTemplates(el) {
   log.info('renderWorkoutTemplates', 'fetching templates')
   el.innerHTML = '<div class="loading-state">Loading…</div>'
@@ -1124,11 +1134,10 @@ async function renderWorkoutTemplates(el) {
   // (coach_id, updated_at desc) index the migration added. Residual limit: a session edited long ago
   // but TRAINED recently can still fall outside the 100. Accepted — closing it needs a server-side
   // merge of the two dates, which PostgREST cannot express without an RPC.
-  const { data: templates, error } = await db.from('workout_templates')
+  const { data: templates, error } = await _libraryOnly(db.from('workout_templates')
     .select('*, workout_template_exercises(id), updated_at')
-    .eq('coach_id', currentUser.id).is('client_id', null).is('program_id', null)
-    .is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo')
-    .order('updated_at', { ascending: false }).limit(100)
+    .eq('coach_id', currentUser.id)
+    .order('updated_at', { ascending: false }).limit(100))
 
   if (error) { log.error('renderWorkoutTemplates', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
   log.ok('renderWorkoutTemplates', `loaded ${templates.length} templates`)
@@ -1157,21 +1166,7 @@ async function renderWorkoutTemplates(el) {
   // table returned 200), so 500 only LOOKED like a wider window. The behaviour is unchanged; the number now says what the
   // query does. Residual limit, accepted: a template not trained within the newest 200 sessions on these templates falls back
   // to its edit date. Closing it needs a server-side "newest session per template" (a view or an RPC).
-  const { data: recentLogs, error: logsError } = await db.from('workout_logs')
-    .select('template_id, date').eq('coach_id', currentUser.id)
-    .in('template_id', templates.map(t => t.id))
-    .order('date', { ascending: false }).limit(200)
-
-  // A failed lookup must not masquerade as "never trained". Every row would quietly fall back to its
-  // edit date and the page would look entirely correct — the failure mode this codebase keeps hitting.
-  if (logsError) log.error('renderWorkoutTemplates', 'trained dates unavailable — rows fall back to edit dates', logsError)
-
-  // Newest log per template. recentLogs is already newest-first, so the FIRST time a template_id is
-  // seen is its most recent training — no comparison needed.
-  const trainedAt = new Map()
-  for (const l of recentLogs || []) {
-    if (l.template_id && !trainedAt.has(l.template_id)) trainedAt.set(l.template_id, l.date)
-  }
+  const trainedAt = await _lastTrainedByTemplate(templates.map(t => t.id))
 
   for (const t of templates) {
     // 'T00:00:00' is NOT optional. workout_logs.date is a DATE, and `new Date('2026-09-04')` parses
@@ -2189,26 +2184,29 @@ async function _tplStartFromEditor(clientId, templateId) {
 }
 guardReentry('_tplStartFromEditor')  // a double tap would save twice and open two loggers
 
-async function _templateGoBack() {
-  if (_templateDraftIsDirty()) {
-    const choice = await _confirmLeaveTemplateDraft()
-    if (choice === 'keep') return
-    if (choice === 'discard') {
-      const d = window._templateDraft
-      // _toDraftRow, not a bare {...e} spread: exercisesBaseline's rows already carry every field
-      // _toDraftRow expects (they were themselves produced by it), and reusing it here deep-clones
-      // sets_json and mints a fresh _draftKey per row -- a bare shallow spread would leave the reset
-      // exercises pointing at the SAME sets_json array/object as exercisesBaseline, reintroducing the
-      // exact aliasing landmine Task 1's review already found and fixed once for the draft/baseline
-      // split (a future in-place edit on one would silently corrupt the other).
-      window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
-    }
-    if (choice === 'save') {
-      const result = await saveTemplateDraft()
-      if (result !== 'ok') return
-      await _waitForPropagationModalsToClear()
-    }
+// Every way out of the workout editor asks this: Back in the app (_templateGoBack), another page (navigate), the PT / Personal switch (switchView), the phone's Back
+// (_reopenSubView). True = go: nothing was unsaved, or it was saved, or thrown away. False = stay: kept, or the save did not work.
+async function _okToLeaveWorkout() {
+  if (!_templateDraftIsDirty()) return true
+  const choice = await _confirmLeaveTemplateDraft()
+  if (choice === 'discard') {
+    const d = window._templateDraft
+    // _toDraftRow, not a bare {...e} spread: exercisesBaseline's rows already carry every field
+    // _toDraftRow expects (they were themselves produced by it), and reusing it here deep-clones
+    // sets_json and mints a fresh _draftKey per row -- a bare shallow spread would leave the reset
+    // exercises pointing at the SAME sets_json array/object as exercisesBaseline, reintroducing the
+    // exact aliasing landmine Task 1's review already found and fixed once for the draft/baseline
+    // split (a future in-place edit on one would silently corrupt the other).
+    window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
+    return true
   }
+  if (choice !== 'save' || await saveTemplateDraft() !== 'ok') return false
+  await _waitForPropagationModalsToClear()
+  return true
+}
+
+async function _templateGoBack() {
+  if (!(await _okToLeaveWorkout())) return
   const ctx = window._templateCtx || {}
   if (ctx.backFn) {
     ctx.backFn()
@@ -5721,51 +5719,60 @@ async function _wholeWorkoutChanges(sourceTemplateId, from) {
 // logic — _copyTemplateToLibrary passes { program_id: null, generated_from_phase_id: null } to lift
 // a program-owned workout out into the standalone (reusable) library pool.
 async function _cloneSharedMasterTemplate(tmpl, overrides = {}) {
-  // Computed ONCE because coach_id sits before ...overrides in the insert below, so a caller can
-  // legitimately redirect it. The rollback further down must delete with the SAME value that was
-  // inserted — anchoring on tmpl.coach_id happens to be right for all three current callers (none
-  // overrides it) but would silently fail to reap the shell the moment one did, leaving exactly the
-  // orphan the rollback exists to remove. Correct by construction, not by inspection.
-  const _cloneCoachId = overrides.coach_id ?? tmpl.coach_id
-  const { data: newTmpl, error } = await db.from('workout_templates').insert({
-    coach_id: _cloneCoachId, client_id: null, program_id: tmpl.program_id || null,
+  // The owner is worked out ONCE, a caller's override included, and handed over by itself: _insertWorkoutCopy makes the row and, if the exercises
+  // do not land, removes it with the same value. Two readings of it could leave the empty workout behind.
+  const { coach_id: coachId, ...rest } = { coach_id: tmpl.coach_id, ...overrides }
+  const id = await _insertWorkoutCopy('_cloneSharedMasterTemplate', coachId, {
+    client_id: null, program_id: tmpl.program_id || null,
     is_personal: tmpl.is_personal, name: tmpl.name, description: tmpl.description || null,
     // Inherit the source's identity (2026-08-14). THIS is the function that manufactured Jake's
     // duplicates: every fork-on-edit produced a same-named library row with no link back, so the
     // picker showed N indistinguishable copies and propagation could only guess from the name.
     // A null here is not fatal — the BEFORE INSERT trigger falls back to the row's own id, making the
     // clone its own family: unhelpful, never wrong. `?? null` not `|| null` so a legitimate value
-    // survives; and it sits BEFORE ...overrides so a caller can still redirect it deliberately.
+    // survives; and it sits BEFORE ...rest so a caller can still redirect it deliberately.
     family_id: tmpl.family_id ?? null,
-    ...overrides
-  }).select('id').single()
-  if (error || !newTmpl) { log.error('_cloneSharedMasterTemplate', 'clone failed', error); return null }
+    ...rest
+  }, tmpl.workout_template_exercises)
+  return id ? { id } : null
+}
 
-  const origExs = tmpl.workout_template_exercises || []
-  if (origExs.length) {
-    const { error: exErr } = await db.from('workout_template_exercises').insert(origExs.map(ex => ({
-      template_id: newTmpl.id, exercise_id: ex.exercise_id || null, exercise_name: ex.exercise_name,
-      // See _cloneTemplateForClient — metric_type must survive a fork-on-edit clone too.
-      // 'weight_reps' not null -- the column is NOT NULL DEFAULT 'weight_reps' and an explicit NULL
-      // does not take that default. See the note in generatePhasePeriodization (app-programs.js).
-      exercise_type: ex.exercise_type, metric_type: ex.metric_type || 'weight_reps',
-      order_index: ex.order_index, sets: ex.sets || null,
-      sets_json: ex.sets_json || null, notes: ex.notes || null, superset_group: ex.superset_group || null
-    }))).select('id')
-    if (exErr) {
-      // Roll back the shell and return null -- matching _cloneTemplateForClient (app-programs.js:494),
-      // which has done this since its own rollback fix. Until 2026-09-02 this branch only logged and
-      // then RETURNED THE ID ANYWAY, so fork-on-edit could hand every subsequent write a valid id for
-      // an EMPTY workout, under a green toast. The pair had drifted: the fix landed in one twin only.
-      // Anchored on coach_id and ROWCOUNT-checked, because a policy-blocked delete resolves with
-      // { data: [], error: null } and would report success while leaving an orphan shell behind.
-      log.error('_cloneSharedMasterTemplate', 'exercise clone failed -- rolling back shell', exErr)
-      const { data: rolled } = await db.from('workout_templates').delete().eq('id', newTmpl.id).eq('coach_id', _cloneCoachId).select('id')
-      if (!rolled?.length) log.error('_cloneSharedMasterTemplate', 'rollback deleted no rows -- empty template shell may survive', { templateId: newTmpl.id })
-      return null
-    }
+// One exercise of a workout, as the row its copy gets. EVERY column a copy must carry is named here and nowhere else in js/: metric_type was missing from each of
+// the three lists this replaces, one at a time (2026-07-22, 2026-08-09), and nothing complained - the copy fell back to weight and reps, so a SkiErg interval or a
+// box jump ran as a plain lift. 'weight_reps', never null: the column is NOT NULL with that default, and an explicit null does not take a default.
+// tests-node/one-rule-one-place.test.mjs compares this with the table's own columns. The database copies too (assign_program, apply_workout_changes).
+/** @param {any} ex @param {any} setsJson */
+function _exerciseCopyRow(ex, setsJson) {
+  return {
+    exercise_id: ex.exercise_id || null, exercise_name: ex.exercise_name,
+    exercise_type: ex.exercise_type, metric_type: ex.metric_type || 'weight_reps',
+    order_index: ex.order_index, sets: ex.sets || null, sets_json: setsJson,
+    notes: ex.notes || null, superset_group: ex.superset_group || null
   }
-  return { id: newTmpl.id }
+}
+
+// Makes a workout and fills it with copies of `exercises`: the new id, or null when either half failed (logged; the caller tells the person). A workout whose
+// exercises did not land is taken out again: its id would be perfectly valid for a workout with nothing in it. The delete is anchored on the owner the row was
+// made with and its ROWS are counted: a delete the database refuses comes back as no error and no rows. `toSets` gives each copy's sets (a periodised week's).
+/** @param {string} fnName @param {string} coachId @param {any} fields @param {any[]|null|undefined} exercises @param {(ex: any) => any} [toSets] @returns {Promise<string|null>} */
+async function _insertWorkoutCopy(fnName, coachId, fields, exercises, toSets = ex => ex.sets_json || null) {
+  const { data: made, error } = await db.from('workout_templates').insert({ ...fields, coach_id: coachId }).select('id').single()
+  if (error || !made) { log.error(fnName, 'template clone failed', error); return null }
+  const rows = (exercises || []).map(ex => ({ template_id: made.id, ..._exerciseCopyRow(ex, toSets(ex)) }))
+  if (!rows.length) return made.id
+  const { error: exErr } = await dbq(`${fnName}:exercises`, db.from('workout_template_exercises').insert(rows), { showUserError: false })
+  if (!exErr) return made.id
+  const { data: rolled } = await db.from('workout_templates').delete().eq('id', made.id).eq('coach_id', coachId).select('id')
+  if (!rolled?.length) log.error(fnName, 'rollback deleted no rows — empty template shell may survive', { templateId: made.id })
+  return null
+}
+
+// The library: the owner's own saved workouts. Not a client's copy, not one built inside a plan, not a periodised week's copy ("Bench Press — W2"). Only the
+// filter lives here: each query still names its owner (coach_id) and its own cap, where the checks read them. An owner's personal and coaching libraries are
+// separate lists (is_personal). The plan builder's picker (_refreshProgramTemplates, app-programs.js) is wider on purpose: it also offers that plan's own workouts.
+/** @param {any} q @param {boolean} [personal] */
+function _libraryOnly(q, personal = currentProfile?.role === 'solo') {
+  return q.is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', personal)
 }
 
 // Lifts a workout built inside a program (program_id set, so it's locked to that one day slot and
@@ -5792,14 +5799,10 @@ async function _copyTemplateToLibrary(templateId) {
   //   • .maybeSingle() ERRORS when more than one row matches, and a discarded error yields null —
   //     i.e. the anti-duplicate guard would fail open precisely when duplicates already exist.
   // Paged, and a failed read stops the copy: either one, read as "no such name", made the second copy this guard exists to prevent.
-  const { data: libraryRows, error: libErr } = await _fetchAllRows(() => db.from('workout_templates')
+  const { data: libraryRows, error: libErr } = await _fetchAllRows(() => _libraryOnly(db.from('workout_templates')
     .select('name', { count: 'exact' })
     .eq('coach_id', tmpl.coach_id)
-    .eq('is_personal', isPersonal)
-    .is('client_id', null)
-    .is('program_id', null)
-    .is('generated_from_phase_id', null)
-    .order('id'))
+    .order('id'), isPersonal))
   if (libErr) { log.error('_copyTemplateToLibrary', 'library read failed; nothing copied', libErr); return 'failed' }
   const norm = s => (s || '').trim().toLowerCase()
   if ((libraryRows || []).some(r => norm(r.name) === norm(tmpl.name))) return 'exists'
@@ -5993,7 +5996,7 @@ async function renderClientWorkouts(clientId, el) {
   log.info('renderClientWorkouts', 'fetching', { clientId })
   el.innerHTML = '<div class="loading-state">Loading…</div>'
 
-  const [{ data: logs, error: logsErr }, { data: clientProgs, error: progsErr }, { data: clientData, error: clientErr }] = await Promise.all([
+  const [{ data: allLogs, error: logsErr }, { data: clientProgs, error: progsErr }, { data: clientData, error: clientErr }] = await Promise.all([
     db.from('workout_logs').select('*, workout_log_exercises(id, exercise_id, exercise_name)').eq('client_id', clientId).order('date', { ascending: false }).limit(20),
     db.from('client_programs').select('id, start_date, created_at, programs(id, name)').eq('client_id', clientId).order('created_at', { ascending: false }),
     db.from('clients').select('full_name').eq('id', clientId).maybeSingle()
@@ -6001,6 +6004,7 @@ async function renderClientWorkouts(clientId, el) {
 
   const couldNotLoad = error => { log.error('renderClientWorkouts', 'fetch failed', error || { clientId }); el.innerHTML = _couldntLoadHtml("this client's workouts") }
   if (logsErr || progsErr || clientErr) return couldNotLoad(logsErr || progsErr || clientErr)
+  const logs = (allLogs || []).filter(_isRealSession)
 
   let programWorkoutsHtml = ''
   // The CURRENT plan's workouts only, picked by date (_currentAssignment). Until 2026-10-29 this listed the workouts of EVERY assignment under the
@@ -6105,25 +6109,36 @@ let _runner = null
 
 // ─── The solo Workouts page (Jake, 2026-10-12; prototype https://claude.ai/artifact/2Qu78DKistXV61n1JhWStu; docs/bugs/2026-10-12-scope-creating-a-workout-on-the-fly-and-renaming-programs-to-training-plans.md)
 
+// What one template exercise says on every screen that lists a workout's exercises: its set count ("4 sets") and its prescription ("8–10 reps · 60kg"; '' when there is none).
+// Both are plain text: escape them where they are drawn. metric_type is the source of truth: exercise_type alone cannot tell an interval block from real cardio.
+// A workout saved from a past session has no written-out sets (no sets_json): its count is then `sets`, for an interval exercise too, so EVERY query that feeds
+// this must select `sets`. Until 2026-12-25 three of the four copies of this rule did not know that, and the plan, the calendar and the builder said "0 sets".
+/** @param {any} ex */
+function _exerciseLine(ex) {
+  const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
+  const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
+  const n = Number((Array.isArray(ex.sets_json) && ex.sets_json.length ? 0 : ex.sets) || _prescribedSetCount(ex.sets_json, _exIsInterval)) || 0
+  return { sets: _setCountLabel(n, ex.sets_json), presc: presc || '' }
+}
+
 // The grey exercise block of a plan day: each exercise with its set count and prescription. Shared by the plan's day list (Jake, 2026-07-22: "show the actual
 // prescription, sets collapsed") and by Your workouts (2026-10-13: a tapped row expands in place, as a plan day does, instead of opening the slide-in drawer).
-// `exs` are template exercises, already sorted. A workout saved from a session may have no per-set prescription (no sets_json): its count then comes from `sets`,
-// for an interval exercise too (without a prescription _prescribedSetCount would say 1). A plan day's query does not select `sets`, so it is unchanged.
+// `exs` are template exercises, already sorted.
 function _wkExerciseBlockHtml(exs) {
-  if (!exs.length) return ''
-  return `<div style="padding:6px 8px;background:var(--surface-2);border-radius:6px">${exs.map(ex => {
-    const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-    const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
-    const _setCount = Number((Array.isArray(ex.sets_json) && ex.sets_json.length ? 0 : ex.sets) || _prescribedSetCount(ex.sets_json, _exIsInterval)) || 0
+  return exs.length ? `<div style="padding:6px 8px;background:var(--surface-2);border-radius:6px">${_wkExerciseRowsHtml(exs)}</div>` : ''
+}
+function _wkExerciseRowsHtml(exs) {
+  return exs.map(ex => {
+    const line = _exerciseLine(ex)
     return `
     <div style="padding:5px 0;border-bottom:1px solid var(--border)">
       <div style="display:flex;justify-content:space-between;gap:8px">
         <span style="font-size:var(--text-md, 12px);font-weight:600">${escapeHtml(ex.exercise_name)}</span>
-        <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${_setCountLabel(_setCount, ex.sets_json)}</span>
+        <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);flex-shrink:0">${escapeHtml(line.sets)}</span>
       </div>
-      ${presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(presc)}</div>` : ''}
+      ${line.presc ? `<div style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-top:2px">${escapeHtml(line.presc)}</div>` : ''}
     </div>`
-  }).join('')}</div>`
+  }).join('')
 }
 
 // A Your workouts row opens and closes in place: the plan's own toggle shows or hides the panel and turns the chevron; this keeps aria-expanded true to it.
@@ -6164,7 +6179,7 @@ async function startEmptyWorkout(clientId) {
 // "Start from a past session" is gone (Jake, 2026-10-16): it lives in Create a workout > Choose a template > Past sessions, where it SAVES a workout you can change and start.
 
 // ─── Your workouts: the rules, with no page and no database (tests-node/workouts-model.test.mjs) ────────────────────────────────────────────────────────────────────────
-const _wkWeekless = n => (n || '').replace(/ — W\d+/, '')      // a periodised plan keeps one copy of a session per week ("Upper — W2"): one workout here, by its plain name
+function _wkWeekless(n) { return (n || '').replace(/ — W\d+/, '') }      // a periodised plan keeps one copy of a session per week ("Upper — W2"): one workout here, by its plain name
 
 // A plan that has run its course is not "active" any more (Jake, 2026-10-16: "Workouts that are in an ACTIVE program cannot be amended on this page"): its workouts are
 // ordinary again, though the assignment still exists. The same reading as the "Training plan complete" card (_buildWorkoutsHero): there are dated sessions, none is left
@@ -6223,12 +6238,12 @@ const _wkIsOwnClient = id => !!id && id === window._soloClientId
 // Read-only reads; no table of its own. A plan session's copy is "From a plan"; everything else is "Made by you".
 async function _yourWorkoutsData(clientId) {
   const [mineR, logsR] = await Promise.all([
-    db.from('workout_templates').select('id, name, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets, sets_json)').eq('coach_id', currentUser.id).eq('is_personal', true).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).order('created_at', { ascending: false }).limit(_WK_READ_CAP),
-    _fetchAllRows(() => db.from('workout_logs').select('id, template_id, date', { count: 'exact' }).eq('client_id', clientId).not('template_id', 'is', null).order('date', { ascending: false }).order('id', { ascending: false }))
+    _libraryOnly(db.from('workout_templates').select('id, name, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets, sets_json)').eq('coach_id', currentUser.id).order('created_at', { ascending: false }).limit(_WK_READ_CAP), true),
+    _fetchAllRows(() => db.from('workout_logs').select('id, template_id, date, workout_log_exercises(id)', { count: 'exact' }).eq('client_id', clientId).not('template_id', 'is', null).order('date', { ascending: false }).order('id', { ascending: false }))
   ])
   if (mineR.error || logsR.error) { log.error('_yourWorkoutsData', 'fetch failed', mineR.error || logsR.error); return { error: true } }
   const used = {}
-  for (const l of logsR.data || []) { const u = (used[l.template_id] ||= { last: l.date, n: 0 }); u.n++ }      // newest first, so the first row seen is the last time it was done
+  for (const l of (logsR.data || []).filter(_isRealSession)) { const u = (used[l.template_id] ||= { last: l.date, n: 0 }); u.n++ }      // newest first, so the first row seen is the last time it was done
   const mine = mineR.data || []
   const mineIds = new Set(mine.map(t => t.id))
   const otherIds = Object.keys(used).filter(id => !mineIds.has(id)).slice(0, 50)
@@ -6425,7 +6440,7 @@ async function cwTab(clientId, tab) {
     const { data: logs, error } = await db.from('workout_logs').select('id, name, date, workout_log_exercises(id)').eq('client_id', clientId).order('date', { ascending: false }).order('id', { ascending: false }).limit(30)
     if (error) log.error('cwTab', 'past sessions fetch failed', error)
     // The last 30 are read and the empty ones (abandoned starts) dropped: the list shows the newest 10 and a search looks through all of them
-    _cwPast = error ? false : (logs || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+    _cwPast = error ? false : (logs || []).filter(_isRealSession)
     if (_cwTab === 'past') _cwDrawList(clientId)
   }
 }
@@ -6475,7 +6490,7 @@ async function startWorkoutRunner(clientId, templateId) {
   // Same leak class fixed 2026-07-08/2026-07-10 in renderWorkoutTemplates/renderClientWorkoutsPage:
   // without these filters, client-owned clones, program-phase slot templates, and periodization
   // week clones (e.g. "Bench Press — W2") all leak into this freeform "Load from template" list.
-  const { data: templates, error: listErr } = !coachId ? { data: [], error: { message: 'the owner could not be read' } } : await db.from('workout_templates').select('*, workout_template_exercises(*)').eq('coach_id', coachId).is('client_id', null).is('program_id', null).is('generated_from_phase_id', null).eq('is_personal', currentProfile?.role === 'solo').order('name').limit(2000)
+  const { data: templates, error: listErr } = !coachId ? { data: [], error: { message: 'the owner could not be read' } } : await _libraryOnly(db.from('workout_templates').select('*, workout_template_exercises(*)').eq('coach_id', coachId).order('name').limit(2000))
   if (listErr) log.error('startWorkoutRunner', 'workout list read failed', listErr)
   window._runnerTemplates = templates || []
 

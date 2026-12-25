@@ -607,11 +607,49 @@ function _inviteState(s, email, todayStr) {
 }
 const _ATTENTION_WEIGHT = { high: 3, medium: 2, low: 1 }
 
-// Whole days from YYYY-MM-DD `a` to `b` (b - a); null if either is unreadable. Calendar days, no clock time involved.
+// ─── ONE RULE, ONE PLACE (audit Phase 3 step 3, approved by Jake 2026-12-25) ─────────────────────────────────────────────────────────────
+// Rules more than one screen asks. Each used to be written out again wherever it was needed (the session rule in seven places, the block length in ten),
+// and some copies gave different answers. scripts/single-source.json refuses a second copy; tests-node/one-rule-one-place.test.mjs pins the answers.
+// The rest of the set lives beside its subject in app-workouts.js: _exerciseLine, _exerciseCopyRow, _libraryOnly, _okToLeaveWorkout, _wkWeekless.
+
+// A calendar day (YYYY-MM-DD, or a timestamp's date part) as a whole number, for counting and charting days; NaN if unreadable. From the date's
+// own parts, never the clock, so a clock change cannot move a day.
+/** @param {any} ymd */
+function _dayNo(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''))
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : NaN
+}
+// Whole days from YYYY-MM-DD `a` to `b` (b - a); null if either is unreadable.
 function _daysBetweenYmd(a, b) {
-  const p = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN }
-  const d = (p(b) - p(a)) / 864e5
-  return Number.isFinite(d) ? Math.round(d) : null
+  const d = _dayNo(b) - _dayNo(a)
+  return Number.isFinite(d) ? d : null
+}
+
+// Did this workout_logs row count as a session? Opening the logger and leaving can save one with no exercises in it (D3, 2026-09-07): it is not a
+// session in any list, count or comparison. The read must embed workout_log_exercises(id); a read that keeps ONE row needs !inner as well, or
+// the empty one can be the row it keeps.
+/** @param {any} l */
+const _isRealSession = l => (l?.workout_log_exercises?.length || 0) > 0
+
+// How many weeks a block lasts: at least one. The column cannot be empty and the form refuses less than 1; a 0 written some other way reads as 1,
+// as assign_program and the calendar have it, never as a block with no weeks on one screen and one on the next.
+/** @param {any} ph */
+function _blockWeeks(ph) { const n = Number(ph?.duration_weeks); return n > 0 ? n : 1 }
+/** @param {any[]|null|undefined} phases */
+const _planWeeks = phases => (phases || []).reduce((n, ph) => n + _blockWeeks(ph), 0)
+
+// A plan's sessions (program_phase_workouts rows) by week, and a week's by day of the week. No week number means week 1.
+/** @param {any[]|null|undefined} rows @returns {Record<string, any[]>} */
+function _sessionsByWeek(rows) {
+  /** @type {Record<string, any[]>} */ const out = {}
+  for (const pw of rows || []) (out[pw.week_number || 1] ||= []).push(pw)
+  return out
+}
+/** @param {any[]|null|undefined} rows @returns {Record<string, any[]>} */
+function _sessionsByDay(rows) {
+  /** @type {Record<string, any[]>} */ const out = {}
+  for (const pw of rows || []) (out[pw.day_of_week] ||= []).push(pw)
+  return out
 }
 
 // One client's reasons, worst first: [{ key, severity, label, detail, action? }]. `s` is their coach_client_summary row. `planned` and
@@ -1709,19 +1747,7 @@ function switchView(view, waited = false) {
   // review, independently in all three review angles). Mirrors navigate()'s own proven-terminating
   // shape: recurse into switchView() once the draft is confirmed clean/resolved.
   if (_templateDraftIsDirty()) {
-    _confirmLeaveTemplateDraft().then(async (choice) => {
-      if (choice === 'keep') return
-      if (choice === 'discard') {
-        const d = window._templateDraft
-        window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
-      }
-      if (choice === 'save') {
-        const result = await saveTemplateDraft()
-        if (result !== 'ok') return
-        await _waitForPropagationModalsToClear()
-      }
-      switchView(view)
-    })
+    _okToLeaveWorkout().then(ok => { if (ok) switchView(view) })
     return
   }
   // "Update all copies" is still writing: finish it (and any question it asks) under the view it was started in. Once only, so a request that
@@ -1924,25 +1950,18 @@ function navigate(page, _historyOp = 'push') {
   // when window._templateDraft is null/undefined, so this is a no-op for the other 99% of
   // navigate() calls -- every existing caller throughout the app is unaffected and continues to
   // call navigate() fire-and-forget, exactly as before. This covers every exit route
-  // _templateGoBack does NOT: nav-tab taps and browser Back/popstate. switchView() now runs its own
-  // copy of this same check BEFORE flipping role (see its comment for why), so by the time it calls
+  // _templateGoBack does NOT: nav-tab taps and browser Back/popstate. switchView() runs its own
+  // check BEFORE flipping role (see its comment for why), so by the time it calls
   // navigate() the draft is already clean and this is a no-op for that path too -- never a
   // double-prompt. _templateGoBack's own dirty check already covers its own 3 branches
   // (backFn/openClientProgramsTab/navigate) and leaves the draft clean before ever reaching here.
+  // The question and what each answer does are _okToLeaveWorkout (app-workouts.js), for all four ways out.
   if (_templateDraftIsDirty()) {
-    _confirmLeaveTemplateDraft().then(async (choice) => {
+    _okToLeaveWorkout().then(ok => {
+      if (ok) { navigate(page, _historyOp); return }
       // A one-shot "open on History" (openTrainHistory) must not outlive a navigation that did not happen (review 2026-12-05).
-      if (choice === 'keep') { /** @type {any} */ (window)._trainTab = null; return }
-      if (choice === 'discard') {
-        const d = window._templateDraft
-        window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
-      }
-      if (choice === 'save') {
-        const result = await saveTemplateDraft()
-        if (result !== 'ok') { /** @type {any} */ (window)._trainTab = null; return }
-        await _waitForPropagationModalsToClear()
-      }
-      navigate(page, _historyOp)
+      /** @type {any} */ (window)._trainTab = null
+      _stayInEditor()
     })
     return
   }
@@ -2008,15 +2027,17 @@ function _subViewEnter(key, ctx) {
 // so only a Back/Forward during the load can make this false.
 function _subViewIsCurrent(key) { return (history.state?.sub || null) === key }
 
+// The phone's Back was pressed in the workout editor and the person is staying (kept their changes, or the save failed): put back the entry the browser
+// has already popped, or the next Back skips the plan or page the workout was opened from. Nothing popped (a nav tab) = nothing to put back.
+function _stayInEditor() {
+  if (!_subViewCurrent?.sub?.startsWith('workout:') || history.state?.sub === _subViewCurrent.sub) return
+  history.pushState(_subViewCurrent, '', '#' + _subViewCurrent.page + '/' + _subViewCurrent.sub.replace(':', '-'))
+}
+
 async function _reopenSubView(state) {
   const w = /** @type {any} */ (window)
-  // Leaving the workout editor with unsaved changes asks first, as every other way out does. Kept: the entry just popped goes back.
-  if (_templateDraftIsDirty()) {
-    const choice = await _confirmLeaveTemplateDraft()
-    if (choice === 'keep') { if (_subViewCurrent) history.pushState(_subViewCurrent, '', '#' + _subViewCurrent.page + '/' + _subViewCurrent.sub.replace(':', '-')); return }
-    if (choice === 'discard') { const d = w._templateDraft; w._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } } }
-    if (choice === 'save') { if (await saveTemplateDraft() !== 'ok') return; await _waitForPropagationModalsToClear() }
-  }
+  // Leaving the workout editor with unsaved changes asks first, as every other way out does.
+  if (!(await _okToLeaveWorkout())) { _stayInEditor(); return }
   const at = state.sub.indexOf(':'), open = _SUB_VIEW_OPENERS[state.sub.slice(0, at)]
   if (!open) { navigate(state.page, 'none'); return }
   w._templateDraft = null

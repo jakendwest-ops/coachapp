@@ -241,6 +241,9 @@ test.describe('Library orders by last used (2026-09-04)', () => {
         .insert({ coach_id: currentUser.id, client_id: client.id, name: trainedName,
                   date: today, template_id: trainedId }).select('id').single()
       if (!logRow?.id) return out
+      // A session with nothing logged in it does not count as trained (2026-12-25). It goes with the log when that is deleted.
+      const { error: rowErr } = await db.from('workout_log_exercises').insert({ log_id: logRow.id, exercise_name: 'Squat', order_index: 0 })
+      if (rowErr) return out
       out.built = true
 
       try {
@@ -316,6 +319,8 @@ test.describe('Library orders by last used (2026-09-04)', () => {
                   date: new Date().toLocaleDateString('en-CA'), template_id: trainedId })
         .select('id').single()
       if (!logRow?.id) return out
+      const { error: rowErr } = await db.from('workout_log_exercises').insert({ log_id: logRow.id, exercise_name: 'Squat', order_index: 0 })
+      if (rowErr) return out
       out.built = true
 
       try {

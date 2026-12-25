@@ -152,11 +152,11 @@ test.describe('Personal Bests: Update best takes a date and an estimate in its s
         const out = { cid: c.id, ellipsisInDom: /⋯/.test(host.innerHTML + document.body.innerHTML), hasDateInput: !!document.getElementById('1rm-date') }
 
         // Epley: 100 × (1 + 5/30) = 116.67
-        _setAdd1RMMode('epley')
+        _setOneRMQuickEntryMode('orm', 'epley')
         document.getElementById('orm-est-weight').value = '100'
         document.getElementById('orm-est-reps').value = '5'
-        _updateAdd1RMEpleyPreview()
-        out.preview = document.getElementById('orm-epley-value').textContent
+        _updateOneRMQuickEntryPreview('orm')
+        out.preview = document.getElementById('orm-epley-preview').textContent
 
         document.getElementById('1rm-date').value = '2026-05-20'
         await save1RM(c.id)
@@ -232,11 +232,11 @@ test.describe('Personal Bests: Update best takes a date and an estimate in its s
         const prev = window._unitPrefs.weight
         window._unitPrefs.weight = u
         _showOneRMDetailModal('00000000-0000-4000-8000-000000000000', { id: null, name: '[E2E] Preview' })
-        _setAdd1RMMode('epley')
+        _setOneRMQuickEntryMode('orm', 'epley')
         document.getElementById('orm-est-weight').value = '100'
         document.getElementById('orm-est-reps').value = '5'
-        _updateAdd1RMEpleyPreview()
-        const out = { label: document.getElementById('orm-epley-value').textContent }
+        _updateOneRMQuickEntryPreview('orm')
+        const out = { label: document.getElementById('orm-epley-preview').textContent }
         document.getElementById('modal-1rm')?.remove()
         window._unitPrefs.weight = prev
         return out

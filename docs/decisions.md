@@ -6,6 +6,7 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-25** — A rule several screens ask lives in one function, and `scripts/single-source.json` refuses a second copy. Rejected: sharing whole queries (the checks read owner and row limit where a query is written).
 **2026-12-25** — Every value put into the page needs a proof that it is safe, checked by parsing (`checks.sh` 9d). Rejected: a self-escaping `html` template (a rewrite of every template).
 **2026-12-24** — Every read must look at its error, checked by parsing (`checks.sh` 9y). Rejected: a wrapper for all 210 reads.
 **2026-12-24** — Delete week is one database call naming the sessions on screen, so a repeat never takes the next week. Rejected: sending only the week number.

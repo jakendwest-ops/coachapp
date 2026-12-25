@@ -34,7 +34,7 @@ function _dashFormatDate(dateStr) {
 }
 
 function _dashDaysUntil(dateStr, todayStr) {
-  const d = Math.round((new Date(dateStr + 'T00:00:00') - new Date(todayStr + 'T00:00:00')) / 86400000)
+  const d = _dayNo(dateStr) - _dayNo(todayStr)
   if (d === 0) return 'Today'
   if (d === 1) return 'Tomorrow'
   if (d < 0) return `${Math.abs(d)} day${Math.abs(d) === 1 ? '' : 's'} ago`
@@ -52,7 +52,7 @@ function _dashEventColour(type) {
 // calendar already hide the suffix, and the dashboard now does too, so the three name the same workout (found by review, 2026-10-04: the Today
 // card read "Upper Body — W2" while Up next read "Upper Body").
 function _dashSessionName(pw) {
-  return (pw.workout_templates?.name || 'Session').replace(/ — W\d+/, '')
+  return _wkWeekless(pw.workout_templates?.name || 'Session')
 }
 
 // Merge calendar events and programmed sessions into ONE date-ordered timeline. No function in the
@@ -171,7 +171,6 @@ function _dashPlanEndSunday(progByDate, planStart, totalWeeks = 0) {
 const _BLOCK_CARD_DAYS = 28    // the card stays this long after the plan's last Sunday
 const _BLOCK_MIN_WEEKS = 2       // a plan must have run at least this many calendar weeks to earn a review
 const _BLOCK_MIN_SESSIONS = 3  // ...and the person must have logged at least this many sessions inside it
-const _dashDaysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00').getTime() - new Date(a + 'T12:00:00').getTime()) / 86400000)
 const _dashNextMondayOnOrAfter = ymd => { const m = _dashMonday(ymd); return m === ymd ? ymd : _dashAddDays(m, 7) }
 
 // Where the CURRENT plan stands: 'last-week' (the hint), 'ended' (the card, up to 28 days after its last Sunday) or 'none'. `hasNext` is true when a plan is booked
@@ -187,7 +186,7 @@ function _blockEndState({ planStart, endSunday, hasNext, logDates, todayStr }) {
   if (weeks < _BLOCK_MIN_WEEKS || loggedInBlock < _BLOCK_MIN_SESSIONS) return { ...none, loggedInBlock }
   if (todayStr >= endMonday && todayStr <= endSunday) return { state: 'last-week', endSunday, daysSinceEnd: null, loggedInBlock }
   if (todayStr > endSunday) {
-    const daysSinceEnd = _dashDaysBetween(endSunday, todayStr)
+    const daysSinceEnd = _daysBetweenYmd(endSunday, todayStr)
     if (daysSinceEnd <= _BLOCK_CARD_DAYS) return { state: 'ended', endSunday, daysSinceEnd, loggedInBlock }
   }
   return { ...none, loggedInBlock }
@@ -343,12 +342,14 @@ function _programWeeksElapsed(startDate, todayStr) {
 // the start that is the first phase and after the end the last - what the dashboard tile has always said. The program page asks THIS function
 // too (2026-10-04) for a plan that is running, so the two cannot disagree; it declines to name a phase before the start or after the end,
 // where the tile has to say something. null when there are no phases.
-function _programPhaseAt(phases, startDate, todayStr) {
+function _programPhaseAt(phases, startDate, todayStr) { return _programPlaceAt(phases, startDate, todayStr).phase }
+// The same, with the week of that phase (1-based; 1 when the plan is past its end) - for the Workouts page's card.
+function _programPlaceAt(phases, startDate, todayStr) {
   const ordered = [...(phases || [])].sort((a, b) => a.order_index - b.order_index)
   const since = _programWeeksElapsed(startDate, todayStr)
-  let cum = 0, current = ordered[ordered.length - 1] || null
-  for (const p of ordered) { cum += p.duration_weeks || 0; if (since < cum) { current = p; break } }
-  return current
+  let cum = 0
+  for (const p of ordered) { if (since < cum + _blockWeeks(p)) return { phase: p, week: since - cum + 1 }; cum += _blockWeeks(p) }
+  return { phase: ordered[ordered.length - 1] || null, week: 1 }
 }
 
 // The session to do next, for the Workouts page's Up next card: a session planned TODAY that is not logged yet, otherwise the first planned
@@ -370,7 +371,7 @@ function _dashProgramInfo(cp0, todayStr) {
   if (!cp0?.programs) return null
   const prog = cp0.programs
   const phases = [...(prog.program_phases || [])].sort((a, b) => a.order_index - b.order_index)
-  const total = phases.reduce((n, p) => n + (p.duration_weeks || 0), 0)
+  const total = _planWeeks(phases)
   const sinceStart = _programWeeksElapsed(cp0.start_date, todayStr)
   const current = _programPhaseAt(phases, cp0.start_date, todayStr)
   const week = total ? Math.min(sinceStart + 1, total) : sinceStart + 1
@@ -854,7 +855,7 @@ async function renderDashboard(el) {
   const summary = Object.fromEntries((summariesR.data || []).map(r => [r.client_id, r]))
 
   // A log with no exercises is an abandoned start, not a session (D3, 2026-09-07).
-  const logs = (logsR.data || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+  const logs = (logsR.data || []).filter(_isRealSession)
   // Needs attention (MVP item 3): the shared roster read (_attentionForRoster), the same one the client list uses.
   const attn = summariesUnavailable ? { byClient: {}, failed: {}, partial: false } : await _attentionForRoster(summariesR.data || [], todayStr)
   const { 'recent sessions': attnSessionsErr, ...attnFailed } = attn.failed
@@ -1011,7 +1012,7 @@ async function _attentionForRoster(summaryRows, todayStr) {
     _fetchAllRows(() => db.from('workout_logs').select('id, client_id, date, workout_log_exercises(id), clients!inner(coach_id)', { count: 'exact' }).eq('clients.coach_id', currentUser.id).gte('date', winFrom).lte('date', winTo).order('date').order('id')),
   ])
   // A log with no exercises is an abandoned start, not a session (D3, 2026-09-07).
-  const sessions = (logsR.data || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+  const sessions = (logsR.data || []).filter(_isRealSession)
   const sessionsRead = new Set(logsR.error ? [] : active.map(r => r.client_id))
   const loggedIn = {}
   sessions.forEach(l => { if (l.date >= winFrom && l.date <= winTo) loggedIn[l.client_id] = (loggedIn[l.client_id] || 0) + 1 })
@@ -1177,7 +1178,7 @@ async function _dashLoadOwn(clientId, todayStr, { checkIn = false } = {}) {
   // Scheduled workouts stay out of it: that tile is about the plan ("Week N of M").
   const currentByDate = _programWorkoutsByDateAll([cp0].filter(Boolean), cpwMap, { fromStart: true })
   // The runner/save path can leave a 0-exercise workout_log (an abandoned start): those are not sessions (D3, 2026-09-07).
-  const logs = (logsR.data || []).filter(l => (l.workout_log_exercises?.length || 0) > 0)
+  const logs = (logsR.data || []).filter(_isRealSession)
   await _goalsApplyLive(goalsR.data, clientId)
 
   return {

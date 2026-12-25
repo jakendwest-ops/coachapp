@@ -146,8 +146,8 @@ describe('FROZEN_UNGUARDED — every exemption states a reason that is actually 
     // A regex that stopped matching would make every assertion below pass over an empty set. The floor follows the list down as inserters get guarded and delisted
     // (21 -> 18 on 2026-10-14, when the goal writers saveNewGoal / saveNewMilestone / saveCheckIn were guarded: a duplicate step or update has no delete button;
     // -> 16 on 2026-12-24, when two exempted functions with no caller were deleted; -> 14 the same day, when the two copy writers became one
-    // database function).
-    assert.ok(frozen.size >= 14, `expected 14+ exemptions, parsed ${frozen.size}`)
+    // database function; -> 13 on 2026-12-25, when the two clone functions came to write through one _insertWorkoutCopy).
+    assert.ok(frozen.size >= 13, `expected 13+ exemptions, parsed ${frozen.size}`)
   })
 
   test('every exempted name is a function that still exists', () => {

@@ -31,7 +31,7 @@ import * as acorn from 'acorn'
 const REPO = process.env.READ_ERRORS_REPO || join(dirname(fileURLToPath(import.meta.url)), '..')
 const JS = join(REPO, 'js')
 const WRITES = ['insert', 'update', 'delete', 'upsert']
-const GIVES_ERROR_BACK = /^(dbq|_fetchAllRows)$/          // called with a query (or a function making one), resolves to { data, error }
+const GIVES_ERROR_BACK = /^(dbq|_fetchAllRows|_libraryOnly)$/          // called with a query (or a function making one), resolves to { data, error }
 const PASS = new Set(['AwaitExpression', 'ChainExpression', 'ConditionalExpression', 'LogicalExpression', 'SpreadElement', 'ParenthesizedExpression'])
 
 if (!existsSync(JS)) { console.log('  no js/ directory: refusing to report on nothing.'); process.exit(1) }

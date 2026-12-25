@@ -78,6 +78,19 @@ test.describe('high-damage writes no longer fail silently (2026-08-11)', () => {
     expect(res.leftovers, 'the empty template shell must be rolled back, not left behind').toBe(0)
   })
 
+  // 2026-12-25: only the second half of the copy (its exercises) used to say anything. The workout itself failing was silent.
+  test('a clone whose workout cannot be made at all says so too', async ({ page }) => {
+    const res = await page.evaluate(async () => {
+      const seen = [], real = window.showToast
+      window.showToast = (msg, kind) => seen.push({ msg: String(msg), kind })
+      let returned
+      try { returned = await _cloneTemplateForClient({ name: null, is_personal: false, workout_template_exercises: [] }, null) } finally { window.showToast = real }      // name is NOT NULL
+      return { returned, seen }
+    })
+    expect(res.returned).toBeNull()
+    expect(res.seen.at(-1), 'the last word is what happened, not only "Something went wrong"').toEqual({ msg: expect.stringMatching(/Could not copy a workout/), kind: 'error' })
+  })
+
   test('every failure counter is reported, not just incremented', async ({ page }) => {
     // A counter that is incremented and never read is the same silent failure wearing a different hat.
     // This walks the shipped source rather than the behaviour, because each counter needs its own
