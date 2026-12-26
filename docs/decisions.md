@@ -6,6 +6,8 @@ and what was rejected; the full reasoning is archived verbatim and linked. Every
 
 ---
 
+**2026-12-26** — No paid Supabase plan, so [no backups](runbooks/backups.md) yet. Rejected: Pro.
+**2026-12-26** — No smoke run on a push: the full suite already ran on every one that changed the app.
 **2026-12-26** — Generate weeks: the app works out the sets and the database writes them, refusing if Week 1 changed meanwhile. Rejected: the weekly maths a second time in SQL.
 **2026-12-25** — A rule several screens ask lives in one function, and `scripts/single-source.json` refuses a second copy. Rejected: sharing whole queries (the checks read owner and row limit where a query is written).
 **2026-12-25** — Every value put into the page needs a proof that it is safe, checked by parsing (`checks.sh` 9d). Rejected: a self-escaping `html` template (a rewrite of every template).

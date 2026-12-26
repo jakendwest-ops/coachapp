@@ -22,6 +22,8 @@ node scripts/sql-verify/require-created-at.verify.mjs # the 2026-12-21 change ma
 node scripts/sql-verify/drop-unused-session-tables.verify.mjs # the 2026-12-21 removal of three unused empty tables: refuses when one holds a row, nothing else changes (local-only supabase/schema.sql; retire once the tables are gone and the blueprint is refreshed)
 node scripts/sql-verify/add-fk-indexes.verify.mjs         # the 2026-12-21 foreign-key indexes, run on the WHOLE live schema (local-only supabase/schema.sql; quiet skip where absent)
 node scripts/sql-verify/storage-bucket-limits.verify.mjs  # the 2026-12-21 size limits on the logos and progress-photos buckets; exit 0 = all passed
+node scripts/sql-verify/temp-db-load.verify.mjs           # the script that fills GitHub's temporary databases (local-only supabase/schema.sql)
+node scripts/sql-verify/restore-check.verify.mjs          # scripts/restore-check.sql, which compares a restored copy with live (local-only supabase/schema.sql)
 node scripts/sql-verify/run-mutations.mjs                 # deliberate breakages, every suite; exit 0 = every one was caught
 ```
 

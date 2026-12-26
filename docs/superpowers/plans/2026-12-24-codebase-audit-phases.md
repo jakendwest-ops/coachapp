@@ -6,10 +6,10 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 | Phase | About | State |
 |---|---|---|
 | 1 | Safety and quick fixes | done with v2026.12.11 |
-| 2 | Database blueprint, release speed | nearly done |
+| 2 | Database blueprint, release speed | done 2026-12-26 |
 | 3 | One safe way to do common jobs | all three steps live with v2026.12.15 |
 | 4 | Saves and deletes as one database step | all five steps live with v2026.12.16; taking a person off a plan is not planned yet |
-| 5 | Backups and running it for others | not started |
+| 5 | Backups and running it for others | paid backups turned down; the rest not started |
 | 6 | Structure of the code | not started |
 
 ## Phase 1, the last pieces (2026-12-24)
@@ -19,12 +19,17 @@ Deletes stop on a failed check; plain error messages; the owner's "problems reco
 Dropped after measuring: loading scripts with `defer` (page start on a simulated slow phone, median of 5: 2,510 ms today, 2,463 with it).
 Moved to Phase 5: recognising the owner by account id instead of email.
 
-## Phase 2, left
+## Phase 2, closed 2026-12-26
 
-- A two-test browser smoke run on every push to master (today a push runs no browser tests).
-- Optional: one list of exercise types, and no figure stored in two places.
-- Tidying: the unused `TEST_ENV_FILE` secret and the branch `ci/temporary-database`. NOT the hosted project `coachapp-test`: every browser test on
-  the laptop has used it since 2026-12-24.
+- Not built: a small browser run on every push. Of 21 pushes to master since releases moved to GitHub (2026-12-23), 7 changed the app or its tests, and the
+  full suite ran on all 7.
+- Deleted: seven GitHub secrets nothing read (`TEST_ENV_FILE` and six old test logins) and the branch `ci/temporary-database` (fully merged). Only
+  `TEST_DB_LAYOUT` is left. The hosted project `coachapp-test` stays: browser tests on the laptop use it.
+- Passed on, page code, not started: what kind of exercise a row is has one rule, `_resolveMetricType`, but six places use a shorter `metric_type || exercise_type`
+  (`app-workouts.js` five, `app-progress.js` one). From reading only: in two of them (the session drawer, and `_tplExerciseLines` on the builder's cards) an old
+  per-side exercise, its type left at the default, would not be shown as per side; in `_tplCardHtml` an old timed one loses its "Timed hold" label. See it
+  happen in the app before fixing.
+- Not looked for: "no figure stored in two places". No figure was ever named.
 
 Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [release speed](2026-12-21-release-speed-test-project.md) (67 min to 18).
 
@@ -58,8 +63,9 @@ Still several requests, so a dropped signal can leave it half done: taking a per
 
 ## Phase 5
 
-Supabase Pro (daily backups, leaked-password check; a monthly cost, Jake's call); a restore tried for real; a custom domain; database changes
-released together with the app; the owner recognised by account id.
+Jake turned down Supabase Pro on 2026-12-26 (daily backups, leaked-password check), so the live database has no backup: [what exists, and the free
+option](../../runbooks/backups.md). Left: a backup and a restore tried for real; a custom domain; database changes released together with the app; the
+owner recognised by account id.
 
 ## Phase 6
 
