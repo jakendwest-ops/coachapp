@@ -31,7 +31,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** SQL that went live AFTER the blueprint was captured, in the order it ran. A new capture contains it all: empty both lists then. */
 export const AFTER_BLUEPRINT = ['add-save-workout-template-rpc-2026-12-23.sql', 'add-apply-workout-changes-rpc-2026-12-24.sql',
-  'add-delete-phase-week-rpc-2026-12-24.sql', 'fix-assign-program-retry-code-2026-12-24.sql']
+  'add-delete-phase-week-rpc-2026-12-24.sql', 'fix-assign-program-retry-code-2026-12-24.sql', 'add-remove-from-plan-rpcs-2026-12-26.sql']
 /** SQL dated on or after the capture day, or undated, that must NOT be added: already in the capture, or never run on the live database. */
 export const NOT_ADDED = ['hyrox_experiment_setup.sql', 'hyrox_lower_b_patch.sql', 'add-fk-indexes-2026-12-21.sql', 'drop-unused-session-tables-2026-12-21.sql', 'harden-storage-buckets-2026-12-21.sql', 'require-created-at-2026-12-21.sql',
   'revoke-table-privileges-2026-12-21.sql', 'wrap-auth-calls-2026-12-21.sql']

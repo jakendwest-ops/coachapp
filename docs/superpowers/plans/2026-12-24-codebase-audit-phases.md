@@ -32,9 +32,8 @@ Done: [database blueprint](2026-12-21-audit-phase-2-database-blueprint.md), [rel
 
 1. Failed loads: every read that ignored its error ([72](../../bugs/2026-12-24-seventy-two-loads-carry-on-when-they-fail.md)) now stops the save or says it could not
    load, and `checks.sh` 9y keeps it so. In v2026.12.14. Listed, not fixed: [failures noticed but said badly](../../bugs/2026-12-24-failed-loads-that-are-noticed-but-said-badly.md).
-2. Text put on a page: every value now needs a proof that it is safe, or the commit is refused (`scripts/check-escaping.mjs`, rewritten 2026-12-25). Committed, not
-   released: Jake wants more in the next release first.
-3. Rules written in more than one place merged into one (2026-12-25, not released). Each is named in `scripts/single-source.json` with the function to use,
+2. Text put on a page: every value now needs a proof that it is safe, or the commit is refused (`scripts/check-escaping.mjs`, rewritten 2026-12-25). In v2026.12.15.
+3. Rules written in more than one place merged into one, in v2026.12.15. Each is named in `scripts/single-source.json` with the function to use,
    and pinned by `tests-node/one-rule-one-place.test.mjs`. Copies that gave different answers:
    [the row](../../bugs/2026-12-25-one-rule-in-several-places-gave-different-answers.md). Left: the copies inside the database
    ([one that matters](../../bugs/2026-12-25-client-list-counts-sessions-with-nothing-logged.md)), and page code that is not a rule.
@@ -50,9 +49,7 @@ keep needing a second try (more than 5 skipped tests already fail it).
    [the error code the database retried](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
 
 4. Remove workout, Remove block, shortening a block and Delete plan: one request each
-   ([what went wrong before](../../bugs/2026-12-26-removing-from-a-plan-could-stop-half-way.md)). Committed 2026-12-26, not released. Before the release:
-   `scripts/add-remove-from-plan-rpcs-2026-12-26.sql` on the live database (it is on `coachapp-test`), then add it to `AFTER_BLUEPRINT` in
-   `scripts/make-temp-db-load.mjs` and update GitHub's copy.
+   ([what went wrong before](../../bugs/2026-12-26-removing-from-a-plan-could-stop-half-way.md)). In v2026.12.15.
 
 Still several requests each, so a dropped signal can leave them half done: Duplicate week, Generate weeks (which also
 [unlinks a workout somebody logged](../../bugs/2026-12-26-generate-weeks-unlinks-logged-copies.md)), and taking a person off a plan. No plan for them yet.
