@@ -40,6 +40,7 @@ import { MUTATIONS as REMOVE_FROM_PLAN } from './remove-from-plan.mutations.mjs'
 import { MUTATIONS as ADD_PLAN_WEEKS } from './add-plan-weeks.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 import { MUTATIONS as CLIENT_PROGRAM_OWNER } from './client-program-owner.mutations.mjs'
+import { MUTATIONS as RESTORE_CHECK } from './restore-check.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -65,6 +66,7 @@ const SUITES = [
   { name: 'created_at required on 17 tables: refuses when one is empty, inserts still get the time, nothing else changes, rollback restores', verifier: 'require-created-at.verify.mjs', mutations: REQUIRE_CREATED_AT, requires: 'supabase/schema.sql' },
   { name: 'test-project load script: refuses a project that already has tables or a second run, builds the same structure', verifier: 'test-project-load.verify.mjs', mutations: TEST_PROJECT_LOAD, requires: 'supabase/schema.sql' },
   { name: 'temporary-database load script: no automatic permissions, checks what it built', verifier: 'temp-db-load.verify.mjs', mutations: TEMP_DB_LOAD, requires: 'supabase/schema.sql' },
+  { name: 'restore check: each kind of loss it claims to notice changes the answer, another row order or time zone does not', verifier: 'restore-check.verify.mjs', mutations: RESTORE_CHECK, requires: 'supabase/schema.sql' },
   { name: 'storage buckets: a size limit on both, images only for progress-photos', verifier: 'storage-bucket-limits.verify.mjs', mutations: STORAGE_BUCKET_LIMITS },
   { name: 'anon access: no table privilege and no function execute for the signed-out role', verifier: 'harden-anon-access.verify.mjs', mutations: HARDEN_ANON_ACCESS },
   { name: 'trigger functions: the Advisor\'s search_path warning is closed without changing what they do', verifier: 'pin-trigger-search-path.verify.mjs', mutations: PIN_TRIGGER_SEARCH_PATH },
