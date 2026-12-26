@@ -4,7 +4,7 @@
 // `metric_type`, so every generated week downgraded cardio/interval/jump/timed exercises to plain
 // weight×reps. Week 1 stayed correct, which makes it read as "the later weeks were built wrong".
 //
-// This is the THIRD sibling of a bug already fixed twice: _cloneTemplateForClient
+// This is the THIRD sibling of a bug already fixed twice: _cloneTemplateForClient (since replaced)
 // (app-programs.js:350) carries metric_type with a comment describing this exact failure
 // ("Omitted here until 2026-07-22, so every ASSIGNED copy silently fell back to weight_reps"), and
 // _cloneSharedMasterTemplate (app-workouts.js) carries it too. Fix-the-class-not-the-instance.

@@ -89,7 +89,7 @@ flowchart TD
 
 **Corrected 2026-09-20** (read from `js/app-programs.js` / `js/app-workouts.js`, not run): the diagram used to
 say master edits reach *future* assignments only. A workout's content edit is offered to assigned clients once per
-Save (`_checkClientPlanPropagation`); week-structure edits (`duplicatePhaseWeek`, `generatePhasePeriodization`,
+Save (`_checkClientPlanPropagation`); week-structure edits (Duplicate week, Generate weeks,
 every removal) rewrite assigned clients' plans automatically. Whether that mix is
 intended is Jake's call.
 
@@ -101,7 +101,7 @@ sessions named X" work reliably.
 **A third state exists and is not covered by the rule above** (per the 2026-08-12 architecture
 audit, `docs/archive/architecture-audit-2026-08-12.md`): `generated_from_phase_id` set, with both
 `program_id`/`client_id` null — a periodization-generated week-clone. Depended on directly by
-`generatePhasePeriodization`/`_refreshProgramTemplates` in `app-programs.js`. Not independently
+`generate_phase_weeks()` and `_refreshProgramTemplates` (`app-programs.js`). Not independently
 re-verified in this migration; flagged as a known doc gap in the source itself, carried forward
 rather than silently patched.
 

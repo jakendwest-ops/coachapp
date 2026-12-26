@@ -24,14 +24,9 @@ const SAVES = [
   { what: 'Shorten a block', call: `savePhase('P')`, says: /Nothing was saved/, does: ['rpc.save_program_phase'], reads: ['program_phase_workouts:eq.phase_id,gt.week_number'],
     html: '<div id="phase-form"><input id="pf-name" value="Block"><input id="pf-weeks" value="2"><input id="pf-phase-id" value="H"><p id="pf-error"></p></div>' },
   { what: 'Delete a plan', call: `deleteProgram('P')`, says: /Nothing was deleted/, does: ['rpc.delete_program'], reads: ['client_programs:eq.program_id'] },
-  { what: 'Duplicate week', call: `duplicatePhaseWeek('H', 1)`, stubs: { ...MINE, loadAllPhaseWorkouts: '() => {}' }, win: { _openProgramId: 'P', _openProgramPhases: [{ id: 'H', duration_weeks: 4 }] }, says: /Nothing was saved/,
-    does: ['program_phase_workouts.insert', 'client_program_workouts.insert'],
-    reads: ['program_phase_workouts:eq.phase_id', 'client_programs:eq.program_id', 'program_phase_workouts:in.id'],
-    world: { 'program_phase_workouts:eq.phase_id': [slot], 'program_phase_workouts:eq.phase_id,eq.week_number': [slot], 'program_phase_workouts:in.id': [slot], 'client_programs:eq.program_id': [{ id: 'A1', client_id: 'C' }] } },
-  { what: 'Generate weeks', call: `generatePhasePeriodization('H', 'P')`, stubs: { ...MINE, _cleanupPhaseWeeksBeyond: `async () => { await db.from('old_weeks').delete(); return true }` }, says: /Nothing was changed/,
-    does: ['old_weeks.delete', 'program_phase_workouts.insert', 'client_program_workouts.insert'], reads: ['client_programs:eq.program_id'],
-    world: { 'program_phases:eq.id': [{ id: 'H', periodization_type: 'linear', duration_weeks: 2, periodization_config: {} }], 'program_phase_workouts:eq.phase_id,eq.week_number': [slot],
-      'client_programs:eq.program_id': [{ id: 'A1', client_id: 'C' }], 'program_phase_workouts:in.id': [slot] } },
+  { what: 'Generate weeks', call: `generatePhasePeriodization('H', 'P')`, says: /Could not load block|Nothing was changed/, does: ['rpc.generate_phase_weeks'],
+    reads: ['program_phases:eq.id,eq.program_id', 'program_phase_workouts:eq.phase_id,eq.week_number'],
+    world: { 'program_phases:eq.id,eq.program_id': [{ id: 'H', periodization_type: 'linear', duration_weeks: 2, periodization_config: {} }], 'program_phase_workouts:eq.phase_id,eq.week_number': [slot] } },
   { what: 'Pick a workout for a day', call: `_quickAssignPhaseWorkout({ phaseId: 'H', dayOfWeek: 1, sessionOrder: 1, weekNumber: 1 }, 'T1')`, stubs: { ...MINE, loadAllPhaseWorkouts: '() => {}' }, says: /Nothing was added/,
     does: ['program_phase_workouts.insert'], reads: ['program_phase_workouts:eq.phase_id,eq.week_number,eq.day_of_week,eq.session_order'] },
   { what: 'Create a workout for a day', call: `saveNewTemplate()`, stubs: { ...MINE, openTemplate: '() => {}', closeModal: '() => {}' }, win: { _phaseWorkoutContext: { programId: 'P', phaseId: 'H', dayOfWeek: 1, weekNumber: 1 } }, says: /Nothing was created/,
@@ -62,18 +57,17 @@ for (const c of SAVES) {
       expect.soft(r.threw, `${read}: no crash`).toBeNull()
       expect.soft(r.writes.filter(w => !c.none || c.none.includes(w)), `${read}: nothing is written`).toEqual([])
       expect.soft(r.said, `${read}: the person is told`).toMatch(c.says)
-      expect.soft(r.said, `${read}: and not told it worked`).not.toMatch(/duplicated to|Generated weeks|Copied to|Saved to|\d copied/)
+      expect.soft(r.said, `${read}: and not told it worked`).not.toMatch(/Generated weeks|Copied to|Saved to|\d copied/)
     }
   })
 }
 
-test('Generate weeks: when the new weeks saved but could not be copied to the client, it says so', async ({ page }) => {
+test('Generate weeks: a Week 1 workout the account may not read stops it, instead of that session vanishing from every week', async ({ page }) => {
   await loginAsPT(page)
-  const r = await standIn(page, { ...SAVES.find(c => c.what === 'Generate weeks'), fail: 'program_phase_workouts:in.id' })
-  expect(r.failed).toBe(true)
-  expect(r.writes).toContain('program_phase_workouts.insert')
-  expect(r.writes).not.toContain('client_program_workouts.insert')
-  expect(r.said).toMatch(/1 client plan not updated/)
+  const c = SAVES.find(c => c.what === 'Generate weeks')
+  const r = await standIn(page, { ...c, world: { ...c.world, 'program_phase_workouts:eq.phase_id,eq.week_number': [slot, { ...slot, id: 'S2', workout_templates: null }] } })
+  expect(r.writes).toEqual([])
+  expect(r.said).toMatch(/Nothing was changed/)
 })
 
 test('Copy to coaching: a copy that stops halfway is cleared away, and says so when it could not be', async ({ page }) => {
@@ -391,17 +385,24 @@ test('a calendar day whose workout was deleted offers no Start, which could neve
   expect(r.said).not.toMatch(/Start workout/)
 })
 
-test('Duplicate week with no signal keeps the weeks on screen and its own message; a lost answer says it may have worked', async ({ page }) => {
-  await loginAsPT(page)
-  const c = { ...SAVES.find(c => c.what === 'Duplicate week'), call: `duplicatePhaseWeekTimes('H', 1, 2)`, stubs: { ...MINE, loadAllPhaseWorkouts: `() => { showToast('RELOADED') }` } }
-  const r = await standIn(page, { ...c, fail: 'program_phase_workouts:eq.phase_id' })
-  expect(r.toasts.at(-1)).toMatch(/Nothing was saved/)
-  expect(r.toasts).not.toContain('RELOADED')
-  const lost = await standIn(page, { ...c, failWrite: 'program_phase_workouts.insert' })
-  expect(lost.toasts).toContain('RELOADED')
-  expect(lost.toasts.at(-1)).toMatch(/may or may not have been copied/)
-  expect(lost.writes.filter(w => w === 'program_phase_workouts.insert'), 'and it stops').toHaveLength(1)
-})
+const BLOCK = { _openProgramId: 'P', _builderWeekData: { H: { phase: { id: 'H', duration_weeks: 2 }, byWeek: { 1: [slot] } } }, _builderActiveWeek: {} }
+for (const c of [{ what: 'Duplicate week', call: `duplicatePhaseWeek('H', 1)`, win: BLOCK }, SAVES.find(c => c.what === 'Generate weeks')]) {
+  test(`${c.what}: when the block changed somewhere else it says so and shows the plan as it is now; any other refusal leaves the page alone`, async ({ page }) => {
+    await loginAsPT(page)
+    const spec = { ...c, stubs: { openProgram: `() => showToast('RELOADED')` } }
+    const moved = await standIn(page, { ...spec, rpcError: { code: 'PT409', message: 'x' } })
+    expect(moved.said).toMatch(/changed somewhere else, so nothing was/)
+    expect(moved.toasts.at(-1)).toBe('RELOADED')
+    const refused = await standIn(page, { ...spec, rpcError: { code: '42501', message: 'x' } })
+    expect(refused.said).toMatch(/Nothing was (saved|changed)/)
+    expect(refused.toasts).not.toContain('RELOADED')
+    // Somebody who left the plan while it was being saved is told, and not pulled back to it.
+    const left = await standIn(page, { ...spec, during: `history.replaceState({ ...history.state, sub: 'elsewhere' }, '')` })
+    expect(left.writes.filter(w => w.startsWith('rpc.'))).toHaveLength(1)
+    expect(left.toasts.length).toBeGreaterThan(0)
+    expect(left.toasts).not.toContain('RELOADED')
+  })
+}
 
 test('Try again on one block leaves a block that is showing its weeks alone', async ({ page }) => {
   await loginAsPT(page)

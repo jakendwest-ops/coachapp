@@ -563,11 +563,11 @@ test.describe('Program page - the days, the weeks and the ⋯ sheets', () => {
     expect(await page.evaluate(() => window.__asks), 'one question, not two').toBe(1)
   })
 
-  test('the week ⋯ acts on the week it was painted for, even when the active week has moved on (Duplicate x N does this mid-run)', async ({ page }) => {
+  test('the week ⋯ acts on the week it was painted for, even when the active week has moved on (Duplicate week does this until the page has reloaded)', async ({ page }) => {
     const s = await seed(page, MAIN)
     await open(page, s)
     await page.locator(`${card(s, 0)} .week-tab[data-week="3"]`).click()
-    // what duplicatePhaseWeek leaves behind while a x N run is still going: the active week already names the NEW week, the page still shows week 3
+    // what duplicatePhaseWeek leaves until its reload is done: the active week already names the NEW week, the page still shows week 3
     await page.evaluate(id => { window._builderActiveWeek[id] = 4 }, s.phases[0].id)
     await page.locator(`${card(s, 0)} .pgm-wk-actions .pgm-dots`).click()
     await expect(page.locator('#pgm-sheet .modal-title')).toHaveText('Week 3')

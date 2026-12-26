@@ -109,13 +109,13 @@ describe('copying an exercise', () => {
     const row = /\n {6}workout_template_exercises: \{\s+Row: \{([\s\S]*?)\n {8}\}/.exec(readFileSync(join(REPO, 'types/database.d.ts'), 'utf8').replace(/\r/g, ''))[1]
     const columns = [...row.matchAll(/^ +([a-z_0-9]+): /gm)].map(m => m[1])
     assert.ok(columns.length > 10, 'the schema was read')
-    const copied = Object.keys(get('_exerciseCopyRow')({}, null))
+    const copied = Object.keys(get('_exerciseCopyRow')({}))
     assert.deepEqual(columns.filter(c => !(c in NOT_COPIED)).sort(), copied.sort())
   })
   test('values survive, and an empty metric_type becomes the default, never null', () => {
-    const src = { id: 'old', exercise_id: 'e', exercise_name: 'SkiErg', exercise_type: 'cardio', metric_type: 'interval', order_index: 0, sets: 3, notes: 'easy', superset_group: 'A' }
-    assert.deepEqual(plain(get('_exerciseCopyRow')(src, [{ x: 1 }])), { exercise_id: 'e', exercise_name: 'SkiErg', exercise_type: 'cardio', metric_type: 'interval', order_index: 0, sets: 3, sets_json: [{ x: 1 }], notes: 'easy', superset_group: 'A' })
-    assert.equal(get('_exerciseCopyRow')({ metric_type: null }, null).metric_type, 'weight_reps')
+    const src = { id: 'old', exercise_id: 'e', exercise_name: 'SkiErg', exercise_type: 'cardio', metric_type: 'interval', order_index: 0, sets: 3, sets_json: [{ x: 1 }], notes: 'easy', superset_group: 'A' }
+    assert.deepEqual(plain(get('_exerciseCopyRow')(src)), { exercise_id: 'e', exercise_name: 'SkiErg', exercise_type: 'cardio', metric_type: 'interval', order_index: 0, sets: 3, sets_json: [{ x: 1 }], notes: 'easy', superset_group: 'A' })
+    assert.equal(get('_exerciseCopyRow')({ metric_type: null }).metric_type, 'weight_reps')
   })
 })
 

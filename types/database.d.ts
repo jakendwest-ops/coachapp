@@ -1497,6 +1497,10 @@ export type Database = {
         Args: { p_exercise_id: string }
         Returns: boolean
       }
+      copy_sessions_to_people: {
+        Args: { p_phase_id: string; p_slot_ids: string[] }
+        Returns: number
+      }
       delete_current_user: { Args: never; Returns: undefined }
       delete_phase_week: {
         Args: {
@@ -1513,6 +1517,20 @@ export type Database = {
       }
       delete_program_phase: {
         Args: { p_personal: boolean; p_phase_id: string; p_program_id: string }
+        Returns: Json
+      }
+      duplicate_phase_week: {
+        Args: {
+          p_last_week: number
+          p_personal: boolean
+          p_phase_id: string
+          p_times: number
+          p_week: number
+        }
+        Returns: Json
+      }
+      generate_phase_weeks: {
+        Args: { p_personal: boolean; p_phase_id: string; p_weeks: Json }
         Returns: Json
       }
       mock_openapi: { Args: never; Returns: Json }

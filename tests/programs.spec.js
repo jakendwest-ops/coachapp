@@ -1094,11 +1094,8 @@ test.describe('Copy program workouts to Library + duplicate-week auto-extend (20
   })
 
   test('Generate weeks never destroys a Week-1 workout whose template a duplicated week shares (found by multi-agent review, 2026-07-11)', async ({ page }) => {
-    // _cleanupPhaseWeeksBeyond deleted EVERY template a stale week referenced, with no ownership and
-    // no still-referenced check -- unlike its sibling deletePhaseWeek, which got both guards on
-    // 2026-07-10. "Duplicate week" is cheap by design (the new week shares the source's template_id),
-    // so regenerating periodization harvested Week 1's own template off the Week 2 row and deleted it
-    // while Week 1 still pointed at it. Both now share _deleteOwnedUnreferencedTemplates.
+    // Clearing the old weeks deleted EVERY template a stale week referenced, with no still-referenced check. "Duplicate week" is cheap by design (the new week
+    // shares the source's template_id), so regenerating harvested Week 1's own template off the Week 2 row and deleted it while Week 1 still pointed at it.
     const setup = await page.evaluate(async () => {
       const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, name: '[E2E] Cleanup Guard Program' }).select('id').single()
       const { data: phase } = await db.from('program_phases').insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0, periodization_type: 'linear', periodization_config: { startPct: 70, endPct: 80 } }).select('id').single()

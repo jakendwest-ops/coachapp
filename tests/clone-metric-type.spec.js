@@ -8,8 +8,8 @@ const { loginAsPT, clickVisible } = require('./helpers')
 // jump branch. It lives on workout_template_exercises.
 //
 // BOTH clone paths copied sets_json but silently DROPPED metric_type:
-//   _cloneTemplateForClient    (app-programs.js)  — runs on every program assignment, incl. solo self-assign
-//   _cloneSharedMasterTemplate (app-workouts.js)  — runs on fork-on-edit when a template is in >1 slot
+//   the copy each person gets (_cloneTemplateForClient then; the database now: tests/add-weeks-all-or-none-2026-12-26.spec.js, scripts/sql-verify/assign-program.verify.mjs)
+//   _cloneSharedMasterTemplate (app-workouts.js), which this file drives
 // So the master template was correct, but every ASSIGNED copy fell back to 'weight_reps' via
 // _exMetricType's default — meaning a client's plan lost jump/timed/unilateral routing entirely while
 // the coach's own view looked right. Silent at every layer: a dropped key is not an error in JS, in the
@@ -18,13 +18,12 @@ const { loginAsPT, clickVisible } = require('./helpers')
 // This is the les-036 embed-allowlist class inverted: the SELECTs were fine (all use
 // `workout_template_exercises(*)`), it was the INSERTs that omitted the column.
 test.describe('metric_type survives cloning', () => {
-  test('_cloneTemplateForClient carries metric_type onto the assigned copy', async ({ page }) => {
+  test('_cloneSharedMasterTemplate carries metric_type onto the copy', async ({ page }) => {
     await loginAsPT(page)
     await clickVisible(page, ['#vs-personal', '#mvs-personal'])
     await page.waitForTimeout(1500)
 
     const r = await page.evaluate(async () => {
-      const clientId = await _getCurrentClientId()
       const tag = '[E2E] clone-mt ' + Date.now()
 
       // A master template holding one exercise of each shape-critical metric_type.
@@ -45,7 +44,7 @@ test.describe('metric_type survives cloning', () => {
 
       let cloneId = null
       try {
-        cloneId = await _cloneTemplateForClient(src, clientId)
+        cloneId = (await _cloneSharedMasterTemplate(src))?.id ?? null
         const { data: clonedExs } = await db.from('workout_template_exercises')
           .select('exercise_name, metric_type').eq('template_id', cloneId)
         return {

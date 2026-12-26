@@ -33,7 +33,7 @@ const FROZEN_UNGUARDED = {
   // ── Internal helpers: only ever run INSIDE an already-guarded entry point. Guarding them would
   //    guard the same gesture twice and add a second flag that can disagree with the first.
   _archiveAssignmentBlock:            'internal — runs inside unassignProgram / removeFromMyPlan / saveAssignProgramToClient, via _removeAssignmentAndClones (confirm-gated, or guarded by its caller)',
-  _insertWorkoutCopy:                 'internal — runs inside the copy, clone and Generate weeks callers, whose buttons are guarded',
+  _insertWorkoutCopy:                 'internal — runs inside the copy and clone callers, whose buttons are guarded',
   _saveMissingOneRMEntries:           'internal — runs inside the assign flow after it has succeeded',
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',
   _createPersonalWorkout:             'internal — runs inside saveRunnerAsWorkout and createWorkoutFromPastSession, both guarded',
@@ -84,7 +84,7 @@ const MUST_BE_GUARDED = [
   'saveNewTemplate',          // double-tap = two templates AND two day slots (fix_session_order.cjs)
   'saveNewExercise',          // duplicates land in the picker Jake is already complaining about
   '_quickAssignPhaseWorkout', // check-then-insert on a day slot
-  'duplicatePhaseWeek',       // double-tap duplicates an entire training week
+  // 'duplicatePhaseWeek' left this list 2026-12-26 (one database function, which adds nothing the second time). It keeps its guard, pinned below.
   'copyProgramToCoaching',    // 100-line deep copy, NOT confirm-gated — found by applying the criterion
   '_createExerciseFromPicker', // already guarded, but by the strandable form — converted
 
@@ -162,7 +162,8 @@ test.describe('A double-pressed write must not insert twice', () => {
     // (R4a) and are pinned by their own test below.
     // 34 -> 32 on 2026-12-24: the two functions that copied exercises into other weeks became one database function.
     // 32 -> 31 on 2026-12-25: the two clone functions write through one shared _insertWorkoutCopy.
-    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(31)
+    // 31 -> 29 on 2026-12-26: Duplicate week and Generate weeks became database functions.
+    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(29)
 
     for (const name of MUST_BE_GUARDED) {
       const fn = found.find(f => f.name === name)
@@ -183,9 +184,9 @@ test.describe('A double-pressed write must not insert twice', () => {
       'every FROZEN_UNGUARDED entry must still name a real inserter').toEqual([])
   })
 
-  test('Save workout still refuses a second press while it is writing', async ({ page }) => {
+  test('Save workout, Duplicate week and Generate weeks still refuse a second press while they are writing', async ({ page }) => {
     await loginAsPT(page)
-    expect(await page.evaluate(() => window.saveTemplateDraft._reentryGuarded)).toBe(true)
+    expect(await page.evaluate(() => ['saveTemplateDraft', 'duplicatePhaseWeek', 'generatePhasePeriodization'].filter(n => !window[n]._reentryGuarded))).toEqual([])
   })
 
   // The two assign buttons write through one RPC (assign_program) since 2026-09-27, so the inserter scan above

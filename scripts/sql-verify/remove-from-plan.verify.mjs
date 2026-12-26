@@ -9,12 +9,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installLiveSchema } from './live-schema.mjs'
 import { installProgramLifecycleSchema } from './live-schema-programs.mjs'
-import { startHarness, applyMutation } from './harness.mjs'
+import { startHarness, applyMutation, withLatest } from './harness.mjs'
 import { MUTATIONS } from './remove-from-plan.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const read = f => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\r\n/g, '\n')
-let SCRIPT = read('add-remove-from-plan-rpcs-2026-12-26.sql')
+let SCRIPT = withLatest(read('add-remove-from-plan-rpcs-2026-12-26.sql'), read('add-plan-weeks-rpcs-2026-12-26.sql'), 'remove_plan_sessions')
 if (process.env.MUTATE) {
   const m = MUTATIONS[process.env.MUTATE]
   if (!m) { console.log('unknown mutation', process.env.MUTATE); process.exit(2) }
@@ -146,6 +146,68 @@ await db.exec(`update public.clients set coach_id = null where id = '${SA}'`)
 await reset()
 await refused('workout', 'a session of another block', /not in that block/, { slots: [slot(7), slot(9)] })
 
+// ── somebody logged the plan's OWN workout (Start inside the plan editor): their log keeps a workout ──
+const logPlan = (t, client = SA, coach = A) => db.exec(`insert into public.workout_logs (client_id, coach_id, name, template_id) values ('${client}', '${coach}', 'From the editor', '${t}')`)
+// everybody's copy has in it what the plan's workout has, as when it was made
+const fillCopies = () => db.exec(`insert into public.workout_template_exercises (template_id, exercise_name) select cpw.workout_template_id, e.exercise_name from public.client_program_workouts cpw
+  join public.program_phase_workouts pw on pw.id = cpw.program_phase_workout_id join public.workout_template_exercises e on e.template_id = pw.template_id`)
+const logsAt = async () => (await rowsOf(`select client_id, template_id from public.workout_logs where name = 'From the editor' order by client_id`)).map(r => [r.client_id, r.template_id])
+const about = async id => (await rowsOf(`select client_id, program_id, generated_from_phase_id as gen from public.workout_templates where id = '${id}'`))[0] || null
+await reset()
+await fillCopies()
+await logPlan(T.own); await logPlan(T.own, CL)
+await answers('workout', 'one two people logged, both with a copy', { deleted: 1 }, { slots: [slot(3)] })
+ok(J(await logsAt()) === J([[CL, copy(1, 3)], [SA, copy(2, 3)]]) && await has([T.own, copy(1, 3), copy(2, 3)]) === '011', 'each log moves to that person\'s own copy, which stays; the plan\'s goes', await logsAt())
+for (const [label, change] of [['other sets', `sets_json = '[{"weight":"99"}]'`], ['another exercise', `exercise_name = 'Squat'`], ['another kind', `metric_type = 'timed_hold'`], ['another number of sets', 'sets = 5'], ['another note', `notes = 'Slow'`]]) {
+  await reset()
+  await fillCopies()
+  await db.exec(`update public.workout_template_exercises set ${change} where template_id = '${copy(2, 3)}'`)
+  await logPlan(T.own); await logPlan(T.own, CL)
+  await answers('workout', `one two people logged, one of whose copies has ${label}`, { deleted: 1 }, { slots: [slot(3)] })
+  ok(J(await logsAt()) === J([[CL, copy(1, 3)], [SA, T.own]]) && J(await about(T.own)) === J({ client_id: SA, program_id: null, gen: null }) && await has([copy(2, 3)]) === '0', 'that person keeps the workout they trained from, not the copy that says something else', await logsAt())
+}
+await reset(A, [[CL, 1]])
+await logPlan(T.generated); await logPlan(T.generated, CL)
+await answers('workout', 'one logged by somebody who is not on the plan, and by somebody who is', { deleted: 1 }, { slots: [slot(4)] })
+ok(J(await logsAt()) === J([[CL, copy(1, 4)], [SA, T.generated]]) && J(await about(T.generated)) === J({ client_id: SA, program_id: null, gen: null }), 'no copy: the workout stays and is theirs, not the plan\'s and not in the Library', [await logsAt(), await about(T.generated)])
+await reset()
+await logPlan(T.shared)
+await answers('workout', 'one another week still shows', { deleted: 1 }, { slots: [slot(2)] })
+ok(J(await logsAt()) === J([[SA, T.shared]]) && (await about(T.shared)).program_id === P, 'it is still the plan\'s, and the log still names it')
+await reset()
+await logPlan(T.library)
+await answers('workout', 'a Library workout', { deleted: 1 }, { slots: [slot(5)] })
+ok(J(await logsAt()) === J([[SA, T.library]]) && (await about(T.library)).client_id === null, 'it stays in the Library, and the log still names it')
+await reset()
+await logPlan(T.both)
+await answers('block', 'the whole block, one of its workouts shown in the other', { deleted: 1, sessions: 8 })
+ok(J(await logsAt()) === J([[SA, T.both]]) && await has([T.both, copy(2, 8), copy(2, 9)]) === '101', 'still the plan\'s: nothing moved', await logsAt())
+await reset(A, [[SA, 2]])
+await db.exec(`update public.program_phase_workouts set template_id = '${T.own}' where id in ('${slot(4)}', '${slot(7)}')`)
+await fillCopies()
+await logPlan(T.own)
+await answers('plan', 'the whole plan, the logged workout in several weeks', { deleted: 1 })
+ok(J(await logsAt()) === J([[SA, copy(2, 3)]]) && await countOf('public.workout_templates where client_id is not null') === 1, 'one copy stays, the one of the first of those weeks', await logsAt())
+await reset(A, [])
+await logPlan(T.own)
+await answers('plan', 'the whole plan, nobody on it', { deleted: 1 })
+ok(J(await logsAt()) === J([[SA, T.own]]) && J(await about(T.own)) === J({ client_id: SA, program_id: null, gen: null }), 'the workout stays, as theirs', await about(T.own))
+// A log of somebody who is no longer the caller's client cannot be changed by the caller. It must not stand in the way, and nothing of the plan may land in the Library.
+const inLibrary = () => rowsOf('select name from public.workout_templates t where client_id is null and program_id is null and generated_from_phase_id is null and not exists (select 1 from public.program_phase_workouts pw where pw.template_id = t.id) order by name')      // the other block still shows one
+for (const [what, answer, o] of [['workout', { deleted: 1 }, { slots: [slot(3)] }], ['block', { deleted: 1, sessions: 8 }, {}], ['plan', { deleted: 1 }, {}]]) {
+  await reset(A, [])
+  await logPlan(T.own, CL); await logPlan(T.generated, CL)
+  await db.exec(`update public.clients set coach_id = '${B}' where id = '${CL}'`)
+  await answers(what, 'one logged by somebody who has another coach now', answer, o)
+  ok(await has([T.own]) === '0' && await countOf('public.workout_logs') === 2 && !(await inLibrary()).some(t => t.name !== 'Library'), 'the removal works, the logs stay, and the Library is what it was', await inLibrary())
+  await db.exec(`update public.clients set coach_id = '${A}' where id = '${CL}'`)
+}
+await reset(US, [[SO, 3]])
+await fillCopies()
+await logPlan(T.own, SO, US)
+await answers('workout', 'a solo user with no coaching side', { deleted: 1 }, { slots: [slot(3)], personal: true }, US)
+ok(J(await logsAt()) === J([[SO, copy(3, 3)]]), 'their log moves to their copy', await logsAt())
+
 // ── Remove block ──
 await reset()
 await trained(7)
@@ -232,6 +294,11 @@ for (const [what, ignored, msg] of [['workout', S_, /sessions could not be delet
   await refused(what, `ignored ${ignored}`, msg)
   await db.exec(`select set_config('test.ignore', '', false)`)
 }
+await reset(A, [])
+await logPlan(T.own)
+await db.exec("select set_config('test.ignore', 'workout_templates:UPDATE', false)")
+await refused('workout', 'a trained workout that cannot be handed over', /could not be kept/, { slots: [slot(3)] })
+await db.exec("select set_config('test.ignore', '', false)")
 
 // ── the Personal view ──
 const ANSWER = { workout: { deleted: 1 }, block: { deleted: 1, sessions: 8 }, edit: { deleted: 6 } }

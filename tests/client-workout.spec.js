@@ -535,7 +535,7 @@ test.describe('Workouts page hero card + Recent sessions rename (2026-07-08)', (
   test('a client cannot read another client\'s workout_template clones (cross-client RLS leak, 2026-07-11)', async ({ page, browser }) => {
     // The "Client reads workout templates" policy scoped by coach_id ALONE, with no client_id
     // restriction. Client-plan clones are written with coach_id = the coach and client_id = the
-    // client (_cloneTemplateForClient, app-programs.js), so every client of the same coach matched
+    // client (copy_sessions_to_people() and assign_program() in the database), so every client of the same coach matched
     // that policy and could read every OTHER client's personalised template clones via a direct
     // API call. A client's own clones are covered separately by `client_read_own_templates`
     // (client_id-scoped), so the coach_id policy only ever needed the coach's non-client-owned

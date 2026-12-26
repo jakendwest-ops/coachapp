@@ -5,7 +5,7 @@
 // derivative, and it then shows up forever in the coach's reusable pool. Options offered were an FK
 // CASCADE or a sweep in deleteProgram.
 //
-// The sweep was in fact BUILT the same day — `_deleteOwnedUnreferencedTemplates` carries a clause for
+// The sweep was in fact BUILT the same day — `_deleteOwnedUnreferencedTemplates` (in the database since 2026-12-26) carries a clause for
 // exactly this ("those carry program_id: null, so they need this second clause or they survive as
 // permanent orphans") — but nothing ever tested it end to end, so the row stayed open on a decision
 // that had already been taken.

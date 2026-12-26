@@ -85,7 +85,7 @@ test.describe('app-programs ownership anchors — mismatched-id pairs are refuse
         .insert({ program_id: prog.id, name, duration_weeks: 1, order_index: i }).select('id').single()).data
       const p1 = await mkPhase('P1', 0)
       const p2 = await mkPhase('P2', 1)
-      // program_id is REQUIRED for this fixture to mean anything. _deleteOwnedUnreferencedTemplates
+      // program_id is REQUIRED for this fixture to mean anything. remove_plan_sessions()
       // builds its ownership clause from program_id / generated_from_phase_id; with both NULL the
       // template is never a deletion candidate, so asserting its survival proved nothing whether the
       // guard existed or not. Caught by the 2026-08-22 review — a decorative assertion sitting next to

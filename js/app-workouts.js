@@ -1537,8 +1537,7 @@ async function deleteExercise(id) {
 // and cleared in exactly ONE place — the success branch of saveNewTemplate — so cancelling the modal
 // (or an empty name, or an insert error, or switching view) left it set indefinitely. The next template
 // you created ANYWHERE, including a personal one in the Library, was then stamped with that stale
-// program_id and bound into that program's day slot. Combined with the unguarded delete fan-out in
-// _cleanupPhaseWeeksBeyond, that let a Personal-view action wipe real clients' program weeks.
+// program_id and bound into that program's day slot, which once let a Personal-view action wipe real clients' program weeks.
 // The context is now an argument, so every entry point that isn't a phase slot implicitly clears it.
 function showCreateTemplateModal(phaseCtx = null, back = null) {
   window._phaseWorkoutContext = phaseCtx
@@ -5740,25 +5739,25 @@ async function _cloneSharedMasterTemplate(tmpl, overrides = {}) {
 // One exercise of a workout, as the row its copy gets. EVERY column a copy must carry is named here and nowhere else in js/: metric_type was missing from each of
 // the three lists this replaces, one at a time (2026-07-22, 2026-08-09), and nothing complained - the copy fell back to weight and reps, so a SkiErg interval or a
 // box jump ran as a plain lift. 'weight_reps', never null: the column is NOT NULL with that default, and an explicit null does not take a default.
-// tests-node/one-rule-one-place.test.mjs compares this with the table's own columns. The database copies too (assign_program, apply_workout_changes).
-/** @param {any} ex @param {any} setsJson */
-function _exerciseCopyRow(ex, setsJson) {
+// tests-node/one-rule-one-place.test.mjs compares this with the table's own columns. The database copies too (assign_program, apply_workout_changes, copy_sessions_to_people, generate_phase_weeks).
+/** @param {any} ex */
+function _exerciseCopyRow(ex) {
   return {
     exercise_id: ex.exercise_id || null, exercise_name: ex.exercise_name,
     exercise_type: ex.exercise_type, metric_type: ex.metric_type || 'weight_reps',
-    order_index: ex.order_index, sets: ex.sets || null, sets_json: setsJson,
+    order_index: ex.order_index, sets: ex.sets || null, sets_json: ex.sets_json || null,
     notes: ex.notes || null, superset_group: ex.superset_group || null
   }
 }
 
 // Makes a workout and fills it with copies of `exercises`: the new id, or null when either half failed (logged; the caller tells the person). A workout whose
 // exercises did not land is taken out again: its id would be perfectly valid for a workout with nothing in it. The delete is anchored on the owner the row was
-// made with and its ROWS are counted: a delete the database refuses comes back as no error and no rows. `toSets` gives each copy's sets (a periodised week's).
-/** @param {string} fnName @param {string} coachId @param {any} fields @param {any[]|null|undefined} exercises @param {(ex: any) => any} [toSets] @returns {Promise<string|null>} */
-async function _insertWorkoutCopy(fnName, coachId, fields, exercises, toSets = ex => ex.sets_json || null) {
+// made with and its ROWS are counted: a delete the database refuses comes back as no error and no rows.
+/** @param {string} fnName @param {string} coachId @param {any} fields @param {any[]|null|undefined} exercises @returns {Promise<string|null>} */
+async function _insertWorkoutCopy(fnName, coachId, fields, exercises) {
   const { data: made, error } = await db.from('workout_templates').insert({ ...fields, coach_id: coachId }).select('id').single()
   if (error || !made) { log.error(fnName, 'template clone failed', error); return null }
-  const rows = (exercises || []).map(ex => ({ template_id: made.id, ..._exerciseCopyRow(ex, toSets(ex)) }))
+  const rows = (exercises || []).map(ex => ({ template_id: made.id, ..._exerciseCopyRow(ex) }))
   if (!rows.length) return made.id
   const { error: exErr } = await dbq(`${fnName}:exercises`, db.from('workout_template_exercises').insert(rows), { showUserError: false })
   if (!exErr) return made.id

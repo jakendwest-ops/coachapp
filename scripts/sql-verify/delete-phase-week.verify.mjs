@@ -9,12 +9,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installLiveSchema } from './live-schema.mjs'
 import { installProgramLifecycleSchema } from './live-schema-programs.mjs'
-import { startHarness, applyMutation } from './harness.mjs'
+import { startHarness, applyMutation, withLatest } from './harness.mjs'
 import { MUTATIONS } from './delete-phase-week.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const read = f => fs.readFileSync(path.join(here, '..', f), 'utf8').replace(/\r\n/g, '\n')
-let SCRIPT = read('add-delete-phase-week-rpc-2026-12-24.sql')
+const LATER = read('add-plan-weeks-rpcs-2026-12-26.sql')
+let SCRIPT = withLatest(read('add-delete-phase-week-rpc-2026-12-24.sql'), LATER, 'delete_phase_week')
 if (process.env.MUTATE) {
   const m = MUTATIONS[process.env.MUTATE]
   if (!m) { console.log('unknown mutation', process.env.MUTATE); process.exit(2) }
@@ -27,6 +28,9 @@ console.log('engine:', (await rowsOf('select version()'))[0].version.slice(0, 40
 await installLiveSchema(db)
 await installProgramLifecycleSchema(db)
 await db.exec(read('fix-solo-week-copies-delete-update-2026-10-31.sql'))   // live since 2026-10-31: a solo user may renumber their own copies
+
+// what goes along with a session is remove_plan_sessions()'s, which has its own checks and breakages (remove-from-plan.verify.mjs)
+await db.exec(withLatest(read('add-remove-from-plan-rpcs-2026-12-26.sql'), LATER, 'remove_plan_sessions'))
 
 const U = (kind, n) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 // Coach A also has a Personal view (their own solo record, SA). UC is A's client. B is another coach. US is a solo user with no coaching side.
@@ -137,6 +141,11 @@ await reset()
 await db.exec(`insert into public.workout_logs (client_id, coach_id, name, template_id) values ('${CL}', '${A}', 'Trained', '${copy(1, 3)}')`)
 r = await del()
 ok(!r.error && J(await has([copy(1, 3), copy(1, 2), copy(2, 3)])) === J([true, false, false]) && await countOf(`public.workout_logs where template_id = '${copy(1, 3)}'`) === 1, 'a copy with a logged workout stays, and the log still points at it', r.error)
+await reset()
+await db.exec(`insert into public.workout_logs (client_id, coach_id, name, template_id) values ('${SA}', '${A}', 'From the plan editor', '${T.own}')`)
+await db.exec(`insert into public.workout_template_exercises (template_id, exercise_name, sets_json) select '${copy(2, 3)}', exercise_name, sets_json from public.workout_template_exercises where template_id = '${T.own}'`)      // the copy still has the same in it
+r = await del()
+ok(!r.error && await countOf(`public.workout_logs where template_id = '${copy(2, 3)}'`) === 1, 'a log of the plan\'s own workout moves to that person\'s copy', r.error)
 // ── a plan's own workout that somebody's plan points at directly is not pulled out from under them ──
 await reset()
 await db.exec(`update public.client_program_workouts set workout_template_id = '${T.own}' where client_program_id = '${CP(1)}' and program_phase_workout_id = '${slot(7)}'`)
@@ -209,7 +218,7 @@ ok(empty === '22P02', 'an empty id is refused before the function runs: how scri
 const readBack = await rowsOf(SCRIPT.slice(SCRIPT.lastIndexOf("select 'function' as kind")))
 ok(J(readBack.map(x => [x.kind, x.name, x.detail])) === J([['execute', 'anon', 'false'], ['execute', 'authenticated', 'true'], ['function', 'delete_phase_week', 'security_definer=false; config=search_path=public, pg_temp']]), 'the read-back says: signed-out no, signed-in yes, caller\'s rights', readBack)
 const src = (await rowsOf("select prosrc from pg_proc where proname = 'delete_phase_week'"))[0].prosrc
-ok(!src.includes("'40001'") && src.includes("somewhere else' using errcode = 'PT409'") && src.includes("on this plan' using errcode = 'PT403'"), 'never 40001; the app tells "changed elsewhere" (PT409) from "a client is on it" (PT403)')
+ok(!src.includes("'40001'") && src.includes("somewhere else' using errcode = 'PT409'") && src.includes('perform public.remove_plan_sessions(p_phase_id, v_slots, p_personal);'), 'never 40001; what goes along with a session is not decided here a second time')
 ok(/for update of ph;/.test(src) && /where pw\.phase_id = p_phase_id order by pw\.id for update;/.test(src), 'the block and its sessions are locked (two callers at once cannot be run on this engine)')
 await db.exec(SCRIPT.match(/drop function public\.delete_phase_week\([^)]*\);/)[0])
 ok(await countOf("pg_proc where proname = 'delete_phase_week'") === 0, 'the documented rollback removes it')

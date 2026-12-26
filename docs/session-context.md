@@ -29,7 +29,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Immediate Next Actions
 
 1. Jake's phone check of `v2026.12.4`-`9` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
-2. The next audit piece: [the phase list](superpowers/plans/2026-12-24-codebase-audit-phases.md). Next: Duplicate week and Generate weeks as one request each.
+2. The next audit piece: [the phase list](superpowers/plans/2026-12-24-codebase-audit-phases.md). Built, not released: Phase 4 step 5 (its SQL runs on live first).
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
 

@@ -51,8 +51,11 @@ keep needing a second try (more than 5 skipped tests already fail it).
 4. Remove workout, Remove block, shortening a block and Delete plan: one request each
    ([what went wrong before](../../bugs/2026-12-26-removing-from-a-plan-could-stop-half-way.md)). In v2026.12.15.
 
-Still several requests each, so a dropped signal can leave them half done: Duplicate week, Generate weeks (which also
-[unlinks a workout somebody logged](../../bugs/2026-12-26-generate-weeks-unlinks-logged-copies.md)), and taking a person off a plan. No plan for them yet.
+5. Duplicate week and Generate weeks: one request each ([what went wrong before](../../bugs/2026-12-26-adding-weeks-could-stop-half-way.md)), and a logged session
+   [keeps its workout](../../bugs/2026-12-26-a-session-started-in-the-plan-editor-loses-its-workout.md) whatever is taken off the plan. Built 2026-12-26, not released;
+   `scripts/add-plan-weeks-rpcs-2026-12-26.sql` has to run on the live database first.
+
+Still several requests, so a dropped signal can leave it half done: taking a person off a plan. No plan for it yet.
 
 ## Phase 5
 

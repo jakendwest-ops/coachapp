@@ -40,3 +40,12 @@ export function applyMutation(script, pairs) {
   }
   return out
 }
+
+// A script with one of its functions as a LATER script left it (`create or replace`): what is live is the last definition, so that is what the older script's
+// checks, and its deliberate breakages, must run against.
+export function withLatest(script, later, name) {
+  const body = new RegExp(`create or replace function public\\.${name}\\([\\s\\S]*?\\n\\$\\$;\\n`)
+  const now = later.match(body)
+  if (!now || !body.test(script)) { console.log(`withLatest: ${name}() is not in both scripts`); process.exit(2) }
+  return script.replace(body, () => now[0])
+}

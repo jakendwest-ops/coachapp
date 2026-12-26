@@ -147,6 +147,7 @@ test.describe('every gated builder write still lands for its rightful owner (coa
     const weeks = await page.evaluate(async (f) => {
       await db.from('program_phase_workouts')
         .insert({ phase_id: f.phase, day_of_week: 1, day_label: 'Monday', template_id: f.tmpl, session_order: 0, week_number: 1 })
+      await loadAllPhaseWorkouts([{ id: f.phase }])      // Duplicate week sends the last week on screen
       await duplicatePhaseWeek(f.phase, 1)
       const { data } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', f.phase)
       return [...new Set((data || []).map(r => r.week_number))].sort()
@@ -270,6 +271,7 @@ test.describe('the same gates still let a Personal-view owner through', () => {
     const r = await page.evaluate(async (f) => {
       await db.from('program_phase_workouts')
         .insert({ phase_id: f.phase, day_of_week: 1, day_label: 'Monday', template_id: f.tmpl, session_order: 0, week_number: 1 })
+      await loadAllPhaseWorkouts([{ id: f.phase }])      // Duplicate week sends the last week on screen
       await duplicatePhaseWeek(f.phase, 1)
       const { data: dup } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', f.phase)
       const weeks = [...new Set((dup || []).map(x => x.week_number))]

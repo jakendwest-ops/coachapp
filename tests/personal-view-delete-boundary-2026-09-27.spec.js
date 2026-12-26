@@ -5,10 +5,9 @@ const { loginAsPT } = require('./helpers')
 // fan-outs (generate weeks, duplicate week) were limited to the solo record in Personal view, but the
 // DESTRUCTIVE one was not — so a Personal-view "Generate weeks" / delete week removed EVERY assigned
 // client's copies and then rebuilt only the solo one. Real clients silently lost their programme.
-// The fix put both halves in one helper, _deleteClientCopiesForSlots, filtered by _propagationTargets.
+// The fix then was one filter for both halves. Since 2026-12-26 it is one database function that refuses the whole change while a client is on the plan.
 //
-// Written 2026-09-27 to close the row on evidence: with the filter removed this must go red. Drives the
-// real helper in Personal view against a programme a REAL (tagged, fixture) client is assigned to.
+// Drives the real Generate weeks in Personal view against a programme a REAL (tagged, fixture) client is assigned to.
 const TAG = '[E2E-PVDEL]'
 
 test('a Personal-view delete of week copies never touches a real client’s copy', async ({ page }) => {
@@ -25,21 +24,28 @@ test('a Personal-view delete of week copies never touches a real client’s copy
     }
     const clientId = await one('clients', { coach_id: me, full_name: `${tag} real client ${stamp}` })
     const programId = await one('programs', { coach_id: me, name: `${tag} program ${stamp}`, is_personal: false })
-    const phaseId = await one('program_phases', { program_id: programId, name: `${tag} phase`, duration_weeks: 4, order_index: 0 })
+    const phaseId = await one('program_phases', { program_id: programId, name: `${tag} phase`, duration_weeks: 4, order_index: 0, periodization_type: 'linear' })
+    const w1 = await one('workout_templates', { coach_id: me, name: `${tag} master W1 ${stamp}`, is_personal: false, program_id: programId })
+    await one('program_phase_workouts', { phase_id: phaseId, template_id: w1, day_of_week: 1, day_label: 'Monday', week_number: 1 })
     const tmplId = await one('workout_templates', { coach_id: me, name: `${tag} master ${stamp}`, is_personal: false, program_id: programId })
     const pwId = await one('program_phase_workouts', { phase_id: phaseId, template_id: tmplId, day_of_week: 1, day_label: 'Monday', week_number: 2 })
     const cpId = await one('client_programs', { client_id: clientId, program_id: programId, start_date: new Date().toLocaleDateString('en-CA') })
     const cloneId = await one('workout_templates', { coach_id: me, name: `${tag} clone ${stamp}`, is_personal: false, client_id: clientId })
     const cpwId = await one('client_program_workouts', { client_program_id: cpId, program_phase_workout_id: pwId, workout_template_id: cloneId, week_number: 2 })
-    return { clientId, programId, pwId, cpwId, cloneId }
+    return { clientId, programId, phaseId, pwId, cpwId, cloneId }
   }, { tag: TAG, stamp })
 
   try {
     await page.evaluate(() => switchView('solo'))
     await expect.poll(() => page.evaluate(() => currentProfile?.role)).toBe('solo')
 
-    // The destructive fan-out, as generate-weeks / delete-week call it, from Personal view.
-    await page.evaluate(({ pwId, programId }) => _deleteClientCopiesForSlots([pwId], programId), fx)
+    const said = await page.evaluate(async ({ phaseId, programId }) => {
+      const real = [window.confirmDialog, window.showToast], seen = []
+      window.confirmDialog = async () => true; window.showToast = m => seen.push(String(m))
+      try { await generatePhasePeriodization(phaseId, programId) } finally { [window.confirmDialog, window.showToast] = real }
+      return seen
+    }, fx)
+    expect(said.at(-1), 'it got as far as the database, and was refused for the right reason').toMatch(/Nothing was generated\. Also on this plan/)
 
     await page.evaluate(() => switchView('coach'))
     await expect.poll(() => page.evaluate(() => currentProfile?.role)).not.toBe('solo')
@@ -63,6 +69,6 @@ test('a Personal-view delete of week copies never touches a real client’s copy
         client: n(await db.from('clients').delete().eq('id', fx.clientId).eq('coach_id', currentUser.id).select('id')),
       }
     }, fx)
-    expect(reaped, 'cleanup must remove the programme, the master template and the client').toEqual({ program: 1, master: 1, client: 1 })
+    expect(reaped, 'cleanup must remove the programme, the master template and the client').toEqual({ program: 1, master: 2, client: 1 })
   }
 })

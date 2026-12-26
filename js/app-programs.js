@@ -443,7 +443,7 @@ async function _removeAssignmentAndClones(clientProgramId, reason) {
 
   if (cloneIds.length) {
     // Only clones nothing else still needs: not referenced by any surviving assignment, and never
-    // trained from. Same two-guard shape as _deleteOwnedUnreferencedTemplates.
+    // trained from. The same two rules as remove_plan_sessions() in the database.
     const { data: stillUsed, error: usedErr } = await db.from('client_program_workouts')
       .select('workout_template_id').in('workout_template_id', cloneIds)
     // Paged: a long plan can have more logged sessions than the API's 200 rows, and a cut list would read as "never trained".
@@ -595,17 +595,6 @@ async function _assignProgramTx(fnName, clientId, programId, startDate, restart)
     showToast('Assigned — but this plan has no blocks or workouts yet, so there’s nothing to do until you add some', 'warn', 8000)
   }
   return { ok: true, result: data }
-}
-
-// Clones one master workout_template (+ its exercises) into a client-owned copy. Returns the new template id, or null on failure.
-async function _cloneTemplateForClient(tmpl, clientId) {
-  if (!tmpl) return null
-  const made = await _insertWorkoutCopy('_cloneTemplateForClient', currentUser.id, {
-    client_id: clientId, program_id: null, is_personal: tmpl.is_personal,
-    name: tmpl.name, description: tmpl.description || null, family_id: tmpl.family_id ?? null
-  }, tmpl.workout_template_exercises)
-  if (!made) showToast('Could not copy a workout to the client — that session was skipped', 'error')
-  return made
 }
 
 // Which exercises a programme needs a STORED 1RM for, keyed by name, each with the exercise_id to
@@ -1684,8 +1673,7 @@ function _pgmRefreshWeekActions(phaseId, week) {
   if (el) el.innerHTML = _pgmWeekActionsHtml(phaseId, window._builderWeekData?.[phaseId], week)
 }
 
-// The week is the one the ⋯ was PAINTED for, not whatever _builderActiveWeek says by now: while "Duplicate x N" is mid-run it already names the new week, which
-// is not on screen yet. It must still be in the cache (a week deleted or emptied since the paint opens nothing). pgmMenuDo then re-checks that the phase is
+// The week is the one the ⋯ was PAINTED for, not whatever _builderActiveWeek says by now: Duplicate week names the new week there before the page has reloaded. It must still be in the cache (a week deleted or emptied since the paint opens nothing). pgmMenuDo then re-checks that the phase is
 // still on the page.
 function openWeekMenu(phaseId, week) {
   const d = window._builderWeekData?.[phaseId]
@@ -1837,21 +1825,9 @@ async function _programAssignments(programId) {
 // toast. RLS holds today (Probe A proves a coach who owns nothing reads 0 rows), but a name lookup
 // filtered by `id` alone is precisely the shape of the s25 leak — one anchor here covers both
 // callers (deleteProgram and moveProgramToPersonal) rather than trusting the policy alone.
-// Who a structural program edit (generate-weeks, duplicate-week) is allowed to fan out to.
-//
-// Both of those paths re-clone templates into EVERY assignee's plan. Neither had any role split, so
-// a Personal-view edit of a program that still has real clients on it (exactly the state every
-// pre-existing program is in — they all default to is_personal = false) would write straight into
-// those clients' plans. That is the same bug _checkClientPlanPropagation was fixed for today; these
-// two are its siblings and were about to be left behind. In Personal view, the only legitimate
-// target is the user's own solo assignment. Same rule, one helper, both callers.
+// The Personal view may only change the person's own plan. Every database function that changes a plan is told which view asked (p_personal), and in this one
+// refuses while a client is on that plan.
 const _inPersonalView = () => currentProfile?.role === 'solo'
-function _propagationTargets(assignments) {
-  const rows = assignments || []
-  if (!_inPersonalView()) return rows
-  return rows.filter(a => a.client_id === window._soloClientId)
-}
-
 async function _blockingClientNames(realClientRows) {
   const { data, error } = await db.from('clients').select('full_name')
     .in('id', realClientRows.map(r => r.client_id)).eq('coach_id', currentUser.id)
@@ -2005,7 +1981,7 @@ async function copyProgramToCoaching(programId) {
             is_personal: false,
             program_id: newProg.id,
             // A week-clone's generated_from_phase_id must point at the NEW phase, or the ownership
-            // checks in deleteProgram/_deleteOwnedUnreferencedTemplates won't recognise it as owned.
+            // checks in the database (remove_plan_sessions, delete_program) won't recognise it as owned.
             generated_from_phase_id: slot.workout_templates.generated_from_phase_id ? newPhase.id : null
           })
           if (!clone?.id) { await _rollback('Could not copy one of the workouts'); return }
@@ -2030,15 +2006,15 @@ async function copyProgramToCoaching(programId) {
 }
 guardReentry('copyProgramToCoaching')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
-// ─── Taking something off a plan ──────────────────────────────────────────────
+// ─── Taking something off a plan, and adding weeks to it ──────────────────────────────────────────────
 // Delete plan, Edit block, Remove block, Remove workout and Delete week are each ONE request, all of it or nothing (scripts/add-remove-from-plan-rpcs-2026-12-26.sql,
 // scripts/add-delete-phase-week-rpc-2026-12-24.sql). Until then each was a request per step, and a dropped signal left the plan half changed. The database checks
-// whose plan it is, and decides which workouts go along: never a Library one, never a copy somebody has trained from. Personal view may only change the
-// person's own plan (_propagationTargets), so there it refuses while a client is on it.
+// whose plan it is, and decides which workouts go along: never a Library one, never one somebody has trained from. Personal view may only change the
+// person's own plan, so there it refuses while a client is on it. Duplicate week and Generate weeks work the same way (scripts/add-plan-weeks-rpcs-2026-12-26.sql).
 
 // What to tell the person when the answer was not "done". `nothing` = nothing happened; `unsure` = both things that can be true, and what to do now.
 /** @returns {Promise<{ kind: 'warn' | 'error', msg: string }>} */
-async function _planRemovalSays(error, programId, { nothing, unsure, failed }) {
+async function _planChangeSays(error, programId, { nothing, unsure, failed }) {
   if (error?.code === 'PT403') {
     const others = (await _programAssignments(programId))?.realClients || [], names = others.length ? await _blockingClientNames(others) : ''
     return { kind: 'warn', msg: `${nothing} Also on this plan: ${names || 'a client'}. In the coach view, open their profile and remove them from the plan first.` }
@@ -2064,7 +2040,7 @@ async function deleteProgram(programId) {
   const { data, error } = /** @type {any} */ (await db.rpc('delete_program', { p_program_id: programId, p_today: _ymdLocal(new Date()) }))
   if (error || !data) {
     log.error('deleteProgram', 'plan not deleted', { code: error?.code, programId })
-    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was deleted.', failed: 'Could not delete this plan. Nothing was changed.',
+    const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was deleted.', failed: 'Could not delete this plan. Nothing was changed.',
       unsure: 'either the whole plan was deleted or nothing was. Delete it again to be sure, that is safe.' })
     showToast(msg, kind, 8000)
     return
@@ -2124,7 +2100,7 @@ async function savePhase(programId) {
     if (error || !data) {
       log.error('savePhase', 'block not saved', { code: error?.code, phaseId })
       say(error?.code === 'PT409' ? 'This block changed somewhere else, so nothing was saved. Try again.'
-        : (await _planRemovalSays(error, programId, { nothing: 'Nothing was saved.', failed: 'Could not save this block. Nothing was changed.',
+        : (await _planChangeSays(error, programId, { nothing: 'Nothing was saved.', failed: 'Could not save this block. Nothing was changed.',
           unsure: 'either all of it was saved or nothing was. Save it again to be sure, that is safe.' })).msg)
       return
     }
@@ -2154,7 +2130,7 @@ async function deletePhase(programId, phaseId) {
   const { data, error } = /** @type {any} */ (await db.rpc('delete_program_phase', { p_program_id: programId, p_phase_id: phaseId, p_personal: _inPersonalView() }))
   if (error || !data) {
     log.error('deletePhase', 'block not removed', { code: error?.code, phaseId })
-    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove this block. Nothing was changed.',
+    const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove this block. Nothing was changed.',
       unsure: 'either the whole block was removed or nothing was. Remove it again to be sure, that is safe.' })
     showToast(msg, kind, 8000)
     return
@@ -2557,49 +2533,33 @@ async function savePeriodizationConfig() {
   openProgram(programId)
 }
 
+// Rebuilds weeks 2 and on from Week 1. The app works out each week's sets (the wave functions below); the database replaces the weeks and gives everybody on the
+// plan their copies in ONE request, all of it or nothing (generate_phase_weeks(), scripts/add-plan-weeks-rpcs-2026-12-26.sql). Until 2026-12-26 it was a request
+// per workout after the old weeks had been cleared, so a dropped signal could leave a plan with no weeks at all.
 async function generatePhasePeriodization(phaseId, programId) {
-  if (!(await _verifyPhaseOwnership('generatePhasePeriodization', phaseId, programId))) { showToast(_refusal('Could not generate — permission denied'), 'error'); return }
-  const { data: phase, error: phErr } = await db.from('program_phases').select('*').eq('id', phaseId).single()
+  const from = _copyPlace()
+  const { data: phase, error: phErr } = await db.from('program_phases').select('*').eq('id', phaseId).eq('program_id', programId).single()
   if (phErr || !phase) { showToast('Could not load block', 'error'); return }
   if (!phase.periodization_type) { showToast('Set a periodisation type first', 'error'); return }
   if (phase.duration_weeks < 2) { showToast('Block must be at least 2 weeks to generate', 'error'); return }
 
-  const { data: baseWorkouts, error: bwErr } = await db.from('program_phase_workouts')
-    .select('*, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
+  const { data: week1, error: w1Err } = await db.from('program_phase_workouts')
+    .select('id, tier, template_id, workout_templates(updated_at, workout_template_exercises(id, metric_type, sets_json))')
     .eq('phase_id', phaseId).eq('week_number', 1)
-  if (bwErr || !baseWorkouts?.length) { showToast('Add Week 1 sessions before generating', 'error'); return }
+  if (w1Err) { log.error('generatePhasePeriodization', 'Week 1 read failed; nothing changed', w1Err); showToast('Could not load Week 1. Nothing was changed. Try again.', 'error'); return }
+  const sessions = week1.filter(pw => pw.template_id)
+  if (!sessions.length) { showToast('Add Week 1 sessions before generating', 'error'); return }
+  // A session that HAS a workout which came back empty is one the access rules hide, not an empty session: left out, it would vanish from every week.
+  if (sessions.some(pw => !pw.workout_templates)) { log.error('generatePhasePeriodization', 'a Week 1 workout could not be read; nothing changed', { phaseId }); showToast('Could not read every Week 1 workout. Nothing was changed.', 'error'); return }
 
   if (!(await confirmDialog(`Generate weeks 2–${phase.duration_weeks} from Week 1? This deletes any existing Week 2+ content for this block — periodisation-generated OR manually added/duplicated — and rebuilds it from Week 1.`, { title: 'Generate weeks?', confirmLabel: 'Generate', danger: true }))) return
-
-  // Who is on this plan, read BEFORE the old weeks are cleared: read after them, a failure gave the plan its new weeks and its clients none, under a green message.
-  const { data: allAssignments, error: asgErr } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
-  if (asgErr) { log.error('generatePhasePeriodization', 'assignment read failed; nothing changed', asgErr); showToast('Could not check who is on this plan. Nothing was changed. Try again.', 'error'); return }
-
-  // Idempotent regeneration — clear any weeks generated by a previous run (or manually built via
-  // "Duplicate week"/the add-workout grid) first: master rows + any already-propagated client copies.
-  // ABORT if that clear was REFUSED. This function rebuilds weeks 2+ immediately afterwards, so
-  // generating on top of rows that were never removed leaves the phase holding two sets of week-2
-  // content. Adding a toast here would only clobber the helper's own message (showToast keeps one node).
-  if (!(await _cleanupPhaseWeeksBeyond(phaseId, 1, programId))) return
 
   const config = phase.periodization_config || {}
   const wave = _pzBasis(config), rpeWave = wave === 'rpe'
   let waveSets = 0
-  const newInserts = []
-  let genFailures = 0
-  let propFailures = 0
-
+  const weeks = []
   for (let week = 2; week <= _blockWeeks(phase); week++) {
-    for (const bw of baseWorkouts) {
-      const tmpl = bw.workout_templates
-      // A slot that HAS a template_id but whose embed came back null means PostgREST silently NULLed
-      // that level (an RLS gap), not that the slot is empty — the same distinction guarded at the two
-      // propagation loops below. Missed here when those were fixed, so a Week-1 slot behind an RLS gap
-      // vanished from EVERY generated week under a green success toast. `bw.template_id` is available:
-      // the select above is `*, workout_templates(...)`.
-      if (bw.template_id && !tmpl) { genFailures++; continue }
-      if (!tmpl) continue
-
+    for (const pw of sessions) {
       // ONE method per phase (2026-10-04): an RPE phase steps the effort target of the sets that carry one, a % phase steps the
       // %1RM exactly as before. waveSets counts what the wave actually rewrote, so a phase whose Week 1 holds nothing to step
       // can say so instead of reporting a green success for weeks that are plain copies.
@@ -2607,265 +2567,42 @@ async function generatePhasePeriodization(phaseId, programId) {
         const out = wave === 'kg'
           ? _applyWaveKg(s, _computePeriodizedKg(config, week), ex.metric_type)
           : rpeWave
-          ? _applyWaveRpe(s, () => _computePeriodizedRpe(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
-          : _applyWavePct(s, () => _computePeriodizedPct(phase.periodization_type, config, week, phase.duration_weeks, bw.tier))
+          ? _applyWaveRpe(s, () => _computePeriodizedRpe(phase.periodization_type, config, week, phase.duration_weeks, pw.tier))
+          : _applyWavePct(s, () => _computePeriodizedPct(phase.periodization_type, config, week, phase.duration_weeks, pw.tier))
         // A kg set counts even in a week that adds nothing (a deload), so a short phase isn't told it has no weights.
         if (out !== s || (wave === 'kg' && _applyWaveKg(s, 1, ex.metric_type) !== s)) waveSets++
         return out
       })
-      const newId = await _insertWorkoutCopy('generatePhasePeriodization', currentUser.id, {
-        program_id: null, client_id: null, generated_from_phase_id: phaseId, is_personal: tmpl.is_personal,
-        name: `${tmpl.name} — W${week}`, description: tmpl.description || null, family_id: tmpl.family_id ?? null
-      }, tmpl.workout_template_exercises, waved)
-      // Counted, not just logged: a week that could not be made must not end in the green "Generated weeks 2–N" toast.
-      if (!newId) { genFailures++; continue }
-
-      newInserts.push({
-        phase_id: phaseId, day_of_week: bw.day_of_week, day_label: bw.day_label,
-        session_order: bw.session_order, template_id: newId, week_number: week,
-        tier: bw.tier || null, notes: bw.notes
-      })
+      const workout = /** @type {any} */ (pw.workout_templates)
+      weeks.push({ week, slot: pw.id, seen: workout.updated_at, sets: Object.fromEntries(workout.workout_template_exercises.map(ex => [ex.id, waved(ex)])) })
     }
   }
 
-  let propagated = 0
-  if (newInserts.length) {
-    const { data: insertedPws, error } = await db.from('program_phase_workouts').insert(newInserts).select('id, week_number, template_id')
-    if (error) { log.error('generatePhasePeriodization', 'insert failed', error); showToast('Could not generate the weeks. Please try again.', 'error'); return }
-
-    // Propagate the newly generated weeks to any clients already assigned to this program —
-    // otherwise their calendar/workouts page would show weeks 2+ as "Not set up" until reassigned.
-    const assignments = _propagationTargets(allAssignments)
-    if (assignments?.length && insertedPws?.length) {
-      const { data: fullPws, error: fullErr } = await db.from('program_phase_workouts')
-        .select('id, template_id, week_number, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
-        .in('id', insertedPws.map(p => p.id))
-      // The plan's own new weeks are saved by now, so this cannot stop: no client gets them, and the message says how many.
-      if (fullErr) { log.error('generatePhasePeriodization', 'new weeks could not be read back for the clients', fullErr); propFailures += assignments.length }
-
-      for (const assignment of fullErr ? [] : assignments) {
-        const cpwInserts = []
-        for (const pw of (fullPws || [])) {
-          // Same guard as duplicatePhaseWeek above — this sibling was missed when that one was fixed.
-          if (pw.template_id && !pw.workout_templates) { propFailures++; continue }
-          const newTemplateId = await _cloneTemplateForClient(pw.workout_templates, assignment.client_id)
-          if (!newTemplateId) { propFailures++; continue }
-          cpwInserts.push({ client_program_id: assignment.id, program_phase_workout_id: pw.id, workout_template_id: newTemplateId, week_number: pw.week_number })
-        }
-        if (cpwInserts.length) {
-          const { error: cpwErr } = await dbq('generatePhasePeriodization:clientCopies',
-            db.from('client_program_workouts').insert(cpwInserts), { showUserError: false })
-          // Was log-only: with both clients failing, `propagated` stayed 0 and the success toast simply
-          // omitted its ", synced to N clients" clause — indistinguishable from "no clients assigned".
-          if (cpwErr) { log.error('generatePhasePeriodization', 'client propagation failed', cpwErr, { clientId: assignment.client_id }); propFailures++ }
-          else propagated++
-        }
-      }
-    }
+  // Everything else in a workout is copied in the database. It refuses (PT409) when Week 1 has other sessions, or one of its workouts was edited, since it was read.
+  const { data, error } = /** @type {any} */ (await db.rpc('generate_phase_weeks', { p_phase_id: phaseId, p_weeks: weeks, p_personal: _inPersonalView() }))
+  const reload = () => { if (_copyPlace() === from) openProgram(programId) }      // not if they have left it
+  if (error || !data) {
+    log.error('generatePhasePeriodization', 'weeks not generated', { code: error?.code, phaseId })
+    if (error?.code === 'PT409') { showToast('This block changed somewhere else, so nothing was generated. Check Week 1 and try again.', 'error', 8000); return reload() }
+    const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was generated.', failed: 'Could not generate the weeks. Nothing was changed.',
+      unsure: 'either all the weeks were rebuilt or nothing was changed. Generate them again to be sure, that is safe.' })
+    showToast(msg, kind, 8000)
+    return
   }
 
-  log.ok('generatePhasePeriodization', 'generated', { phaseId, weeks: phase.duration_weeks - 1, sessions: newInserts.length, propagatedToClients: propagated })
-  // ONE toast, not three. showToast keeps a single #app-toast node and removes any existing one before
-  // painting (app-core.js), so consecutive calls in the same tick leave only the LAST — an error line
-  // followed by the success line renders as pure green. That trap is documented 1200 lines up in this
-  // very file and was fixed once already on 2026-07-29 by a previous multi-agent review; writing the
-  // error toasts as separate statements reintroduced it verbatim. Merge, the way
-  // duplicatePhaseWeek already does. This also rescues _cloneTemplateForClient's own in-loop toast, which
-  // was being clobbered from here too: its failures are counted into propFailures, so they still speak.
-  const genSummary = `Generated weeks 2–${phase.duration_weeks} (${newInserts.length} sessions)${propagated ? `, synced to ${propagated} assigned client${propagated!==1?'s':''}` : ''}`
+  log.ok('generatePhasePeriodization', 'generated', { phaseId, weeks: phase.duration_weeks - 1, sessions: data.sessions, people: data.people })
+  const summary = `Generated weeks 2–${phase.duration_weeks} (${data.sessions} sessions)${data.people ? `, synced to ${data.people} assigned client${data.people !== 1 ? 's' : ''}` : ''}`
   // An RPE phase whose Week 1 has no RPE (or RIR) anywhere generates weeks that are plain copies of Week 1 - say so instead of a
-  // green success. Only for RPE: a % phase has always been allowed to generate copies (an Undulating phase can be used just for
+  // green success. Only for RPE and kg: a % phase has always been allowed to generate copies (an Undulating phase can be used just for
   // its tier labels), so its toast is unchanged.
-  const genNote = rpeWave && newInserts.length && !waveSets ? 'no set in Week 1 has an RPE, so every week is a copy of Week 1'
-    : wave === 'kg' && newInserts.length && !waveSets ? 'no set in Week 1 has a typed weight, so every week is a copy of Week 1' : ''
-  const genProblems = []
-  if (genFailures) genProblems.push(`${genFailures} session${genFailures === 1 ? '' : 's'} skipped`)
-  if (propFailures) genProblems.push(`${propFailures} client plan${propFailures === 1 ? '' : 's'} not updated`)
-  if (genProblems.length) showToast(`${genSummary} — but ${genProblems.join(', and ')}${genNote ? `, and ${genNote}` : ''}. Reassign the plan.`, 'error', 8000)
-  else if (genNote) showToast(`${genSummary} — but ${genNote}. ${wave === 'kg' ? 'Add weights' : 'Set an RPE'} in the workout editor, then generate again.`, 'warn', 8000)
-  else showToast(genSummary, 'success')
-  openProgram(programId)
+  const note = waveSets ? '' : rpeWave ? 'no set in Week 1 has an RPE, so every week is a copy of Week 1' : wave === 'kg' ? 'no set in Week 1 has a typed weight, so every week is a copy of Week 1' : ''
+  if (note) showToast(`${summary} — but ${note}. ${wave === 'kg' ? 'Add weights' : 'Set an RPE'} in the workout editor, then generate again.`, 'warn', 8000)
+  else showToast(summary, 'success')
+  reload()
 }
-// GUARDED 2026-09-04. It was exempted as "confirm()-gated before any write — the dialog blocks
-// re-entry". The literal words are true — the confirm does precede every write — but the conclusion is
-// not: the confirm is reached only after THREE awaits (an ownership check and two reads), so a
-// confirm() cannot stop a second invocation that is already past them. Two rapid taps both reach their
-// own dialog, and accepting both runs the body twice.
-//
-// That matters here more than for a plain double-insert, because this function DELETES before it
-// writes: `_cleanupPhaseWeeksBeyond(phaseId, 1, …)` removes every Week 2+ row, then the generation
-// rebuilds them. Two interleaved runs can therefore delete what the other has just inserted, leaving a
-// partially generated phase — data loss, not a duplicate row.
-//
-// Found by tests-node/exemptions.test.mjs on its first run, which is the second false exemption on
-// that list after saveWorkoutSession. Both were prose nobody could check until now.
+// The confirm is no barrier to a second press: it is reached only after two reads, so two quick taps both get their own dialog. In the database two calls queue,
+// and the second gives the same weeks again.
 guardReentry('generatePhasePeriodization')
-
-// Deletes ONLY the templates this program/phase actually owns AND that nothing else still points at.
-// Two separate questions, and both must be asked — they look alike but are not:
-//   • ownership  — is this the program's own template (program_id) or its own periodization
-//     week-clone (generated_from_phase_id)? A coach's reusable STANDALONE template merely slotted
-//     into a week is not ours to delete: destroying it would rip it out of every other program too
-//     (the exact deleteProgram() data-loss bug fixed 2026-07-10).
-//   • live references — "Duplicate week" is cheap by design: the new week's rows share the SOURCE
-//     week's template_id until someone forks on edit. So a template we DO own may still be needed by
-//     a surviving row in another week.
-// Callers must delete their own program_phase_workouts rows FIRST, so anything still referencing the
-// template afterwards is a genuine survivor.
-// Only "Generate weeks" still clears old weeks this way (_cleanupPhaseWeeksBeyond). Taking a workout, a week, a block or a whole plan away is a
-// database function, which carries the same rule.
-//
-// CALLERS MUST DELETE THEIR OWN program_phase_workouts ROWS FIRST. The still-referenced check below
-// asks "does any surviving row still point at this template?" — so the rows you are tearing down have
-// to be gone before you ask, or every template will look busy and none will be cleaned up.
-async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId) {
-  const ids = [...new Set((templateIds || []).filter(Boolean))]
-  if (!ids.length) return
-
-  // (1) OWNERSHIP — ours only if this program created it (program_id), or THIS phase generated
-  // it as a periodization week-clone (generated_from_phase_id; those carry program_id: null, so they
-  // need this second clause or they survive as permanent orphans). A coach's reusable STANDALONE
-  // template merely slotted into a week is NOT ours to delete — destroying it rips it out of every
-  // other program using it (the deleteProgram data-loss bug, 2026-07-10).
-  const clauses = []
-  if (programId) clauses.push(`program_id.eq.${programId}`)
-  if (phaseId) clauses.push(`generated_from_phase_id.eq.${phaseId}`)
-  if (!clauses.length) return
-
-  const { data: owned, error } = await db.from('workout_templates').select('id').in('id', ids).or(clauses.join(','))
-  if (error) { log.quiet('_deleteOwnedUnreferencedTemplates', 'ownership lookup failed', error); return }
-  const ownedIds = (owned || []).map(t => t.id)
-  if (!ownedIds.length) return
-
-  // (2) LIVE REFERENCES — a DIFFERENT question from ownership, and the pair is why this helper exists.
-  // "Duplicate week" is cheap by design: the new week's rows share the SOURCE week's template_id until
-  // someone forks on edit. So a template we genuinely own may still be needed by a surviving row.
-  // Paged: a cut list (the API returns 200 rows at most) would make a workout that is still in use look unused.
-  const { data: stillUsed, error: usedErr } = await _fetchAllRows(() => db.from('program_phase_workouts').select('id, template_id', { count: 'exact' }).in('template_id', ownedIds).order('id'))
-  if (usedErr) { log.quiet('_deleteOwnedUnreferencedTemplates', 'could not check which workouts are in use; all kept', usedErr); return }
-  const stillUsedIds = new Set((stillUsed || []).map(r => r.template_id))
-  const safeToDelete = ownedIds.filter(id => !stillUsedIds.has(id))
-  // ROWCOUNT: this branch only runs once safeToDelete has been narrowed to templates we own AND that
-  // nothing still references, so zero removed means refused. Silence here is what strands templates
-  // forever — the exact "12 templates stranded per periodized phase" outcome this helper was written
-  // to stop. Logged rather than toasted: the old weeks are gone from the plan by now, and
-  // stopping here would leave it without the new ones.
-  if (safeToDelete.length) {
-    const { data: sweptTmpls } = await db.from('workout_templates').delete().in('id', safeToDelete).select('id')
-    if (!sweptTmpls?.length) {
-      log.quiet('_deleteOwnedUnreferencedTemplates', 'delete removed no rows — templates stranded', { expected: safeToDelete.length, programId })
-    } else if (sweptTmpls.length !== safeToDelete.length) {
-      log.warn('_deleteOwnedUnreferencedTemplates', 'partial delete — some templates stranded', { removed: sweptTmpls.length, expected: safeToDelete.length })
-    }
-  }
-}
-
-// Deletes generated program_phase_workouts (+ the workout_templates it owns) beyond maxWeek for a
-// Deletes the client-side copies of a set of program_phase_workouts slots — but ONLY for assignments
-// the current view is actually allowed to touch (_propagationTargets). In Personal view the only
-// legitimate target is the user's own solo self-assignment; a real client's plan must never be mutated
-// by a Personal-view action.
-//
-// The ADDITIVE fan-out (generatePhasePeriodization, duplicatePhaseWeek) was given this guard; the
-// DESTRUCTIVE fan-out was not. So a Personal-view "Generate weeks" deleted EVERY assigned client's
-// weeks 2+ and then rebuilt only the solo copy — the delete was wide and the restore was narrow, and
-// real clients silently lost their program. Both halves of the fan-out live in one helper now so they
-// cannot diverge again. (Fix the class, not the instance — the 5th time this exact drift has bitten.)
-//
-// Returns FALSE when it could not read what to remove; it has then removed nothing and the caller must stop too. Deleting the plan's own
-// slots after that would cascade the copies' rows away and strand their workouts, including ones the Personal-view rule spares.
-async function _deleteClientCopiesForSlots(stalePwIds, programId) {
-  if (!stalePwIds?.length) return true
-
-  // Paged: many clients times many sessions passes the API's 200 rows, and a copy missed here is stranded when its slot goes.
-  const { data: staleCpws, error: cpwErr } = await _fetchAllRows(() => db.from('client_program_workouts')
-    .select('id, workout_template_id, client_program_id', { count: 'exact' })
-    .in('program_phase_workout_id', stalePwIds).order('id'))
-  if (cpwErr) { log.error('_deleteClientCopiesForSlots', 'client copies lookup failed; nothing removed', cpwErr); return false }
-  if (!staleCpws?.length) return true
-
-  const { data: allAssignments, error: asgErr } = await db.from('client_programs').select('id, client_id').eq('program_id', programId)
-  if (asgErr) { log.error('_deleteClientCopiesForSlots', 'assignments lookup failed; nothing removed', asgErr); return false }
-  const allowed = new Set(_propagationTargets(allAssignments).map(a => a.id))
-  const deletable = staleCpws.filter(c => allowed.has(c.client_program_id))
-  if (!deletable.length) return true
-
-  // In batches of 100: the ids travel in the request's address, and hundreds of them in one would be refused for its length.
-  // ROWCOUNT on both. Every row was just read, so fewer removed than asked for means refused — and a
-  // refusal here is the destructive half of the fan-out failing silently, which leaves assigned
-  // clients holding stale week copies that the rebuild will then sit on top of. Logged, not toasted:
-  // this runs inside a larger operation whose own success reporting is the caller's job.
-  const copyIds = deletable.map(c => c.id)
-  let copiesGone = 0
-  for (let i = 0; i < copyIds.length; i += 100) {
-    const { data } = await db.from('client_program_workouts').delete().in('id', copyIds.slice(i, i + 100)).select('id')
-    copiesGone += (data || []).length
-  }
-  if (copiesGone < copyIds.length) {
-    log.error('_deleteClientCopiesForSlots', 'client copy delete removed too few rows — refused; clients keep stale copies',
-      { expected: copyIds.length, removed: copiesGone, programId })
-  }
-  // Client clones are per-slot by construction (never shared), so these are always safe to remove.
-  const cloneIds = deletable.map(c => c.workout_template_id).filter(Boolean)
-  if (cloneIds.length) {
-    let clonesGone = 0
-    for (let i = 0; i < cloneIds.length; i += 100) {
-      const { data } = await db.from('workout_templates').delete().in('id', cloneIds.slice(i, i + 100)).select('id')
-      clonesGone += (data || []).length
-    }
-    if (clonesGone < cloneIds.length) {
-      log.quiet('_deleteClientCopiesForSlots', 'clone delete removed too few rows — refused; clones stranded',
-        { expected: cloneIds.length, removed: clonesGone, programId })
-    }
-  }
-  return true
-}
-
-// phase, along with any client-side copies already propagated from a previous generation.
-// Returns TRUE when there was nothing to clear or the clear succeeded, FALSE when the delete was
-// REFUSED or a read it depends on failed. Callers must not proceed on false: generatePhasePeriodization rebuilds weeks 2+ on top of
-// whatever survives, so continuing past a refused clear is how a phase ends up holding two sets of
-// week-2 content — the toast alone would tell the user something went wrong while the app did the
-// damaging thing anyway.
-async function _cleanupPhaseWeeksBeyond(phaseId, maxWeek, programId) {
-  const { data: staleRows, error: staleErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId).gt('week_number', maxWeek)
-  if (staleErr) {
-    log.error('_cleanupPhaseWeeksBeyond', 'old weeks lookup failed; nothing removed', staleErr)
-    showToast('Could not clear the old weeks. None were removed.', 'error')
-    return false
-  }
-  if (!staleRows?.length) return true
-
-  const stalePwIds = staleRows.map(r => r.id)
-  const staleMasterTemplateIds = staleRows.map(r => r.template_id).filter(Boolean)
-
-  if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not clear the old weeks. None were removed.', 'error'); return false }
-
-  // Through dbq() so a failed cleanup is at least visible in the console: silence here means generation proceeds over stale weeks.
-  // (Which workouts go is written in delete_phase_week() and remove_plan_sessions() in the database too, so a change to that rule belongs in all
-  // three. One difference, still to do: those two keep a copy somebody has trained from, _deleteClientCopiesForSlots does not:
-  // docs/bugs/2026-12-26-generate-weeks-unlinks-logged-copies.md.)
-  // ROWCOUNT: the function already returned above if `staleRows` was empty, so by here there ARE rows
-  // to remove and zero removed means the delete was refused. Silence at this point is the dangerous
-  // outcome the comment above worries about — generation then proceeds ON TOP of stale weeks, which is
-  // how a phase ends up holding two sets of week-2 content.
-  const { data: sweptWeeks } = await dbq('_cleanupPhaseWeeksBeyond:deleteStaleWeeks',
-    db.from('program_phase_workouts').delete().eq('phase_id', phaseId).gt('week_number', maxWeek).select('id'),
-    { showUserError: false })
-  if (!sweptWeeks?.length) {
-    log.error('_cleanupPhaseWeeksBeyond', 'stale-week delete removed NO rows though rows were found — refused',
-      { phaseId, maxWeek, expected: stalePwIds.length })
-    showToast('Could not clear the old weeks — nothing was changed.', 'error')
-    return false
-  }
-  // Was an unguarded `delete().in('id', staleMasterTemplateIds)` — it deleted EVERY template a stale
-  // week referenced, with no ownership or still-referenced check.
-  // That destroyed (a) a Week-1 workout whose template_id a duplicated Week 2 shared, and (b) any
-  // standalone library template assigned into a later week, removing it from every program using it.
-  // Found by multi-agent review 2026-07-11.
-  await _deleteOwnedUnreferencedTemplates(staleMasterTemplateIds, programId, phaseId)
-  return true
-}
 
 // Does the weekly percentage wave rewrite this set? Only a % of the STORED 1RM — that is what the wave numbers are. A set
 // pointed at "today's top set" (intensityBasis 'topSet' or 'topSetWeight') has a different base, and a wave number meant for a max would land on
@@ -3180,164 +2917,38 @@ function _editPhaseWorkout(templateId, phaseWorkoutId) {
   openTemplate(templateId, { backLabel: 'Back to plan', backFn: () => openProgram(programId), programId, phaseWorkoutId })
 }
 
-// Copies a week's day→workout assignments into the next empty week slot (up to the phase's
-// duration_weeks) as real, independent program_phase_workouts rows — not a display-only repeat.
-// Cheap by design: new rows point at the SAME template_id as the source week; they only become
-// independent workouts once someone actually edits one (see save_workout_template(), called from saveTemplateDraft in app-workouts.js).
-// `quiet` suppresses the success toast and the re-render — set by duplicatePhaseWeekTimes for every
-// iteration so an N-copy run shows ONE toast and repaints ONCE at the end, not N times.
-const _DUP_UNSURE = 'No answer came back, so the week may or may not have been copied. Look at the last week before you try again.'
-async function duplicatePhaseWeek(phaseId, sourceWeek, { quiet = false } = {}) {
-  // window._openProgramId is passed as the expected program because this function later keys its
-  // client-copy fan-out on it (the client_programs read and the cpw inserts). Verifying the phase and
-  // then writing against an unasserted second id is the exact shape these helpers exist to close — it
-  // does not stop being that shape because the second id came from window state instead of a
-  // parameter. A null _openProgramId skips the assertion, so this cannot refuse a legitimate user.
-  if (!(await _verifyPhaseOwnership('duplicatePhaseWeek', phaseId, window._openProgramId || null))) { showToast('Could not duplicate that week', 'error'); return false }
-  let clientCopyFailures = 0
-  const phase = (window._openProgramPhases || []).find(p => p.id === phaseId)
-  const durationWeeks = _blockWeeks(phase)
-
-  // Everything this needs is read BEFORE the first write, so a read that fails can still change nothing. Read as "no weeks yet", a failure here copied the week on top of
-  // Week 2 (docs/bugs/2026-12-24-a-failed-read-can-copy-a-week-wrong.md). Newest week first and one row: the whole list stops at 200 rows without saying so.
-  /** @returns {false} */
-  const notSaved = (what, err) => {
-    log.error('duplicatePhaseWeek', `${what}; nothing saved`, err)
-    showToast('Could not duplicate that week. Nothing was saved. Try again.', 'error')
-    return false
-  }
-  const { data: existingWeeks, error: weeksErr } = await db.from('program_phase_workouts').select('week_number').eq('phase_id', phaseId)
-    .order('week_number', { ascending: false, nullsFirst: false }).limit(1)
-  if (weeksErr) return notSaved('week numbers read failed', weeksErr)
-  const maxWeek = Math.max(1, ...(existingWeeks || []).map(w => w.week_number || 1))
-  const targetWeek = maxWeek + 1
-
-  const { data: sourceRows, error } = await db.from('program_phase_workouts').select('*').eq('phase_id', phaseId).eq('week_number', sourceWeek)
-  if (error) return notSaved('source week read failed', error)
-  if (!sourceRows?.length) { showToast('Could not load that week', 'error'); return false }
-
-  const programId = /** @type {any} */ (window)._openProgramId
-  const { data: allAssignments, error: asgErr } = programId ? await db.from('client_programs').select('id, client_id').eq('program_id', programId) : { data: [], error: null }
-  if (asgErr) return notSaved('assignment read failed', asgErr)
-  const assignments = _propagationTargets(allAssignments)
-  let fullSourceRows = []
-  if (assignments.length) {
-    const { data: full, error: fullErr } = await db.from('program_phase_workouts')
-      // `is_personal` MUST be in this projection. A nested explicit column list is an ALLOWLIST — an
-      // omitted column comes back `undefined`, supabase-js drops undefined keys from the insert
-      // payload, and the clone silently falls back to the DB default instead of inheriting. Silent at
-      // every layer (les-036). Both sibling embeds already list it.
-      .select('id, template_id, day_of_week, session_order, workout_templates(id, name, description, is_personal, family_id, workout_template_exercises(*))')
-      .in('id', sourceRows.map(r => r.id))
-    if (fullErr) return notSaved('source workouts read failed', fullErr)
-    fullSourceRows = full || []
-  }
-
-  const inserts = sourceRows.map(r => ({
-    phase_id: phaseId, day_of_week: r.day_of_week, day_label: r.day_label,
-    session_order: r.session_order, template_id: r.template_id, week_number: targetWeek, tier: r.tier || null
-  }))
-  const { data: insertedPws, error: insErr } = await db.from('program_phase_workouts').insert(inserts).select('id, day_of_week, session_order')
-  // No code = no answer at all, and the week may have been saved before the signal went: "nothing was saved, try again" would make a second copy.
-  if (insErr && !insErr.code) { log.error('duplicatePhaseWeek', 'no answer to the insert', insErr); showToast(_DUP_UNSURE, 'error', 8000); return { ok: false, unsure: true } }
-  if (insErr) { return notSaved('insert failed', insErr) }
-
-  // "Repeat this week" should just work. This used to bail with "no more weeks to fill" when the
-  // phase was already full (and the button was hidden outright on a 1-week phase), forcing the user
-  // to go raise the phase duration first with no hint that's what was needed. Growing the phase IS
-  // what duplicating its last week means, so do it for them.
-  // Deliberately AFTER the insert: bumping duration_weeks first would, on a failed copy, leave the
-  // phase permanently claiming a week that has no sessions in it — and for an already-assigned
-  // client that silently lengthens their program and shifts every later phase out by a week.
-  let extendedTo = null
-  if (targetWeek > durationWeeks) {
-    const { error: durErr } = await db.from('program_phases').update({ duration_weeks: targetWeek }).eq('id', phaseId)
-    if (durErr) log.error('duplicatePhaseWeek', 'duration extend failed', durErr) // sessions exist either way — don't discard them
-    else {
-      if (phase) phase.duration_weeks = targetWeek // keep the in-memory phase in sync for this render pass
-      extendedTo = targetWeek
-    }
-  }
-
-  // Propagate to already-assigned clients — clone a fresh client-owned copy per new slot, same
-  // pattern as generatePhasePeriodization (never share a client clone across slots).
-  if (assignments.length) {
-    for (const a of assignments) {
-      const cpwInserts = []
-      for (const srcRow of fullSourceRows) {
-        const newPw = insertedPws.find(p => p.day_of_week === srcRow.day_of_week && p.session_order === srcRow.session_order)
-        // Fails loud: a slot that HAS a template_id but whose embed came
-        // back null means PostgREST silently NULLed that level (an RLS gap), NOT that the slot is empty.
-        // Both of these were bare `continue`s, so a run where every row was skipped left cpwInserts empty,
-        // never entered the counting block below, and reported success. Solo makes that a 100% failure:
-        // _propagationTargets narrows to the single solo record, so one skip is the whole result.
-        if (srcRow.template_id && !srcRow.workout_templates) { clientCopyFailures++; continue }
-        if (!newPw || !srcRow.workout_templates) continue
-        const newTemplateId = await _cloneTemplateForClient(srcRow.workout_templates, a.client_id)
-        if (!newTemplateId) { clientCopyFailures++; continue }
-        cpwInserts.push({ client_program_id: a.id, program_phase_workout_id: newPw.id, workout_template_id: newTemplateId, week_number: targetWeek })
-      }
-      // The coach's master week is already saved by now. If the client's copies fail here the coach is
-      // told the week duplicated, sees it in their own view, and the client's plan simply doesn't have
-      // it — the failure is invisible from the only screen the coach looks at.
-      if (cpwInserts.length) {
-        const { error: cpwErr } = await dbq('duplicateWeek:clientCopies',
-          db.from('client_program_workouts').insert(cpwInserts), { showUserError: false })
-        if (cpwErr) clientCopyFailures++
-      }
-    }
-  }
-
-  // The coach's own master week DID save, so this is a partial success, not a failure — it reports as
-  // such and then falls through to exactly the same re-render below. Returning early here instead would
-  // skip the extended-phase redraw and leave the header showing the old week count.
-  // Land on the week we just created (the tab render reads this on reload).
-  window._builderActiveWeek = window._builderActiveWeek || {}
-  window._builderActiveWeek[phaseId] = targetWeek
-
-  if (!quiet) {
-    if (clientCopyFailures) {
-      showToast(`Week ${sourceWeek} duplicated, but ${clientCopyFailures} client plan${clientCopyFailures === 1 ? '' : 's'} did not update — reassign the plan`, 'error')
-    } else {
-      showToast(extendedTo
-        ? `Week ${sourceWeek} duplicated to Week ${targetWeek} — block extended to ${extendedTo} week${extendedTo === 1 ? '' : 's'}`
-        : `Week ${sourceWeek} duplicated to Week ${targetWeek}`, 'success')
-    }
-    // Full re-render (not just loadAllPhaseWorkouts) — when the phase was extended, its duration and
-    // the program's "N weeks total" header both changed, and only openProgram redraws those.
-    if (extendedTo && window._openProgramId) openProgram(window._openProgramId)
-    else loadAllPhaseWorkouts([{ id: phaseId }])
-  }
-  return { ok: true, targetWeek, extendedTo, clientCopyFailures }
-}
-
-// "Duplicate week ×N" (Jake, 2026-09-08 — "reduce the amount of clicks"). Loops the single-week
-// duplicate quietly and then repaints + toasts once. Each copy is taken from the SAME source week,
-// not from the previous copy.
-async function duplicatePhaseWeekTimes(phaseId, sourceWeek, n) {
+// Adds copies of a week to the end of the block, which grows if it has to: the days, showing the SAME workouts (they only become independent once somebody edits
+// one, see save_workout_template()), and a copy for everybody on the plan. ONE request, all of it or nothing (duplicate_phase_week(),
+// scripts/add-plan-weeks-rpcs-2026-12-26.sql). Until 2026-12-26 it was a request per workout, so a dropped signal left people without a week the plan had.
+async function duplicatePhaseWeek(phaseId, sourceWeek, times = 1) {
   closeModal('dup-week-modal')
-  n = Math.max(1, Math.min(12, parseInt(n, 10) || 1))
-  let made = 0, lastWeek = null, clientFails = 0, extendedTo = null, unsure = false
-  for (let i = 0; i < n; i++) {
-    const r = await duplicatePhaseWeek(phaseId, sourceWeek, { quiet: true })
-    if (!r || !r.ok) { unsure = !!(r && r.unsure); break }
-    made++; lastWeek = r.targetWeek; clientFails += r.clientCopyFailures || 0
-    if (r.extendedTo) extendedTo = r.extendedTo
+  const n = Math.max(1, Math.min(12, Number(times) || 1))
+  const w = /** @type {any} */ (window), shown = w._builderWeekData?.[phaseId]
+  if (!shown?.byWeek[sourceWeek]?.length) { showToast(`Week ${sourceWeek} is not on screen any more. Nothing was added.`, 'error'); return }
+  // The last week ON SCREEN goes along. After an answer that got lost the block already ends later than that, and the database adds nothing: no second copy.
+  const lastWeek = Math.max(1, ...Object.keys(shown.byWeek).map(Number))
+  const programId = w._openProgramId, from = _copyPlace(), before = _blockWeeks(shown.phase)
+  const { data, error } = /** @type {any} */ (await db.rpc('duplicate_phase_week', { p_phase_id: phaseId, p_week: sourceWeek, p_last_week: lastWeek, p_times: n, p_personal: _inPersonalView() }))
+  const reload = () => { if (programId && _copyPlace() === from) openProgram(programId) }      // the whole page: the week count is in the header too. Not if they have left it
+  if (!error && data) {
+    log.ok('duplicatePhaseWeek', 'duplicated', { phaseId, added: data.added })
+    ;(w._builderActiveWeek ||= {})[phaseId] = data.last_week      // land on the new week
+    if (data.added) {
+      const range = data.added === 1 ? `Week ${data.last_week}` : `Weeks ${data.last_week - data.added + 1}–${data.last_week}`
+      showToast(`Week ${sourceWeek} duplicated ${data.added === 1 ? '' : data.added + '× '}→ ${range}${data.duration_weeks > before ? ` — block extended to ${data.duration_weeks} weeks` : ''}`, 'success')
+    } else showToast(`This block already ends at Week ${data.last_week}, so nothing was added. This is the block now.`, 'success', 6000)
+    return reload()
   }
-  // Nothing copied: the weeks on screen are still right, and reloading them on a dead signal would blank them and cover this message.
-  if (!made && !unsure) { showToast('Could not duplicate that week. Nothing was saved. Try again.', 'error'); return }
-  // openProgram only when the phase grew (its duration + the "N weeks total" header changed) —
-  // otherwise the lighter grid reload, same split duplicatePhaseWeek uses for its own single copy.
-  if (extendedTo && window._openProgramId) openProgram(window._openProgramId)
-  else { const drawn = loadAllPhaseWorkouts([{ id: phaseId }]); if (unsure) await drawn }      // waited for, so that its own message cannot cover the next one
-  if (unsure) { showToast(made ? `Added ${made} of ${n}. ${_DUP_UNSURE}` : _DUP_UNSURE, 'error', 8000); return }
-  const range = made === 1 ? `Week ${lastWeek}` : `Weeks ${lastWeek - made + 1}–${lastWeek}`
-  const ext = extendedTo ? ` — block extended to ${extendedTo} weeks` : ''
-  if (clientFails) showToast(`${range} added, but ${clientFails} client plan${clientFails === 1 ? '' : 's'} did not fully update — reassign the plan`, 'error')
-  else if (made < n) showToast(`Added ${made} of ${n} copies (${range}) — stopped early`, 'warn')
-  else showToast(`Week ${sourceWeek} duplicated ${made === 1 ? '' : made + '× '}→ ${range}${ext}`, 'success')
+
+  log.error('duplicatePhaseWeek', 'week not duplicated', { code: error?.code, phaseId })
+  if (error?.code === 'PT409') { showToast(`This block changed somewhere else, so nothing was added. Check Week ${sourceWeek} and try again.`, 'error', 8000); return reload() }
+  // The page stays as it was, so another press sends the same last week again. Only while that is still what is on screen.
+  const again = _copyPlace() === from && w._builderWeekData?.[phaseId] === shown
+  const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was added.', failed: 'Could not duplicate that week. Nothing was saved. Try again.',
+    unsure: `either all of it was added or nothing was. ${again ? 'Duplicate it again to be sure, that is safe.' : 'Open the plan and look before you duplicate it again.'}` })
+  showToast(msg, kind, 8000)
 }
-guardReentry('duplicatePhaseWeekTimes')
+guardReentry('duplicatePhaseWeek')  // see tests/reentry-guard-2026-08-28.spec.js
 
 // The little "how many copies?" sheet the Duplicate-week button opens.
 function showDuplicateWeekModal(phaseId, sourceWeek) {
@@ -3345,7 +2956,7 @@ function showDuplicateWeekModal(phaseId, sourceWeek) {
   overlay.className = 'modal-overlay'
   overlay.id = 'dup-week-modal'
   overlay.onclick = e => { if (e.target === overlay) closeModal('dup-week-modal') }
-  const chip = (c) => `<button class="btn btn-secondary" style="flex:1;min-height:44px" onclick="duplicatePhaseWeekTimes('${escapeAttr(phaseId)}',${Number(sourceWeek)},${c})">${c}×</button>`
+  const chip = (c) => `<button class="btn btn-secondary" style="flex:1;min-height:44px" onclick="duplicatePhaseWeek('${escapeAttr(phaseId)}',${Number(sourceWeek)},${c})">${c}×</button>`
   overlay.innerHTML = `
     <div class="modal" style="max-width:340px">
       <div class="modal-header">
@@ -3357,7 +2968,6 @@ function showDuplicateWeekModal(phaseId, sourceWeek) {
     </div>`
   mountModal(overlay)
 }
-guardReentry('duplicatePhaseWeek')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
 // Deletes one week of a block: its sessions, everybody's copies of them and the workouts nothing uses any more; the later weeks move up by one and
 // the block gets a week shorter. ONE request, all of it or nothing (delete_phase_week(), scripts/add-delete-phase-week-rpc-2026-12-24.sql). Until
@@ -3370,7 +2980,7 @@ async function deletePhaseWeek(phaseId, weekNumber) {
   if (!(await confirmDialog(`Delete Week ${weekNumber}? This removes every session in this week and cannot be undone. Later weeks will shift down.`, { title: `Delete Week ${weekNumber}?`, confirmLabel: 'Delete', danger: true }))) return
 
   const programId = w._openProgramId, from = _copyPlace()
-  // The database checks whose block it is. Personal view may only change the person's own plan (_propagationTargets), so there it also refuses while a client is on it.
+  // The database checks whose block it is. Personal view may only change the person's own plan, so there it also refuses while a client is on it.
   const { data, error } = /** @type {any} */ (await db.rpc('delete_phase_week', { p_phase_id: phaseId, p_week: weekNumber, p_slot_ids: slotIds, p_personal: _inPersonalView() }))
   const reload = () => { if (programId && _copyPlace() === from) openProgram(programId) }      // the whole page: the week count is in the header too. Not if they have left it
   if (!error && data) {
@@ -3385,7 +2995,7 @@ async function deletePhaseWeek(phaseId, weekNumber) {
   // The week stays on screen as it was, so Delete sends the same sessions again. Only while those same sessions are up: once the plan has been read
   // again, "Week 2" can be the week that moved up.
   const again = _copyPlace() === from && w._builderWeekData?.[phaseId] === shown
-  const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was deleted.', failed: `Could not delete Week ${weekNumber}. Nothing was changed.`,
+  const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was deleted.', failed: `Could not delete Week ${weekNumber}. Nothing was changed.`,
     unsure: `either all of Week ${weekNumber} was deleted or nothing was. ${again ? 'Delete it again to be sure, that is safe.' : 'Open the plan and look before you delete anything.'}` })
   showToast(msg, kind, 8000)
 }
@@ -3611,7 +3221,7 @@ async function removePhaseWorkout(pwId, phaseId) {
   const { data, error } = /** @type {any} */ (await db.rpc('remove_plan_sessions', { p_phase_id: phaseId, p_slot_ids: [pwId], p_personal: _inPersonalView() }))
   if (error || !data) {
     log.error('removePhaseWorkout', 'session not removed', { code: error?.code, pwId })
-    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove that workout. Nothing was changed.',
+    const { msg, kind } = await _planChangeSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove that workout. Nothing was changed.',
       unsure: 'either the workout was removed or nothing was. Remove it again to be sure, that is safe.' })
     showToast(msg, kind, 8000)
     return
