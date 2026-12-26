@@ -4,7 +4,7 @@ status: closed
 priority: medium
 reported: 2026-12-26
 closed_by: tests/remove-from-plan-all-or-none-2026-12-26.spec.js
-status_detail: "CLOSED 2026-12-26 under rule (b): red on the old code, green after. Committed, not released."
+status_detail: "CLOSED 2026-12-26 under rule (b): red on the old code, green after. Live in v2026.12.15."
 closing_conditions: "A test per action that went red before the fix and green after."
 ---
 

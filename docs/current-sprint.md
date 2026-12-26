@@ -2,11 +2,11 @@
 
 Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
-**Snapshot:** 2026-12-26; newer: `git log`. Held for the next release: audit 3.2, 3.3, 4.4.
+**Snapshot:** 2026-12-26; newer: `git log`.
 
 ## Last shipped
 
-- **`v2026.12.14`** (2026-12-24): a failed load stops the save. [releases/v2026.12.14.md](releases/v2026.12.14.md)
+- **`v2026.12.15`** (2026-12-26): removals from a plan, all or nothing. [releases/v2026.12.15.md](releases/v2026.12.15.md)
 - Earlier: [releases/](releases/).
 
 ## In flight

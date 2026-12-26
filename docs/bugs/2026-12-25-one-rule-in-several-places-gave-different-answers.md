@@ -1,9 +1,10 @@
 ---
 id: 2026-12-25-one-rule-in-several-places-gave-different-answers
-status: open
+status: closed
 priority: medium
 reported: 2026-12-25
-status_detail: "Fixed 2026-12-25 (audit Phase 3 step 3), each with a test that was red before. Not live: the next release is being held."
+closed_by: tests/one-rule-one-place-2026-12-25.spec.js
+status_detail: "CLOSED 2026-12-26 under rule (b): each red before the fix, green in the full run of v2026.12.15, which is live."
 closing_conditions: "Live, with tests/one-rule-one-place-2026-12-25.spec.js green in that release's full run."
 ---
 
