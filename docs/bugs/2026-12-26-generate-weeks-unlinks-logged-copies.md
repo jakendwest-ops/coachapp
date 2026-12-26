@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-12-26
 closed_by: tests/add-weeks-all-or-none-2026-12-26.spec.js
-status_detail: "CLOSED 2026-12-26 under rule (b): in the coach view and the Personal view the log lost its workout on the old code and keeps it on the new. Not released yet."
+status_detail: "CLOSED 2026-12-26 under rule (b): in the coach view and the Personal view the log lost its workout on the old code and keeps it on the new. Live in v2026.12.16."
 closing_conditions: "A test that went red before the fix and green after."
 ---
 

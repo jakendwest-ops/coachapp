@@ -11,7 +11,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.15`** (2026-12-26). See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.16`** (2026-12-26). See [current-sprint.md](current-sprint.md).
 
 Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -29,7 +29,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Immediate Next Actions
 
 1. Jake's phone check of `v2026.12.4`-`9` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
-2. The next audit piece: [the phase list](superpowers/plans/2026-12-24-codebase-audit-phases.md). Built, not released: Phase 4 step 5 (its SQL runs on live first).
+2. The next audit piece: [the phase list](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.
 

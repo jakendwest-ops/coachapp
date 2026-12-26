@@ -4,7 +4,7 @@ status: closed
 priority: medium
 reported: 2026-12-26
 closed_by: tests/add-weeks-all-or-none-2026-12-26.spec.js
-status_detail: "CLOSED 2026-12-26 under rule (b): with the signal cut part way, both buttons left the plan and the copies different on the old code; on the new one it is all or nothing. Not released yet."
+status_detail: "CLOSED 2026-12-26 under rule (b): with the signal cut part way, both buttons left the plan and the copies different on the old code; on the new one it is all or nothing. Live in v2026.12.16."
 closing_conditions: "A test that went red before the fix and green after."
 ---
 

@@ -6,7 +6,7 @@ Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
 ## Last shipped
 
-- **`v2026.12.15`** (2026-12-26): removals from a plan, all or nothing. [releases/v2026.12.15.md](releases/v2026.12.15.md)
+- **`v2026.12.16`** (2026-12-26): adding weeks to a plan, all or nothing. [releases/v2026.12.16.md](releases/v2026.12.16.md)
 - Earlier: [releases/](releases/).
 
 ## In flight

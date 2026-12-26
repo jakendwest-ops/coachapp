@@ -8,7 +8,7 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | nearly done |
 | 3 | One safe way to do common jobs | all three steps live with v2026.12.15 |
-| 4 | Saves and deletes as one database step | steps 1 to 4 live, step 5 in v2026.12.16; taking a person off a plan is not planned yet |
+| 4 | Saves and deletes as one database step | all five steps live with v2026.12.16; taking a person off a plan is not planned yet |
 | 5 | Backups and running it for others | not started |
 | 6 | Structure of the code | not started |
 

@@ -4,7 +4,7 @@ status: closed
 priority: medium
 reported: 2026-12-26
 closed_by: tests/add-weeks-all-or-none-2026-12-26.spec.js
-status_detail: "CLOSED 2026-12-26 under rule (b). Red then green in the browser for Remove workout, Delete week, Generate weeks and Delete plan. Remove block and shortening a block use the same database function: green in the browser (Remove block) and in scripts/sql-verify/remove-from-plan.verify.mjs, whose breakages of this rule are all caught. Not released yet. Links lost before this are not repaired."
+status_detail: "CLOSED 2026-12-26 under rule (b). Red then green in the browser for Remove workout, Delete week, Generate weeks and Delete plan. Remove block and shortening a block use the same database function: green in the browser (Remove block) and in scripts/sql-verify/remove-from-plan.verify.mjs, whose breakages of this rule are all caught. Live in v2026.12.16. Links lost before this are not repaired."
 closing_conditions: "A test that went red before the fix and green after."
 ---
 
