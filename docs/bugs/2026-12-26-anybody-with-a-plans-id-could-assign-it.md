@@ -1,9 +1,10 @@
 ---
 id: 2026-12-26-anybody-with-a-plans-id-could-assign-it
-status: open
+status: closed
 priority: high
 reported: 2026-12-26
-status_detail: "Fixed on the test database; waits for the script to be run on the live one."
+closed_by: tests/client-program-owner-2026-12-26.spec.js
+status_detail: "CLOSED 2026-12-26 under rule (b): red without the script, green with it. Live the same day: the read-back matched the file, and no existing assignment broke the rule."
 closing_conditions: "A test that went red before the fix and green after, and the script live."
 ---
 
