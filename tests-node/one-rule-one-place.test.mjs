@@ -101,12 +101,13 @@ describe('the line under an exercise', () => {
 })
 
 describe('copying an exercise', () => {
-  // The table's own columns, read from the schema file: a column added to the table must be decided on here before this passes again.
+  // The table's own columns, read from types/database.d.ts: a column added to the table must be decided on here before this passes again. (Not from
+  // supabase/schema.sql: that file is kept off GitHub, so the test could only pass on one computer.)
   const OLD_COL = 'from before sets_json (2026-07); no copy has ever carried it'
   const NOT_COPIED = { id: 'the copy gets its own', template_id: 'the workout it goes into, set by _insertWorkoutCopy', reps: OLD_COL, weight_kg: OLD_COL, rest_seconds: OLD_COL, one_rm_kg: OLD_COL }
   test('every column of the table is copied, or is listed as not copied', () => {
-    const ddl = /CREATE TABLE public\.workout_template_exercises \(([\s\S]*?)\n\);/.exec(readFileSync(join(REPO, 'supabase/schema.sql'), 'utf8').replace(/\r/g, ''))[1]
-    const columns = [...ddl.matchAll(/^ {2}([a-z_0-9]+) /gm)].map(m => m[1])
+    const row = /\n {6}workout_template_exercises: \{\s+Row: \{([\s\S]*?)\n {8}\}/.exec(readFileSync(join(REPO, 'types/database.d.ts'), 'utf8').replace(/\r/g, ''))[1]
+    const columns = [...row.matchAll(/^ +([a-z_0-9]+): /gm)].map(m => m[1])
     assert.ok(columns.length > 10, 'the schema was read')
     const copied = Object.keys(get('_exerciseCopyRow')({}, null))
     assert.deepEqual(columns.filter(c => !(c in NOT_COPIED)).sort(), copied.sort())
