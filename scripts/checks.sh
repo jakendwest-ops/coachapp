@@ -691,6 +691,10 @@ if ! node scripts/sql-verify/add-plan-weeks.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/add-plan-weeks.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "Duplicate week / Generate weeks (database functions) do not do what their checks require -- see the lines above."
 fi
+if ! node scripts/sql-verify/client-program-owner.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/client-program-owner.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "scripts/guard-client-program-owner-2026-12-26.sql no longer passes its local verification -- see the lines above."
+fi
 if ! node scripts/sql-verify/client-link-guard.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/client-link-guard.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-client-link-guard-2026-10-18.sql no longer passes its local verification -- see the lines above."

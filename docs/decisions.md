@@ -1,11 +1,11 @@
 # Decisions
 
-Append-only, reverse-chronological: significant, hard-to-reverse choices, one line each, newest first. A line says what was decided
-and what was rejected; the full reasoning is archived verbatim and linked. Everything up to 2026-11-16, word for word:
-[archive/decisions-2026-11-17-full-before-trim.md](archive/decisions-2026-11-17-full-before-trim.md) (it links the older archives in turn).
+Append-only, newest first: significant, hard-to-reverse choices, one line each. Up to 2026-11-16, in full:
+[archive/decisions-2026-11-17-full-before-trim.md](archive/decisions-2026-11-17-full-before-trim.md) (links the older ones).
 
 ---
 
+**2026-12-26** — Who may put somebody on a plan is a trigger on `client_programs`. Rejected: an access rule (endless recursion with `programs`).
 **2026-12-26** — Generate weeks: the app works out the sets and the database writes them, refusing if Week 1 changed meanwhile. Rejected: the weekly maths a second time in SQL.
 **2026-12-25** — A rule several screens ask lives in one function, and `scripts/single-source.json` refuses a second copy. Rejected: sharing whole queries (the checks read owner and row limit where a query is written).
 **2026-12-25** — Every value put into the page needs a proof that it is safe, checked by parsing (`checks.sh` 9d). Rejected: a self-escaping `html` template (a rewrite of every template).

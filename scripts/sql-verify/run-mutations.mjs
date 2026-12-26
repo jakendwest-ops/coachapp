@@ -39,6 +39,7 @@ import { MUTATIONS as DELETE_WEEK } from './delete-phase-week.mutations.mjs'
 import { MUTATIONS as REMOVE_FROM_PLAN } from './remove-from-plan.mutations.mjs'
 import { MUTATIONS as ADD_PLAN_WEEKS } from './add-plan-weeks.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
+import { MUTATIONS as CLIENT_PROGRAM_OWNER } from './client-program-owner.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
@@ -74,6 +75,7 @@ const SUITES = [
   { name: 'clients.user_id guard: nobody links another person\'s login to a client row from the API', verifier: 'clients-user-id-guard.verify.mjs', mutations: USER_ID_GUARD },
   { name: 'merge_lift_names(): a person or their coach merges only that client\'s lift names, reversibly', verifier: 'merge-lift-names.verify.mjs', mutations: MERGE_LIFT_NAMES },
   { name: 'events.template_id: a workout is scheduled only by its owner, on their own Personal record', verifier: 'event-workout-link.verify.mjs', mutations: EVENT_WORKOUT_LINK },
+  { name: 'client_programs.program_id guard: only the owner of a plan puts somebody on it', verifier: 'client-program-owner.verify.mjs', mutations: CLIENT_PROGRAM_OWNER },
 ]
 
 const run = (verifier, key) => new Promise((resolve) => {

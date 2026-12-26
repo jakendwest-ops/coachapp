@@ -60,11 +60,13 @@ erDiagram
     }
 ```
 
-**`events.template_id`** (added 2026-11-16, [script](../scripts/add-event-workout-link-2026-11-16.sql)): a calendar event that points at a
-workout is a **scheduled workout**. The app treats it as a planned session (`_scheduledByDate` / `_mergePlanned`, app-calendar-goals.js).
+**`events.template_id`** (added 2026-11-16, [script](../scripts/add-event-workout-link-2026-11-16.sql)): an event that points at a
+workout is a **scheduled workout**, shown as a planned session (`_scheduledByDate` / `_mergePlanned`, app-calendar-goals.js).
 The `events_guard_template` trigger allows, for a signed-in user, only their own Personal-library workout (`coach_id = auth.uid()`, `is_personal`, and
 `client_id`, `program_id`, `generated_from_phase_id` all null) on their own Personal record (`clients.user_id = auth.uid()`, `coach_id` null),
-with `created_by = auth.uid()`. An event with `template_id` null is an ordinary event.
+with `created_by = auth.uid()`. With `template_id` null it is an ordinary event.
+
+**`client_programs`**: the `client_programs_guard_program` trigger: a signed-in user assigns only plans they own.
 
 ## The two-level editing model (the part that matters most)
 
