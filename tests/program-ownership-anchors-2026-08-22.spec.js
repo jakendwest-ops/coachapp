@@ -14,7 +14,7 @@ const { loginAsPT } = require('./helpers')
 // bugs/2026-08-22 "a guard's risk is refusing the LEGITIMATE user" — a refusal test over a layer that
 // already refuses is decorative). These tests instead pass MY OWN mismatched ids: RLS permits both
 // rows, so the ONLY thing standing between the call and the wrong row being written is the pair
-// assertion in _verifyPhaseOwnership / _verifyPhaseWorkoutOwnership. Delete that assertion and these
+// assertion in save_program_phase() / remove_plan_sessions() (_verifyPhaseOwnership and its neighbour until 2026-12-26). Delete that assertion and these
 // go red. Nothing else in the stack can save them.
 //
 // Cleanup is owner-anchored and by NAME, not by captured id, so a failed run cannot strand fixtures
@@ -68,11 +68,11 @@ test.describe('app-programs ownership anchors — mismatched-id pairs are refuse
       return { err: document.getElementById('pf-error').textContent, name: after?.name }
     }, fx)
 
-    // The load-bearing assertion. Without the pair check the UPDATE keys on the phaseId, RLS allows it
+    // The load-bearing assertion (the pair is checked in save_program_phase() since 2026-12-26). Without it the UPDATE keys on the phaseId, RLS allows it
     // (both programs are mine), and phase A is silently renamed while the UI re-renders program B.
     expect(result.name, 'the phase must NOT have been written — it belongs to a different program')
       .toBe('ORIGINAL')
-    expect(result.err, 'and the app must say so, rather than failing silently').toContain('permission denied')
+    expect(result.err, 'and the app must say so, rather than failing silently').toBe('Could not save this block. Nothing was changed.')
   })
 
   test('removePhaseWorkout refuses a slot belonging to a different phase of my own', async ({ page }) => {
@@ -101,15 +101,16 @@ test.describe('app-programs ownership anchors — mismatched-id pairs are refuse
 
     const survived = await page.evaluate(async (f) => {
       window._openProgramId = f.prog
-      await removePhaseWorkout(f.slot, f.p2)     // slot is in P1, phase claimed is P2
+      const real = window.showToast; let said = ''
+      window.showToast = (m) => { said = m }
+      try { await removePhaseWorkout(f.slot, f.p2) } finally { window.showToast = real }     // slot is in P1, phase claimed is P2
       const { data } = await db.from('program_phase_workouts').select('id').eq('id', f.slot).maybeSingle()
       const { data: tmpl } = await db.from('workout_templates').select('id').eq('id', f.tmpl).maybeSingle()
-      return { slot: !!data, tmpl: !!tmpl }
+      return { slot: !!data, tmpl: !!tmpl, said }
     }, fx)
 
-    // Without the pair check the DELETE keys on pwId alone and takes the slot regardless of the phase
-    // claimed — and then hands the WRONG phaseId to _deleteOwnedUnreferencedTemplates, so the template
-    // sweep runs against a phase that never referenced it.
+    // Without the pair check the slot goes whatever phase is claimed. The message shows it was refused, not that the request never arrived.
+    expect(survived.said).toBe('Could not remove that workout. Nothing was changed.')
     expect(survived.slot, 'the slot must NOT have been deleted — the phase claimed is not its own').toBe(true)
     expect(survived.tmpl, 'and its template must not have been swept').toBe(true)
   })
@@ -150,7 +151,7 @@ test.describe('app-programs ownership anchors — mismatched-id pairs are refuse
       return { err: document.getElementById('pf-error').textContent, name: after?.name, weeks: after?.duration_weeks }
     }, fx)
 
-    expect(result.err, 'a legitimate save must not be refused').not.toContain('permission denied')
+    expect(result.err, 'a legitimate save must not be refused').toBe('')
     expect(result.name, 'the rename must actually have landed').toBe('RENAMED OK')
     expect(result.weeks, 'and so must the duration change').toBe(3)
   })

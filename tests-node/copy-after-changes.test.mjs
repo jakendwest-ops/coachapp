@@ -11,7 +11,8 @@ import fs from 'node:fs'
 
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null))
 const src = (f) => fs.readFileSync(new URL('../js/' + f, import.meta.url), 'utf8')
-const fetchAllRows = src('app-core.js').replace(/\r\n/g, '\n').match(/async function _fetchAllRows[\s\S]*?\n}\n/)[0]
+const core = src('app-core.js').replace(/\r\n/g, '\n')
+const fetchAllRows = core.match(/async function _fetchAllRows[\s\S]*?\n}\n/)[0] + core.match(/^const _noAnswer = .*\n/m)[0]
 
 function load() {
   const quiet = () => {}

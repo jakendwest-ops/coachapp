@@ -32,7 +32,7 @@ const { loginAsPT } = require('./helpers')
 const FROZEN_UNGUARDED = {
   // ── Internal helpers: only ever run INSIDE an already-guarded entry point. Guarding them would
   //    guard the same gesture twice and add a second flag that can disagree with the first.
-  _archiveAssignmentBlock:            'internal — runs inside unassignProgram / deleteProgram / removeFromMyPlan / saveAssignProgramToClient, via _removeAssignmentAndClones (confirm-gated, or guarded by its caller)',
+  _archiveAssignmentBlock:            'internal — runs inside unassignProgram / removeFromMyPlan / saveAssignProgramToClient, via _removeAssignmentAndClones (confirm-gated, or guarded by its caller)',
   _insertWorkoutCopy:                 'internal — runs inside the copy, clone and Generate weeks callers, whose buttons are guarded',
   _saveMissingOneRMEntries:           'internal — runs inside the assign flow after it has succeeded',
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',

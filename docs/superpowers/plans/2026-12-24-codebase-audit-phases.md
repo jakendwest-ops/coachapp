@@ -49,9 +49,13 @@ keep needing a second try (more than 5 skipped tests already fail it).
 3. `delete_phase_week`: deleting a week as one request, all of it or nothing. In v2026.12.13, with
    [the error code the database retried](../../bugs/2026-12-23-assign-program-raises-40001-which-the-api-retries.md).
 
-Still several requests each, so a dropped signal can leave them half done: Remove block, Delete plan, Remove workout, shortening a block, Duplicate
-week, Generate weeks. No plan for them yet. The first, third and fourth also
-[unlink a workout somebody logged](../../bugs/2026-12-24-removing-a-workout-or-block-unlinks-logged-copies.md).
+4. Remove workout, Remove block, shortening a block and Delete plan: one request each
+   ([what went wrong before](../../bugs/2026-12-26-removing-from-a-plan-could-stop-half-way.md)). Committed 2026-12-26, not released. Before the release:
+   `scripts/add-remove-from-plan-rpcs-2026-12-26.sql` on the live database (it is on `coachapp-test`), then add it to `AFTER_BLUEPRINT` in
+   `scripts/make-temp-db-load.mjs` and update GitHub's copy.
+
+Still several requests each, so a dropped signal can leave them half done: Duplicate week, Generate weeks (which also
+[unlinks a workout somebody logged](../../bugs/2026-12-26-generate-weeks-unlinks-logged-copies.md)), and taking a person off a plan. No plan for them yet.
 
 ## Phase 5
 

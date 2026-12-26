@@ -5,20 +5,14 @@
 // were ignored, so one dropped request read as "nobody", "none" and "unused", and the delete went ahead on it.
 //
 // The database is a stand-in here, on purpose: every read answers from a fixed world, one named read fails, and every write is recorded
-// instead of sent. (Delete week is one database function since: tests/delete-week-all-or-none-2026-12-24.spec.js.) So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then delete:
+// instead of sent. (Delete week, Remove workout, Remove block and Delete plan are database functions since: tests/delete-week-all-or-none-2026-12-24.spec.js, tests/remove-from-plan-all-or-none-2026-12-26.spec.js.) So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then delete:
 // without that control, a function that never deletes would pass every other line.
 const { test, expect } = require('@playwright/test')
 const { loginAsPT } = require('./helpers')
 
 // Read keys are table:method.column,... in call order, the filters only.
 const CASES = [
-  { fn: 'deleteProgram', args: ['P'], done: ['program_phase_workouts.delete', 'programs.delete'], toast: /Nothing was deleted/,
-    reads: ['client_programs:eq.program_id', 'program_phases:eq.program_id', 'program_phase_workouts:in.phase_id'] },
   { fn: 'moveProgramToPersonal', args: ['P'], done: ['programs.update'], toast: /Nothing was changed/, reads: ['client_programs:eq.program_id'] },
-  { fn: 'deletePhase', args: ['P', 'H'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete', 'program_phases.delete'], toast: /Nothing was removed/,
-    reads: ['program_phase_workouts:eq.phase_id', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
-  { fn: 'removePhaseWorkout', args: ['S1', 'H'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete'], toast: /Nothing was removed/,
-    reads: ['program_phase_workouts:eq.id', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
   { fn: '_cleanupPhaseWeeksBeyond', args: ['H', 1, 'P'], done: ['client_program_workouts.delete', 'program_phase_workouts.delete'], toast: /None were removed/, returns: false,
     reads: ['program_phase_workouts:eq.phase_id,gt.week_number', 'client_program_workouts:in.program_phase_workout_id', 'client_programs:eq.program_id'], assigned: true },
   // Before the archive too: a history row for a plan that was not removed would be a second one on the retry.
@@ -69,7 +63,7 @@ const run = (page, c, fail = null) => page.evaluate(async ({ c, fail }) => {
   }
   const stubs = {
     confirmDialog: async () => true, openProgram: () => {}, navigate: () => {}, loadAllPhaseWorkouts: () => {},
-    _verifyProgramOwnership: async () => true, _verifyPhaseOwnership: async () => true, _verifyPhaseWorkoutOwnership: async () => true,
+    _verifyProgramOwnership: async () => true, _verifyPhaseOwnership: async () => true,
     showToast: (m) => { out.toast = m },
   }
   const real = {}, realFrom = db.from
@@ -102,7 +96,7 @@ test('a delete stops when a check it depends on fails, and works when nothing fa
   }
 })
 
-test('shortening a block reaches every client copy, past the 200 rows one read returns', async ({ page }) => {
+test('Generate weeks clears every client copy of the old weeks, past the 200 rows one read returns', async ({ page }) => {
   await loginAsPT(page)
   const copies = Array.from({ length: 230 }, (_, i) => ({ id: 'W' + i, workout_template_id: 'T' + i, client_program_id: 'A1', week_number: 3 }))
   const r = await run(page, { fn: '_cleanupPhaseWeeksBeyond', args: ['H', 1, 'P'], assigned: true, world: { 'client_program_workouts:in.program_phase_workout_id': copies } })

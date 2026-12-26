@@ -1,8 +1,8 @@
 // A pretend database for "what happens when this one read fails" tests (tests/failed-loads-2026-12-24.spec.js).
 //
 // Runs one piece of the app inside a signed-in page with db.from replaced: every read answers from `world`, one named read fails the way a dropped
-// connection does, and every db.from write is recorded instead of sent. So a red run cannot change real data that way, and a test needs no fixtures. db.rpc and db.storage are NOT
-// replaced: a case that reaches one must stub it.
+// connection does, and every db.from write is recorded instead of sent. So a red run cannot change real data that way, and a test needs no fixtures. A db.rpc call is recorded as a
+// write too (`rpc.name`) and answers { deleted: 1 }. db.storage is NOT replaced: a case that reaches it must stub it.
 //
 // A read is named `table:method.column,...`, its filters in call order; `a@2` is the second read of that name. A read the world does not hold answers "no rows".
 //
@@ -48,7 +48,7 @@ async function standIn(page, spec) {
     host.innerHTML = html
     document.body.appendChild(host)
     const before = new Set([...document.querySelectorAll('.modal-overlay')])
-    const real = { from: db.from, profile: currentProfile }, was = {}
+    const real = { from: db.from, rpc: db.rpc, profile: currentProfile }, was = {}
     const named = { confirmDialog: 'async () => true', openProgram: '() => {}', navigate: '() => {}', ...stubs }
     for (const k in named) { was[k] = window[k]; window[k] = (0, eval)(`(${named[k]})`) }
     was.showToast = window.showToast; window.showToast = (m) => { out.toasts.push(String(m)) }
@@ -56,8 +56,9 @@ async function standIn(page, spec) {
     if (role || profile) currentProfile = { ...currentProfile, ...(role ? { role } : {}), ...(profile || {}) }
     _runner = null
     db.from = from
+    db.rpc = async (name, args) => { const w = `rpc.${name}`; out.writes.push(w); (out.sent[w] ||= []).push(args); return { data: { deleted: 1 }, error: null } }
     try { out.ret = await (0, eval)(`(async (host) => { return ${call} })`)(host); await new Promise(r => setTimeout(r, 30)) } catch (e) { out.threw = String(e) } finally {
-      db.from = real.from
+      db.from = real.from; db.rpc = real.rpc
       out.signedOutOfProfile = currentProfile === null
       currentProfile = real.profile
       const open = [...document.querySelectorAll('.modal-overlay, #session-detail-panel')].filter(m => !before.has(m))

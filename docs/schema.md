@@ -90,7 +90,7 @@ flowchart TD
 **Corrected 2026-09-20** (read from `js/app-programs.js` / `js/app-workouts.js`, not run): the diagram used to
 say master edits reach *future* assignments only. A workout's content edit is offered to assigned clients once per
 Save (`_checkClientPlanPropagation`); week-structure edits (`duplicatePhaseWeek`, `generatePhasePeriodization`,
-`delete_phase_week()`, shortening a phase) rewrite assigned clients' plans automatically. Whether that mix is
+every removal) rewrite assigned clients' plans automatically. Whether that mix is
 intended is Jake's call.
 
 **Rule:** `program_id` set + `client_id` null = master. `program_id` null + `client_id` set =

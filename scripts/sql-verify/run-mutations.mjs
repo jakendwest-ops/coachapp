@@ -36,12 +36,14 @@ import { MUTATIONS as TEST_PROJECT_LOAD } from './test-project-load.mutations.mj
 import { MUTATIONS as SAVE_TEMPLATE } from './save-workout-template.mutations.mjs'
 import { MUTATIONS as APPLY_CHANGES } from './apply-workout-changes.mutations.mjs'
 import { MUTATIONS as DELETE_WEEK } from './delete-phase-week.mutations.mjs'
+import { MUTATIONS as REMOVE_FROM_PLAN } from './remove-from-plan.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const SUITES = [
   { name: 'apply_workout_changes(): Update all copies as one transaction', verifier: 'apply-workout-changes.verify.mjs', mutations: APPLY_CHANGES },
   { name: 'delete_phase_week(): Delete week as one transaction', verifier: 'delete-phase-week.verify.mjs', mutations: DELETE_WEEK },
+  { name: 'Remove workout, Remove block, Edit block, Delete plan: each as one transaction', verifier: 'remove-from-plan.verify.mjs', mutations: REMOVE_FROM_PLAN },
   { name: 'save_workout_template(): Save workout as one transaction', verifier: 'save-workout-template.verify.mjs', mutations: SAVE_TEMPLATE },
   { name: 'coach_client_summary view', verifier: 'coach-client-summary.verify.mjs', mutations: SUMMARY },
   { name: 'clients.coach_id guard', verifier: 'clients-coach-id-guard.verify.mjs', mutations: COACH_ID_GUARD },

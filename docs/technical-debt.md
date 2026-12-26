@@ -54,7 +54,7 @@ Jake's call); and stale backlog premises (3 of 20 ranked items rested on lines t
 priority order:
 - **No transactions on the programme lifecycle, half done.** Assign, restart and clone are one `assign_program()` transaction (shape in
   [archive/decisions-2026-09-26-to-2026-10-04.md](archive/decisions-2026-09-26-to-2026-10-04.md), 2026-09-27), with the first fault-injection spec.
-  Deleting a week too (`delete_phase_week()`, 2026-12-24). Still chains: [listed here](superpowers/plans/2026-12-24-codebase-audit-phases.md).
+  Every removal from a plan too (2026-12-26). Still chains: [listed here](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 - **`dbq()` is barely used** (26 of 318 `db.from` calls): use it or delete it. Writes that ignore their `error` never reach the error card.
 - **History in comments:** 23% of `js/` lines are comments, 371 of them dated incident stories.
 

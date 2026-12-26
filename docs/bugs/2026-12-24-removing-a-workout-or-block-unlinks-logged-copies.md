@@ -1,9 +1,10 @@
 ---
 id: 2026-12-24-removing-a-workout-or-block-unlinks-logged-copies
-status: open
+status: closed
 priority: low
 reported: 2026-12-24
-status_detail: "Open. Found in the review of v2026.12.13. The logged sets are kept; only the link from the log to its workout goes."
+closed_by: tests/remove-from-plan-all-or-none-2026-12-26.spec.js
+status_detail: "CLOSED 2026-12-26 under rule (b), for each of the three: the log lost its workout on the old code and keeps it on the new. Committed, not released. Generate weeks has the same fault: its own row, 2026-12-26-generate-weeks-unlinks-logged-copies."
 closing_conditions: "A test that went red before the fix and green after, for each of the three actions."
 ---
 

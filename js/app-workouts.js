@@ -5177,7 +5177,7 @@ async function _updateCopies(/** @type {string[]} */ templateIds, changes, /** @
     log.quiet('_updateCopies', 'copies not updated', { copies: payload.length, code: error?.code })
     // No answer (or the database's own connection dropped): it may have worked. Keep the very same update to send again; working it out afresh
     // from copies that already changed would add sets twice.
-    if (!error?.code || /^(08|57P|PGRST00)/.test(error.code)) unanswered = true
+    if (_noAnswer(error)) unanswered = true
     // Sent again and refused outright (they changed since, or one is gone): what the first one did can no longer be told from here.
     if (unanswered) return { failed: /^(PT409|22|23|42)/.test(error?.code || '') ? 'unsure' : 'unanswered' }
     payload = null      // refused, so nothing was written: read the copies again next time

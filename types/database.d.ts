@@ -1507,7 +1507,30 @@ export type Database = {
         }
         Returns: Json
       }
+      delete_program: {
+        Args: { p_program_id: string; p_today: string }
+        Returns: Json
+      }
+      delete_program_phase: {
+        Args: { p_personal: boolean; p_phase_id: string; p_program_id: string }
+        Returns: Json
+      }
       mock_openapi: { Args: never; Returns: Json }
+      remove_plan_sessions: {
+        Args: { p_personal: boolean; p_phase_id: string; p_slot_ids: string[] }
+        Returns: Json
+      }
+      save_program_phase: {
+        Args: {
+          p_name: string
+          p_personal: boolean
+          p_phase_id: string
+          p_program_id: string
+          p_slot_ids: string[]
+          p_weeks: number
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

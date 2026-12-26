@@ -477,6 +477,9 @@ async function _fetchAllRows(makeQuery, { pageSize = 200, maxPages = 50 } = {}) 
   return { data: null, error: new Error(`_fetchAllRows: still more rows after ${maxPages} pages of ${pageSize} — refusing to return a truncated list`) }
 }
 
+// Did the answer to a write get lost (no signal, or the database's own connection dropped)? Then it may have worked: never tell the person it did not.
+const _noAnswer = (error) => !error?.code || /^(08|57P|PGRST00)/.test(error.code)
+
 // Clears a setInterval/setTimeout ID and returns null so the caller can zero the variable in one line:
 //   _runner._restInterval = clearTimer(_runner._restInterval)
 // Never use clearInterval() directly — the ID stays truthy and breaks if-guards.

@@ -1,103 +1,68 @@
-// A refused DELETE must not report success.
+// A refused removal must not report success, and an answer that got lost must not be called a failure.
 //
-// PostgREST returns `error: null` for a DELETE that matched ZERO rows. So an RLS refusal and a real
-// deletion are indistinguishable to code that only checks `error` — and every delete in
-// js/app-programs.js checked only `error` until 2026-09-04. The user pressed Remove, the app logged
-// "deleted", re-rendered, and the row was still there.
-//
-// This test makes the delete return exactly that shape — `{ data: [], error: null }` — WITHOUT
-// touching the database, so it reproduces a refusal faithfully rather than simulating an error. Every
-// other query in the function runs for real against a real fixture, including the ownership check,
-// which is what makes this exercise the actual branch rather than a mock of it.
-
+// Until 2026-09-04 the plan page logged "deleted" when the database had refused, and the thing was still there. Each removal is one database function
+// since 2026-12-26 (scripts/add-remove-from-plan-rpcs-2026-12-26.sql), which refuses with a code instead of quietly removing nothing. Here the answer is
+// a stand-in and nothing is sent: what the person is told for each one, and that the page is not redrawn as if it had worked.
 const { test, expect } = require('@playwright/test')
 const { loginAsPT } = require('./helpers')
+const { standIn } = require('./stand-in-db')
 
-test.describe('A refused DELETE reports failure, not success (2026-09-04)', () => {
-  test('removePhaseWorkout tells the user when the delete removed nothing', async ({ page }) => {
-    await loginAsPT(page)
+const ACTIONS = [
+  { call: `removePhaseWorkout('S', 'H')`, fn: 'remove_plan_sessions', failed: 'Could not remove that workout. Nothing was changed.', nothing: 'Nothing was removed.' },
+  { call: `deletePhase('P', 'H')`, fn: 'delete_program_phase', failed: 'Could not remove this block. Nothing was changed.', nothing: 'Nothing was removed.' },
+  { call: `savePhase('P')`, fn: 'save_program_phase', failed: 'Could not save this block. Nothing was changed.', nothing: 'Nothing was saved.' },
+  { call: `deleteProgram('P')`, fn: 'delete_program', failed: 'Could not delete this plan. Nothing was changed.', nothing: 'Nothing was deleted.' },
+]
 
-    const r = await page.evaluate(async () => {
-      const tag = `[E2E] rowcount ${Date.now()}`
-      const out = { built: false, toasts: [], rowSurvived: null, cleanup: {} }
+test('a refused removal says so, a lost answer says it may have worked, and only a "done" moves the page on', async ({ page }) => {
+  await loginAsPT(page)
+  const run = (call, answer) => page.evaluate(async ({ call, answer }) => {
+    document.getElementById('phase-form')?.remove()
+    document.body.insertAdjacentHTML('beforeend', '<div id="phase-form"><input id="pf-name" value="B"><input id="pf-weeks" value="2"><input id="pf-phase-id" value="H"><p id="pf-error"></p></div>')
+    const out = { sent: [], said: '', kind: '', moved: 0 }
+    const stubs = { confirmDialog: async () => true, showToast: (m, kind) => { out.said = m; out.kind = kind }, openProgram: () => { out.moved++ }, navigate: () => { out.moved++ }, loadAllPhaseWorkouts: () => { out.moved++ },
+      _programAssignments: async () => ({ all: [], realClients: [] }), _fetchAllRows: async () => ({ data: [], error: null }) }
+    const real = {}, rpc = db.rpc
+    for (const k in stubs) { real[k] = window[k]; window[k] = stubs[k] }
+    db.rpc = async (name) => { out.sent.push(name); return answer }
+    try { await window.eval(call) } finally { db.rpc = rpc; for (const k in real) window[k] = real[k] }
+    out.said = document.getElementById('pf-error').textContent || out.said
+    document.getElementById('phase-form').remove()
+    return out
+  }, { call, answer })
 
-      // ── real fixture, owned by this test ──────────────────────────────────────────────────────────
-      const { data: prog } = await db.from('programs')
-        .insert({ coach_id: currentUser.id, name: tag }).select('id').single()
-      if (!prog?.id) return out
-      const { data: phase } = await db.from('program_phases')
-        .insert({ program_id: prog.id, name: 'Block 1', duration_weeks: 2, order_index: 0 }).select('id').single()
-      const { data: tmpl } = await db.from('workout_templates')
-        .insert({ coach_id: currentUser.id, program_id: prog.id, client_id: null, name: tag }).select('id').single()
-      const { data: pw } = await db.from('program_phase_workouts')
-        .insert({ phase_id: phase.id, day_of_week: 1, day_label: 'Monday', session_order: 1, template_id: tmpl.id, week_number: 1 })
-        .select('id').single()
-      out.built = !!(phase?.id && tmpl?.id && pw?.id)
-      if (!out.built) return out
+  for (const a of ACTIONS) {
+    const kind = (k) => a.fn === 'save_program_phase' ? 'error' : k      // that one answers in its form; what is seen here is the general message log.error shows
+    const no = (code) => run(a.call, { data: null, error: { code } })
+    const done = await run(a.call, { data: { deleted: 1 }, error: null })
+    expect(done, `${a.fn}: done`).toEqual({ sent: [a.fn], said: '', kind: '', moved: 1 })
+    for (const code of ['42501', '23503', 'PGRST202']) expect(await no(code), `${a.fn}: ${code}`).toEqual({ sent: [a.fn], said: a.failed, kind: kind('error'), moved: 0 })
+    for (const code of ['', '57P01', 'PGRST001', '08006']) {
+      const r = await no(code)
+      expect(r.said, `${a.fn}: ${code || 'no code'}`).toMatch(/^No answer came back: either .* or nothing was\. .* again to be sure, that is safe\.$/)
+      expect(r).toMatchObject({ kind: kind('error'), moved: 0 })
+    }
+    expect(await no('PT403'), a.fn).toMatchObject({ kind: kind('warn'), said: `${a.nothing} Also on this plan: a client. In the coach view, open their profile and remove them from the plan first.` })
+    if (a.fn !== 'save_program_phase') expect(await run(a.call, { data: { deleted: 0 }, error: null }), `${a.fn}: already gone`).toMatchObject({ said: expect.stringMatching(/ was already gone\.$/), kind: 'success', moved: 1 })
+  }
+  expect((await run(`savePhase('P')`, { data: null, error: { code: 'PT409' } })).said).toBe('This block changed somewhere else, so nothing was saved. Try again.')
+})
 
-      const origFrom = db.from.bind(db)
-      const origToast = window.showToast
-      try {
-        window.showToast = (msg, kind) => { out.toasts.push({ msg: String(msg), kind }) }
+const FORM = '<div id="phase-form"><input id="pf-name" value="B"><input id="pf-weeks" value="2"><input id="pf-phase-id" value="H"><p id="pf-error"></p></div>'
+const LATER = 'program_phase_workouts:eq.phase_id,gt.week_number'
 
-        // Only the program_phase_workouts DELETE is intercepted. It resolves as a zero-row success —
-        // the genuine RLS-refusal shape — while selects, inserts and the ownership check stay real.
-        db.from = (table) => {
-          const real = origFrom(table)
-          if (table !== 'program_phase_workouts') return real
-          const realDelete = real.delete.bind(real)
-          real.delete = () => {
-            void realDelete   // keep the reference; we deliberately never issue the query
-            const stub = {}
-            for (const m of ['eq', 'in', 'is', 'not', 'gt', 'gte', 'lt', 'lte', 'neq', 'or',
-              'select', 'order', 'limit', 'single', 'maybeSingle']) stub[m] = () => stub
-            stub.then = (res) => res({ data: [], error: null })
-            return stub
-          }
-          return real
-        }
+test('shortening a block names every session that goes, past the 200 rows one read returns', async ({ page }) => {
+  await loginAsPT(page)
+  const r = await standIn(page, { call: `savePhase('P')`, html: FORM, world: { [LATER]: Array.from({ length: 230 }, (_, i) => ({ id: 'S' + i })) } })
+  expect(r.sent['rpc.save_program_phase'][0].p_slot_ids).toHaveLength(230)
+})
 
-        await removePhaseWorkout(pw.id, phase.id)
-      } finally {
-        db.from = origFrom
-        window.showToast = origToast
-      }
-
-      // The row must still be there — the delete never actually ran, so anything else would mean the
-      // test intercepted the wrong call.
-      const { data: still } = await origFrom('program_phase_workouts').select('id').eq('id', pw.id)
-      out.rowSurvived = (still || []).length === 1
-
-      // ── teardown, every delete rowcount-checked ───────────────────────────────────────────────────
-      const gone = async (t, col, val) => {
-        const { data } = await origFrom(t).delete().eq(col, val).select('id')
-        return (data || []).length
-      }
-      out.cleanup.pw = await gone('program_phase_workouts', 'id', pw.id)
-      out.cleanup.tmpl = await gone('workout_templates', 'id', tmpl.id)
-      out.cleanup.phase = await gone('program_phases', 'id', phase.id)
-      out.cleanup.prog = await gone('programs', 'id', prog.id)
-      return out
-    })
-
-    expect(r.built, 'the fixture must be created, or this test asserts nothing').toBe(true)
-    expect(r.rowSurvived, 'the intercept must have prevented the real delete').toBe(true)
-
-    // THE ASSERTION. RED before the fix: removePhaseWorkout checked only `error`, so a zero-row
-    // delete fell straight through to the re-render and the user was told nothing at all.
-    const errors = r.toasts.filter(t => t.kind === 'error')
-    expect(errors.length, `a refused delete must surface an error toast; got ${JSON.stringify(r.toasts)}`).toBeGreaterThan(0)
-
-    // TWO toasts fire, and that is by design rather than a bug: log.error() itself calls showToast
-    // (app-core.js:37) with the technical "<tag>: <message>" line, and the human-readable one follows.
-    // showToast REMOVES any existing toast before painting, so the user actually sees only the second —
-    // the console keeps the detail, the screen gets the sentence. Assert across all of them rather than
-    // the first, or this test pins an ordering it does not care about.
-    const human = errors.some(t => t.msg.toLowerCase().includes('could not remove'))
-    expect(human, `one toast must be the human-readable message; got ${JSON.stringify(r.toasts)}`).toBe(true)
-
-    // Teardown must be seen to work, not assumed.
-    expect(r.cleanup.pw, 'fixture slot must be deleted').toBe(1)
-    expect(r.cleanup.prog, 'fixture programme must be deleted').toBe(1)
-  })
+test('Edit block after the person has left: nothing is asked or sent, and a refusal is still said when the form is closed', async ({ page }) => {
+  await loginAsPT(page)
+  // They go to another page while the later weeks are being read.
+  const left = await standIn(page, { call: `savePhase('P')`, html: FORM, stubs: { _fetchAllRows: `async () => { currentPage = 'somewhere-else'; return { data: [{ id: 'S' }], error: null } }`, confirmDialog: `async () => { showToast('ASKED'); return true }` } })
+  expect(left.writes).toEqual([])
+  expect(left.toasts).toEqual([])
+  const closed = await standIn(page, { call: `savePhase('P')`, html: FORM, stubs: { _fetchAllRows: `async () => { host.style.display = 'none'; return { data: null, error: { code: '' } } }`.replace('host.', "document.getElementById('si-host').") } })
+  expect(closed.toasts.join()).toContain('Nothing was saved')
 })

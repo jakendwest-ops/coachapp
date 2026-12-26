@@ -42,12 +42,9 @@ test.describe('A user-initiated delete must not report success on zero rows', ()
     // defaults to "must have the check", and exempting it means writing down why here. A regex
     // narrow enough to exclude these automatically would also quietly excuse a real offender.
     const EXEMPT = {
-      // Multi-step cascades. A zero-row child delete is CORRECT here — deleteProgram on a programme
-      // with no phases legitimately removes nothing. Sweeping these mechanically is what
-      // bugs/2026-08-22-no-delete-in-the-programs-family... warns against, and a guard that flags
-      // correct code is one that gets switched off.
-      deleteProgram: 'cascade — zero rows is legitimate when the programme has no phases',
-      deletePhase: 'cascade — same shape as deleteProgram',
+      // One database function each: it checks every step itself (scripts/sql-verify/remove-from-plan.verify.mjs, delete-phase-week.verify.mjs).
+      deleteProgram: 'one database function, delete_program(), which checks every step itself',
+      deletePhase: 'one database function, delete_program_phase(), which checks every step itself',
       deletePhaseWeek: 'one database function, delete_phase_week(), which checks every step itself',
       // Not a table delete at all.
       deleteAccountConfirmed: 'calls the delete_current_user RPC, not db.from().delete()'

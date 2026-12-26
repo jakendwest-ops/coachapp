@@ -12,7 +12,7 @@ closing_conditions: "Tests for each point that went red before the fix and green
 Found by Claude in review, not reported by Jake. None removes anything in use.
 
 - `_deleteClientCopiesForSlots`: when part of the copies' delete fails, the person can see "Something went wrong. Please try again." although the
-  block or day does go. It should only be recorded.
+  old weeks do go (Generate weeks only, since 2026-12-26). It should only be recorded.
 - `_cleanupPhaseWeeksBeyond`: if the clients' copies went but the plan's own weeks could not be removed, the message says nothing was changed.
 - `_removeAssignmentAndClones`: the list of a plan's copied workouts is read in one go, so a plan of more than 200 sessions leaves the rest behind.
 - `renderCalendar`: when both of its reads fail, the second message replaces the first.

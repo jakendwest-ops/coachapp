@@ -105,6 +105,12 @@
       "file": "js/app-programs.js",
       "why": "One switch, one wording, one reading for every \"Estimate from a set\" box (_updateOneRMQuickEntryPreview and its two neighbours)."
     },
+    "Was the answer to a write lost": {
+      "pattern": "57P",
+      "scope": "js",
+      "file": "js/app-core.js",
+      "why": "A write whose answer got lost may have worked (_noAnswer). Never tell the person it did not."
+    },
     "Reading the 1RM estimate boxes": {
       "pattern": "-epley-fields.*=== 'block'",
       "scope": "js",

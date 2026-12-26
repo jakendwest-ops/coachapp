@@ -24,8 +24,8 @@
 // Assignment rows (client_programs) are the exception: they are anchored client-side, via
 // _verifyClientAccess, because solo self-assignment and coach-assignment are both legitimate.
 //
-// If you add a write to program_phases / program_phase_workouts, it goes through one of these. Do
-// not trust a count in a comment — grep the file yourself.
+// If you add a write to program_phases / program_phase_workouts, it goes through one of these, or it is a database function that asks
+// the same thing itself (everything that takes something off a plan, since 2026-12-26). Do not trust a count in a comment: grep.
 // Anchored on currentUser.id DIRECTLY, and deliberately not on app-workouts'
 // _resolveTemplateOwnerCoachId-style role resolution. That helper answers "who is the coach behind this
 // session", which for role='client' is THE CLIENT'S COACH — so a gate built on it asks "is this my
@@ -63,20 +63,6 @@ async function _verifyPhaseOwnership(fnName, phaseId, expectedProgramId = null) 
     return false
   }
   return _verifyProgramOwnership(fnName, phase.program_id)
-}
-
-async function _verifyPhaseWorkoutOwnership(fnName, pwId, expectedPhaseId = null) {
-  _checkFailed = false
-  if (!pwId) { log.error(fnName, 'ownership check failed — no phase-workout id'); return false }
-  const { data: pw, error } = await db.from('program_phase_workouts').select('id, phase_id').eq('id', pwId).maybeSingle()
-  if (error) return _couldNotCheck(fnName, error)
-  _checkFailed = false
-  if (!pw) { log.error(fnName, 'ownership check failed — slot not visible', { pwId }); return false }
-  if (expectedPhaseId && pw.phase_id !== expectedPhaseId) {
-    log.error(fnName, 'ownership check failed — slot does not belong to the phase passed with it', { pwId, phaseId: expectedPhaseId })
-    return false
-  }
-  return _verifyPhaseOwnership(fnName, pw.phase_id)
 }
 
 // client_programs is anchored through the CLIENT, not the coach: the legitimate callers are a coach
@@ -380,9 +366,9 @@ async function _existingAssignment(clientId, programId) {
 // (workout_templates → client_program_workouts is CASCADE, i.e. deleting the TEMPLATE deletes the
 // cpw, never the reverse). So every removal stranded ~30 clones forever. Together with the
 // unguarded re-assign path, that is how one account accumulated 2013 client-owned templates, 1223
-// of them dead (2026-07-13). ONE helper for every BROWSER path that drops an assignment (unassign, programme
-// delete); the restart path does the same sweep, with the same two guards, inside assign_program() since
-// 2026-09-27 — keep the two in step.
+// of them dead (2026-07-13). ONE helper for every BROWSER path that drops an assignment; restarting a plan does the same
+// sweep, with the same two guards, inside assign_program() (since 2026-09-27) and deleting one inside
+// delete_program() (since 2026-12-26) — keep the three in step.
 //
 // Deliberately does NOT delete a clone that a workout_log points at: workout_logs.template_id is
 // SET NULL on delete, so history survives either way, but keeping the link means a logged session
@@ -391,11 +377,11 @@ async function _existingAssignment(clientId, programId) {
 // the block's date window still exists: the row is about to be hard-deleted, and there is a unique
 // index on (client_id, program_id) so a restart cannot keep it.
 //
-// Written here, in the one function the destructive browser callers funnel through (unassignProgram and
-// deleteProgram), rather than at each caller — this codebase's most-repeated failure is a rule landing in one
+// Written here, in the one function the destructive browser callers funnel through, rather than at each caller — this codebase's most-repeated failure is a rule landing in one
 // function while its siblings drift. SINCE 2026-09-27 THE RESTART PATH IS A SECOND COPY OF THIS: both assign
 // buttons restart through assign_program() (scripts/add-assign-program-rpc-2026-09-27.sql), which archives the
-// block in SQL with the same fields. Change one, change the other; assign-program.verify.mjs pins the SQL side.
+// block in SQL with the same fields. DELETE PLAN IS THE THIRD (delete_program(), scripts/add-remove-from-plan-rpcs-2026-12-26.sql). Change one,
+// change all three; assign-program.verify.mjs and remove-from-plan.verify.mjs pin the SQL side.
 //
 // Returns false to ABORT the delete if the snapshot cannot be written. History loss must never be
 // traded for a silent removal, and every caller already treats false as abort.
@@ -1843,8 +1829,7 @@ async function _programAssignments(programId) {
   const all = rows || []
   return {
     all,
-    realClients: all.filter(r => r.client_id !== soloId),
-    soloOwnIds: all.filter(r => r.client_id === soloId).map(r => r.id)
+    realClients: all.filter(r => r.client_id !== soloId)
   }
 }
 
@@ -2045,20 +2030,28 @@ async function copyProgramToCoaching(programId) {
 }
 guardReentry('copyProgramToCoaching')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
+// ─── Taking something off a plan ──────────────────────────────────────────────
+// Delete plan, Edit block, Remove block, Remove workout and Delete week are each ONE request, all of it or nothing (scripts/add-remove-from-plan-rpcs-2026-12-26.sql,
+// scripts/add-delete-phase-week-rpc-2026-12-24.sql). Until then each was a request per step, and a dropped signal left the plan half changed. The database checks
+// whose plan it is, and decides which workouts go along: never a Library one, never a copy somebody has trained from. Personal view may only change the
+// person's own plan (_propagationTargets), so there it refuses while a client is on it.
+
+// What to tell the person when the answer was not "done". `nothing` = nothing happened; `unsure` = both things that can be true, and what to do now.
+/** @returns {Promise<{ kind: 'warn' | 'error', msg: string }>} */
+async function _planRemovalSays(error, programId, { nothing, unsure, failed }) {
+  if (error?.code === 'PT403') {
+    const others = (await _programAssignments(programId))?.realClients || [], names = others.length ? await _blockingClientNames(others) : ''
+    return { kind: 'warn', msg: `${nothing} Also on this plan: ${names || 'a client'}. In the coach view, open their profile and remove them from the plan first.` }
+  }
+  if (_noAnswer(error)) return { kind: 'error', msg: `No answer came back: ${unsure}` }
+  return { kind: 'error', msg: failed }
+}
+
 async function deleteProgram(programId) {
-  // FIRST STATEMENT, ahead of every read and write. The programs delete at the bottom has always been
-  // anchored on coach_id, but the phase-slot delete, the template sweep, AND the
-  // _removeAssignmentAndClones loop below all run before it, unanchored. An earlier pass at this put
-  // the gate just above the phase cascade and wrote a comment claiming it was "before the cascade" —
-  // it was not before the assignment loop, which deletes client_program_workouts and template clones.
-  // All three review agents caught it. Same class as
-  // 2026-08-22-resolveeditabletemplateid-writes-before-the-ownership-check: a guard that is present,
-  // visible, and simply not first reads as protection while protecting nothing.
-  if (!(await _verifyProgramOwnership('deleteProgram', programId))) { showToast('Could not delete this plan', 'error'); return }
+  // Asked first only to name who is in the way before the question; the database asks again while it deletes.
   const assigned = await _programAssignments(programId)
   if (!assigned) { showToast('Could not check who is on this plan. Nothing was deleted. Try again.', 'error'); return }
-  const { realClients: blocking, soloOwnIds } = assigned
-
+  const { realClients: blocking } = assigned
   if (blocking.length) {
     const names = await _blockingClientNames(blocking)
     showToast(`Assigned to ${names || `${blocking.length} client${blocking.length === 1 ? '' : 's'}`} — remove them from this plan first.`, 'warn', 5000)
@@ -2066,64 +2059,19 @@ async function deleteProgram(programId) {
   }
 
   if (!(await confirmDialog('Delete this plan and its blocks? Workouts that live only in this plan go too; workouts in your library stay. This cannot be undone.', { title: 'Delete plan?', confirmLabel: 'Delete', danger: true }))) return
-  log.info('deleteProgram', 'deleting', { programId })
 
-  // Everything this delete needs to know, read before anything is removed, so a failed read can still change nothing.
-  const { data: phases, error: phErr } = await db.from('program_phases').select('id').eq('program_id', programId)
-  const phaseIds = (phases || []).map(p => p.id)
-  const { data: pws, error: pwErr } = phErr || !phaseIds.length ? { data: [], error: null }
-    : await db.from('program_phase_workouts').select('template_id').in('phase_id', phaseIds)
-  if (phErr || pwErr) {
-    log.error('deleteProgram', 'could not read the plan; nothing deleted', phErr || pwErr)
-    showToast('Could not read this plan. Nothing was deleted. Try again.', 'error')
+  const from = _copyPlace()
+  const { data, error } = /** @type {any} */ (await db.rpc('delete_program', { p_program_id: programId, p_today: _ymdLocal(new Date()) }))
+  if (error || !data) {
+    log.error('deleteProgram', 'plan not deleted', { code: error?.code, programId })
+    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was deleted.', failed: 'Could not delete this plan. Nothing was changed.',
+      unsure: 'either the whole plan was deleted or nothing was. Delete it again to be sure, that is safe.' })
+    showToast(msg, kind, 8000)
     return
   }
-
-  // The only remaining assignment at this point (if any) is the user's own solo self-assignment.
-  // This was a bare `client_programs.delete()`, which is exactly the bug _removeAssignmentAndClones
-  // was written to eliminate: client_program_workouts cascade away, but the client-owned
-  // workout_templates CLONES they pointed at do NOT (the FK runs the other way). Every self-assigned
-  // program you deleted stranded its clones — invisible to every library query (they all filter
-  // `.is('client_id', null)`), so they could never be found or removed again. That is the same
-  // generator behind the 2013-templates / 1223-dead figure. The helper was wired into unassignProgram
-  // and both assign paths, and not into this one. (Fix the class, not the instance.)
-  // ABORT if the clone cleanup fails. _removeAssignmentAndClones returns false on error, and pressing
-  // on would delete the program anyway — permanently orphaning the very clones this call exists to
-  // remove, with the program row gone so nothing can ever find them again. Fail closed.
-  for (const cpId of soloOwnIds) {
-    if (!await _removeAssignmentAndClones(cpId, 'program_deleted')) {
-      showToast('Could not clean up this plan’s workout copies — nothing was deleted. Try again.', 'error')
-      return
-    }
-  }
-
-  if (phaseIds.length) {
-    const templateIds = [...new Set((pws || []).map(p => p.template_id).filter(Boolean))]
-
-    // Drop our own slot rows BEFORE the ownership sweep, so the helper's still-referenced check sees
-    // only genuinely EXTERNAL survivors (another program still using a shared standalone template).
-    // These rows would cascade with the phases anyway; removing them first is what makes the shared
-    // helper usable here at all.
-    // ZERO ROWS IS LEGITIMATE HERE — a program whose phases hold no sessions has no slot rows. The
-    // ledger row for this class calls this site out by name for exactly that reason: a bare
-    // `length !== 0` check would refuse deleting an empty program.
-    await db.from('program_phase_workouts').delete().in('phase_id', phaseIds)
-    await _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseIds)
-  }
-
-  // ROWCOUNT: one program, by id AND coach_id, that the user pressed Delete on. Zero rows means RLS
-  // refused it — and without .select() the app would log "deleted", navigate to the programs list, and
-  // the program would still be in it.
-  const { data: goneProg, error } = await db.from('programs')
-    .delete().eq('id', programId).eq('coach_id', currentUser.id).select('id')
-  if (error) { log.error('deleteProgram', 'failed', error); return }
-  if (!goneProg?.length) {
-    log.error('deleteProgram', 'delete removed no rows — refused, or already gone', { programId })
-    showToast('Could not delete that plan — try again.', 'error')
-    return
-  }
-  log.ok('deleteProgram', 'deleted', { programId })
-  navigate('programs')
+  log.ok('deleteProgram', 'deleted', { programId, plans: data.deleted })
+  if (!data.deleted) showToast('That plan was already gone.', 'success')
+  if (_copyPlace() === from) navigate('programs')
 }
 
 function showAddPhaseForm(programId) {
@@ -2158,21 +2106,30 @@ async function savePhase(programId) {
 
   if (!name || isNaN(weeks) || weeks < 1) { errorEl.textContent = 'Name and duration are required.'; return }
   errorEl.textContent = ''
+  const from = _copyPlace()
+  // In the form, or as a message when the form has been closed meanwhile
+  const say = (msg) => { errorEl.textContent = msg; if (!errorEl.offsetParent) showToast(msg, 'error', 8000) }
 
   if (phaseId) {
     log.info('savePhase', 'updating', { phaseId })
-    // The UPDATE keys on phaseId, so phaseId is what gets verified — and the programId passed with it
-    // is asserted to match, not ignored. phaseId comes from a hidden DOM input.
-    if (!(await _verifyPhaseOwnership('savePhase', phaseId, programId))) { errorEl.textContent = _refusal('Could not save — permission denied.'); return }
-    const { data: upd, error } = await db.from('program_phases').update({ name, duration_weeks: weeks }).eq('id', phaseId).select('id')
-    if (error || upd?.length !== 1) { log.error('savePhase', 'update failed', error || { rows: upd?.length }); errorEl.textContent = error?.message || 'Save failed — block not found or permission denied.'; return }
-    // If duration shrank below any already-generated weeks, prune the now out-of-range rows (master + propagated client copies).
-    // Deliberately NOT aborted on a refused prune, unlike generatePhasePeriodization. The phase's own
-    // duration UPDATE has already committed and is the thing the user actually asked for, so bailing
-    // here would report a failed save that in fact succeeded. The helper has already toasted; the
-    // leftover rows are merely out of range, and the next successful prune clears them.
-    await _cleanupPhaseWeeksBeyond(phaseId, weeks, programId)
-    log.ok('savePhase', 'updated', { phaseId })
+    // Fewer weeks takes sessions away, so say how many first. Read now, not from the screen: the ids go along, and the database deletes no session that
+    // was not counted here (PT409).
+    const { data: beyond, error: beyondErr } = await _fetchAllRows(() => db.from('program_phase_workouts').select('id', { count: 'exact' }).eq('phase_id', phaseId).gt('week_number', weeks).order('id'))
+    if (beyondErr) { log.error('savePhase', 'later weeks read failed; nothing saved', beyondErr); say('Could not check what is in the later weeks. Nothing was saved. Try again.'); return }
+    if (_copyPlace() !== from) return      // left before anything was sent: ask nothing, change nothing
+    const goes = (beyond || []).length
+    if (goes && !(await confirmDialog(`This deletes the ${goes === 1 ? 'workout' : `${goes} workouts`} past the new end of the block, for everyone on this plan. Sessions already logged stay in the history. This cannot be undone.`,
+      { title: `Shorten to ${weeks} week${weeks === 1 ? '' : 's'}?`, confirmLabel: 'Shorten', cancelLabel: 'Keep them', danger: true }))) return
+    const { data, error } = /** @type {any} */ (await db.rpc('save_program_phase', { p_program_id: programId, p_phase_id: phaseId, p_name: name, p_weeks: weeks, p_slot_ids: (beyond || []).map(r => r.id), p_personal: _inPersonalView() }))
+    if (error || !data) {
+      log.error('savePhase', 'block not saved', { code: error?.code, phaseId })
+      say(error?.code === 'PT409' ? 'This block changed somewhere else, so nothing was saved. Try again.'
+        : (await _planRemovalSays(error, programId, { nothing: 'Nothing was saved.', failed: 'Could not save this block. Nothing was changed.',
+          unsure: 'either all of it was saved or nothing was. Save it again to be sure, that is safe.' })).msg)
+      return
+    }
+    log.ok('savePhase', 'updated', { phaseId, sessionsDeleted: data.deleted })
+    if (_copyPlace() !== from) return      // they have left the plan: do not pull them back to it
   } else {
     // The INSERT keys on programId, so that is what gets verified on this branch.
     if (!(await _verifyProgramOwnership('savePhase', programId))) { errorEl.textContent = _refusal('Could not save — permission denied.'); return }
@@ -2193,42 +2150,18 @@ async function savePhase(programId) {
 
 async function deletePhase(programId, phaseId) {
   if (!(await confirmDialog('Remove this block?', { title: 'Remove block?', confirmLabel: 'Remove', danger: true }))) return
-  log.info('deletePhase', 'deleting', { phaseId })
-  // Ahead of everything: this function deletes client copies and sweeps templates before it ever
-  // touches the phase row, so a check placed at the phase delete would refuse only the last write.
-  if (!(await _verifyPhaseOwnership('deletePhase', phaseId, programId))) { showToast('Could not remove this block', 'error'); return }
-
-  // Deleting the phase row cascades its program_phase_workouts (and, through them, the client copies)
-  // — but it does NOT touch the workout_templates those slots pointed at. So this used to orphan, on
-  // every call: every periodization week-clone generated from this phase (those carry program_id:
-  // null, so NO other code path can ever find them again), plus any template this program created that
-  // only this phase referenced. One 4-week periodized phase with 4 sessions/week = 12 templates
-  // stranded forever. Collect the ids and the client copies BEFORE the cascade destroys the trail.
-  const { data: pws, error: pwErr } = await db.from('program_phase_workouts').select('id, template_id').eq('phase_id', phaseId)
-  if (pwErr) { log.error('deletePhase', 'sessions lookup failed; nothing removed', pwErr); showToast('Could not read this block. Nothing was removed. Try again.', 'error'); return }
-  const templateIds = [...new Set((pws || []).map(p => p.template_id).filter(Boolean))]
-  const pwIds = (pws || []).map(p => p.id)
-
-  if (!(await _deleteClientCopiesForSlots(pwIds, programId))) { showToast('Could not check who is on this plan. Nothing was removed. Try again.', 'error'); return }
-  // ZERO ROWS IS LEGITIMATE HERE — a phase with no sessions in it has no slot rows to remove. Not
-  // rowcount-checked on purpose; a `length` guard would refuse the perfectly ordinary case of deleting
-  // an empty phase, which is the false-refusal failure this project keeps shipping.
-  await db.from('program_phase_workouts').delete().eq('phase_id', phaseId)   // before the sweep, so
-  await _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId)   // survivors are external
-
-  // ROWCOUNT: this one is keyed on a single phase the user pressed Delete on, so zero rows means the
-  // delete was REFUSED, not that there was nothing to do. error:null on a zero-row DELETE is the
-  // "reports success while doing nothing" class — without .select() the app navigates back to the
-  // program and the phase is still sitting there.
-  const { data: goneP, error } = await db.from('program_phases').delete().eq('id', phaseId).select('id')
-  if (error) { log.error('deletePhase', 'failed', error); return }
-  if (!goneP?.length) {
-    log.error('deletePhase', 'delete removed no rows — refused, or already gone', { phaseId })
-    showToast('Could not delete that block — try again.', 'error')
+  const from = _copyPlace()
+  const { data, error } = /** @type {any} */ (await db.rpc('delete_program_phase', { p_program_id: programId, p_phase_id: phaseId, p_personal: _inPersonalView() }))
+  if (error || !data) {
+    log.error('deletePhase', 'block not removed', { code: error?.code, phaseId })
+    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove this block. Nothing was changed.',
+      unsure: 'either the whole block was removed or nothing was. Remove it again to be sure, that is safe.' })
+    showToast(msg, kind, 8000)
     return
   }
-  log.ok('deletePhase', 'deleted', { phaseId })
-  openProgram(programId)
+  log.ok('deletePhase', 'deleted', { phaseId, blocks: data.deleted })
+  if (!data.deleted) showToast('That block was already gone.', 'success')
+  if (_copyPlace() === from) openProgram(programId)
 }
 
 // ─── PERIODIZATION ────────────────────────────────────────────────────────────
@@ -2779,27 +2712,24 @@ guardReentry('generatePhasePeriodization')
 //     a surviving row in another week.
 // Callers must delete their own program_phase_workouts rows FIRST, so anything still referencing the
 // template afterwards is a genuine survivor.
-// `phaseIds` accepts a single id OR an array. It used to take one `phaseId` and .eq() it — which is
-// precisely why deleteProgram (inherently multi-phase) COULDN'T use this helper and hand-rolled its
-// own copy of the ownership check, which then drifted. Widening it to an array is what lets every
-// browser-side delete path share one implementation (Delete week is delete_phase_week() in the database), which is the only durable way to stop this class recurring.
+// Only "Generate weeks" still clears old weeks this way (_cleanupPhaseWeeksBeyond). Taking a workout, a week, a block or a whole plan away is a
+// database function, which carries the same rule.
 //
 // CALLERS MUST DELETE THEIR OWN program_phase_workouts ROWS FIRST. The still-referenced check below
 // asks "does any surviving row still point at this template?" — so the rows you are tearing down have
 // to be gone before you ask, or every template will look busy and none will be cleaned up.
-async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseIds) {
+async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId) {
   const ids = [...new Set((templateIds || []).filter(Boolean))]
   if (!ids.length) return
-  const phases = [...new Set((Array.isArray(phaseIds) ? phaseIds : [phaseIds]).filter(Boolean))]
 
-  // (1) OWNERSHIP — ours only if this program created it (program_id), or one of OUR phases generated
+  // (1) OWNERSHIP — ours only if this program created it (program_id), or THIS phase generated
   // it as a periodization week-clone (generated_from_phase_id; those carry program_id: null, so they
   // need this second clause or they survive as permanent orphans). A coach's reusable STANDALONE
   // template merely slotted into a week is NOT ours to delete — destroying it rips it out of every
   // other program using it (the deleteProgram data-loss bug, 2026-07-10).
   const clauses = []
   if (programId) clauses.push(`program_id.eq.${programId}`)
-  if (phases.length) clauses.push(`generated_from_phase_id.in.(${phases.join(',')})`)
+  if (phaseId) clauses.push(`generated_from_phase_id.eq.${phaseId}`)
   if (!clauses.length) return
 
   const { data: owned, error } = await db.from('workout_templates').select('id').in('id', ids).or(clauses.join(','))
@@ -2818,8 +2748,8 @@ async function _deleteOwnedUnreferencedTemplates(templateIds, programId, phaseId
   // ROWCOUNT: this branch only runs once safeToDelete has been narrowed to templates we own AND that
   // nothing still references, so zero removed means refused. Silence here is what strands templates
   // forever — the exact "12 templates stranded per periodized phase" outcome this helper was written
-  // to stop. Logged rather than toasted: the caller's primary action (deleting the phase/programme)
-  // has already succeeded, and failing it now would refuse a user whose real work completed.
+  // to stop. Logged rather than toasted: the old weeks are gone from the plan by now, and
+  // stopping here would leave it without the new ones.
   if (safeToDelete.length) {
     const { data: sweptTmpls } = await db.from('workout_templates').delete().in('id', safeToDelete).select('id')
     if (!sweptTmpls?.length) {
@@ -2912,9 +2842,9 @@ async function _cleanupPhaseWeeksBeyond(phaseId, maxWeek, programId) {
   if (!(await _deleteClientCopiesForSlots(stalePwIds, programId))) { showToast('Could not clear the old weeks. None were removed.', 'error'); return false }
 
   // Through dbq() so a failed cleanup is at least visible in the console: silence here means generation proceeds over stale weeks.
-  // (Deleting ONE week is delete_phase_week() in the database since 2026-12-24; which workouts go is written there too, so a change to that rule
-  // belongs in both. One difference on purpose: it keeps a copy somebody has trained from, _deleteClientCopiesForSlots does not yet:
-  // docs/bugs/2026-12-24-removing-a-workout-or-block-unlinks-logged-copies.md.)
+  // (Which workouts go is written in delete_phase_week() and remove_plan_sessions() in the database too, so a change to that rule belongs in all
+  // three. One difference, still to do: those two keep a copy somebody has trained from, _deleteClientCopiesForSlots does not:
+  // docs/bugs/2026-12-26-generate-weeks-unlinks-logged-copies.md.)
   // ROWCOUNT: the function already returned above if `staleRows` was empty, so by here there ARE rows
   // to remove and zero removed means the delete was refused. Silence at this point is the dangerous
   // outcome the comment above worries about — generation then proceeds ON TOP of stale weeks, which is
@@ -3452,19 +3382,12 @@ async function deletePhaseWeek(phaseId, weekNumber) {
 
   log.error('deletePhaseWeek', 'week not deleted', { code: error?.code, phaseId })
   if (error?.code === 'PT409') { showToast(`This block changed somewhere else, so nothing was deleted. Check Week ${weekNumber} and try again.`, 'error', 8000); return reload() }
-  if (error?.code === 'PT403') {
-    const others = (await _programAssignments(programId))?.realClients || [], names = others.length ? await _blockingClientNames(others) : ''
-    showToast(`Nothing was deleted. Also on this plan: ${names || 'a client'}. In the coach view, open their profile and remove them from the plan first.`, 'warn', 8000)
-    return
-  }
-  // No answer (or the database's own connection dropped): it may have worked. The week stays on screen as it was, so Delete sends the same sessions again.
-  // Only while those same sessions are up: once the plan has been read again, "Week 2" can be the week that moved up.
-  if (!error?.code || /^(08|57P|PGRST00)/.test(error.code)) {
-    const again = _copyPlace() === from && w._builderWeekData?.[phaseId] === shown
-    showToast(`No answer came back: either all of Week ${weekNumber} was deleted or nothing was. ${again ? 'Delete it again to be sure, that is safe.' : 'Open the plan and look before you delete anything.'}`, 'error', 8000)
-    return
-  }
-  showToast(`Could not delete Week ${weekNumber}. Nothing was changed.`, 'error')
+  // The week stays on screen as it was, so Delete sends the same sessions again. Only while those same sessions are up: once the plan has been read
+  // again, "Week 2" can be the week that moved up.
+  const again = _copyPlace() === from && w._builderWeekData?.[phaseId] === shown
+  const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was deleted.', failed: `Could not delete Week ${weekNumber}. Nothing was changed.`,
+    unsure: `either all of Week ${weekNumber} was deleted or nothing was. ${again ? 'Delete it again to be sure, that is safe.' : 'Open the plan and look before you delete anything.'}` })
+  showToast(msg, kind, 8000)
 }
 guardReentry('deletePhaseWeek')  // a second tap during the delete (the week ⋯ can be reopened) would ask about whichever week has taken the first one's number
 
@@ -3684,34 +3607,19 @@ async function _quickAssignPhaseWorkout(slot, templateId) {
 guardReentry('_quickAssignPhaseWorkout')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
 async function removePhaseWorkout(pwId, phaseId) {
-  // The DELETE keys on pwId, so pwId is verified — and the phaseId passed alongside is asserted to be
-  // the slot's real one, rather than being taken on trust or dropped.
-  if (!(await _verifyPhaseWorkoutOwnership('removePhaseWorkout', pwId, phaseId))) { showToast('Could not remove that workout', 'error'); return }
-  // Removing the slot used to leave its template behind. If that template was created inline via
-  // "+ Create new workout (this day only)" it carries program_id, which EXCLUDES it from the reusable
-  // library list — so it became unreachable debris the moment its only slot was removed. deleteProgram
-  // could not clean it up later either: that sweep only collects template_ids from SURVIVING slot rows.
-  const { data: pw, error: pwErr } = await db.from('program_phase_workouts').select('template_id').eq('id', pwId).maybeSingle()
-  if (pwErr) { log.error('removePhaseWorkout', 'session lookup failed; nothing removed', pwErr); showToast('Could not read that session. Nothing was removed. Try again.', 'error'); return }
-  const programId = window._openProgramId || null
-
-  if (!(await _deleteClientCopiesForSlots([pwId], programId))) { showToast('Could not check who is on this plan. Nothing was removed. Try again.', 'error'); return }
-  // ROWCOUNT, not just `error`. PostgREST returns error:null for a DELETE that matched ZERO rows, so
-  // an RLS refusal and a successful removal are indistinguishable without .select(). This one is keyed
-  // on a single id the user just pressed Remove on, so zero rows is never legitimate here — it means
-  // the row was refused or had already gone, and re-rendering as though it worked leaves the session
-  // visibly still there after a "success".
-  const { data: removed, error } = await dbq('removePhaseWorkout',
-    db.from('program_phase_workouts').delete().eq('id', pwId).select('id'))
-  if (error) return
-  if (!removed?.length) {
-    log.error('removePhaseWorkout', 'delete removed no rows — refused, or already gone', { pwId })
-    showToast('Could not remove that session — try again.', 'error')
+  const programId = window._openProgramId || null, from = _copyPlace()
+  const { data, error } = /** @type {any} */ (await db.rpc('remove_plan_sessions', { p_phase_id: phaseId, p_slot_ids: [pwId], p_personal: _inPersonalView() }))
+  if (error || !data) {
+    log.error('removePhaseWorkout', 'session not removed', { code: error?.code, pwId })
+    const { msg, kind } = await _planRemovalSays(error, programId, { nothing: 'Nothing was removed.', failed: 'Could not remove that workout. Nothing was changed.',
+      unsure: 'either the workout was removed or nothing was. Remove it again to be sure, that is safe.' })
+    showToast(msg, kind, 8000)
     return
   }
-  // After the slot is gone, so a template still referenced by a sibling week is correctly spared.
-  if (pw?.template_id) await _deleteOwnedUnreferencedTemplates([pw.template_id], programId, phaseId)
-
-  loadAllPhaseWorkouts([{ id: phaseId }])
+  log.ok('removePhaseWorkout', 'removed', { pwId, sessions: data.deleted })
+  if (!data.deleted) showToast('That workout was already gone.', 'success')
+  if (_copyPlace() !== from) return
+  // Already gone can mean the whole block went, on another device: draw the plan again, not only this block's sessions.
+  if (!data.deleted && programId) openProgram(programId)
+  else loadAllPhaseWorkouts([{ id: phaseId }])
 }
-

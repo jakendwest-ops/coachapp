@@ -683,6 +683,10 @@ if ! node scripts/sql-verify/delete-phase-week.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/delete-phase-week.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "delete_phase_week() does not do what its checks require -- see the lines above."
 fi
+if ! node scripts/sql-verify/remove-from-plan.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/remove-from-plan.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "Removing something from a plan (four database functions) does not do what its checks require -- see the lines above."
+fi
 if ! node scripts/sql-verify/client-link-guard.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/client-link-guard.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-client-link-guard-2026-10-18.sql no longer passes its local verification -- see the lines above."
