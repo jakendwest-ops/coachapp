@@ -7,8 +7,8 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 |---|---|---|
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | nearly done |
-| 3 | One safe way to do common jobs | step 1 live; steps 2 and 3 built, held for the next release |
-| 4 | Saves and deletes as one database step | all three steps live; the other plan actions below are not planned |
+| 3 | One safe way to do common jobs | all three steps live with v2026.12.15 |
+| 4 | Saves and deletes as one database step | steps 1 to 4 live, step 5 in v2026.12.16; taking a person off a plan is not planned yet |
 | 5 | Backups and running it for others | not started |
 | 6 | Structure of the code | not started |
 
@@ -52,8 +52,7 @@ keep needing a second try (more than 5 skipped tests already fail it).
    ([what went wrong before](../../bugs/2026-12-26-removing-from-a-plan-could-stop-half-way.md)). In v2026.12.15.
 
 5. Duplicate week and Generate weeks: one request each ([what went wrong before](../../bugs/2026-12-26-adding-weeks-could-stop-half-way.md)), and a logged session
-   [keeps its workout](../../bugs/2026-12-26-a-session-started-in-the-plan-editor-loses-its-workout.md) whatever is taken off the plan. Built 2026-12-26, not released;
-   `scripts/add-plan-weeks-rpcs-2026-12-26.sql` has to run on the live database first.
+   [keeps its workout](../../bugs/2026-12-26-a-session-started-in-the-plan-editor-loses-its-workout.md) whatever is taken off the plan. In v2026.12.16.
 
 Still several requests, so a dropped signal can leave it half done: taking a person off a plan. No plan for it yet.
 
