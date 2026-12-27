@@ -3,7 +3,7 @@ id: 2026-09-26-release-mjs-reports-checks-sh-failed-without-saying-why
 status: open
 priority: low
 reported: 2026-09-26
-status_detail: "Found during the v2026.09.7 release gate. scripts/release.mjs:217 catches every checks.sh failure with a bare `catch {}` and prints 'the static gate does not pass', so a launcher problem is indistinguishable from a real static-check failure. The same false message appeared in two consecutive gate runs before the cause was found."
+status_detail: "Read again 2026-12-27, not tested: release.mjs now prints the [FAIL] lines, or the error itself when checks.sh did not start, so this looks fixed. As reported: Found during the v2026.09.7 release gate. scripts/release.mjs:217 catches every checks.sh failure with a bare `catch {}` and prints 'the static gate does not pass', so a launcher problem is indistinguishable from a real static-check failure. The same false message appeared in two consecutive gate runs before the cause was found."
 ---
 
 # `release.mjs` says "checks.sh failed" for any reason, including that it could not start

@@ -3,7 +3,7 @@ id: 2026-09-20-nine-save-functions-read-form-values-after-an-awaited-ownership-c
 status: open
 priority: low
 reported: 2026-09-20
-status_detail: "open — a CLASS found by the R1a review (all three angles flagged it in the new saveNewTemplate guard, which was fixed). Nine pre-existing sites across four modules named, not fixed. Fail-safe today: a throw before the write, plus a stray error report."
+status_detail: "open — a CLASS found by the R1a review (all three angles flagged it in the new saveNewTemplate guard, which was fixed). 2026-12-27: two places left, both in js/app-programs.js: savePeriodizationConfig, and _saveMissingOneRMEntries, which drops the 1RMs typed while assigning a plan if the dialog closes mid-save (read, not reproduced). The rest are fixed, with saveNewMilestone, saveNewExercise, saveEditExercise and the timer after a password change, which the first scan missed (tests/small-bugs-2026-12-27.spec.js; the timer has no test). Not released yet."
 ---
 
 # Nine save functions read form values AFTER an awaited ownership check

@@ -700,8 +700,9 @@ async function saveUpdateEmail(clientId) {
   if (!email) { errorEl.textContent = 'Email is required'; return }
 
   log.info('saveUpdateEmail', 'updating client email', { clientId })
-  const { error } = await db.from('clients').update({ email, updated_at: new Date().toISOString() }).eq('id', clientId).eq('coach_id', currentUser.id)
+  const { data: saved, error } = await db.from('clients').update({ email, updated_at: new Date().toISOString() }).eq('id', clientId).eq('coach_id', currentUser.id).select('id')
   if (error) { log.error('saveUpdateEmail', 'update failed', error); errorEl.textContent = error.message; return }
+  if (_noRowChanged('saveUpdateEmail', saved)) { errorEl.textContent = 'Not saved. Please try again.'; return }
   log.ok('saveUpdateEmail', 'email updated', { clientId })
 
   closeModal('update-email-modal')
@@ -773,7 +774,7 @@ async function saveEditClient(id) {
   if (!name) { errorEl.textContent = 'Name is required'; return }
 
   log.info('saveEditClient', 'updating client details', { clientId: id })
-  const { error } = await db.from('clients').update({
+  const { data: saved, error } = await db.from('clients').update({
     full_name:     name,
     email:         document.getElementById('ec-email').value.trim()  || null,
     phone:         document.getElementById('ec-phone').value.trim()  || null,
@@ -782,9 +783,10 @@ async function saveEditClient(id) {
     status:        document.getElementById('ec-status').value,
     notes:         document.getElementById('ec-notes').value.trim()  || null,
     updated_at:    new Date().toISOString()
-  }).eq('id', id).eq('coach_id', currentUser.id)
+  }).eq('id', id).eq('coach_id', currentUser.id).select('id')
 
   if (error) { log.error('saveEditClient', 'update failed', error); errorEl.textContent = error.message; return }
+  if (_noRowChanged('saveEditClient', saved)) { errorEl.textContent = 'Not saved. Please try again.'; return }
   log.ok('saveEditClient', 'client updated', { clientId: id })
 
   closeModal('edit-client-modal')

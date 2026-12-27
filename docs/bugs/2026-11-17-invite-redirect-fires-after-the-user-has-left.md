@@ -1,9 +1,10 @@
 ---
 id: 2026-11-17-invite-redirect-fires-after-the-user-has-left
-status: open
+status: closed
 priority: low
 reported: 2026-11-17
-status_detail: "Not fixed."
+closed_by: tests/small-bugs-2026-12-27.spec.js
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. The page refreshes only while the person is still on that client's Overview."
 ---
 
 # After sending an invite, the app jumps back to the client page even if you have left

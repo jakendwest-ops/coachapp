@@ -56,8 +56,8 @@ function _dashSessionName(pw) {
 }
 
 // Merge calendar events and programmed sessions into ONE date-ordered timeline. No function in the
-// app did this: renderCalendar keeps the two in separate maps and merges them only visually inside a
-// grid cell, which is why showClientDayDetail still says "Rest day" on a date that has an event.
+// app did this: renderCalendar keeps the two in separate maps, for the grid cell and the day sheet to
+// list one after the other.
 function _soloUpcoming(events, progByDate, todayStr) {
   const out = []
   ;(events || []).forEach(ev => out.push({

@@ -363,11 +363,12 @@ function _reopenExercisePickerFor1RM(clientId, existingId) {
 }
 
 async function save1RM(clientId, existingId = null) {
-  if (!(await _verifyClientAccess('save1RM', clientId))) { const e = document.getElementById('1rm-error'); if (e) e.textContent = _refusal('Save failed — permission denied.'); return }
+  // Read before the first wait: the form can be gone by the time it ends.
   const picked     = window._oneRMDetailPicked
   const weight   = _readOneRMQuickEntry('orm', '1rm-weight')
   const date     = document.getElementById('1rm-date')?.value
   const errEl    = document.getElementById('1rm-error')
+  if (!(await _verifyClientAccess('save1RM', clientId))) { if (errEl) errEl.textContent = _refusal('Save failed — permission denied.'); return }
   if (!picked?.name) { errEl.textContent = 'Exercise name is required'; return }
   if (weight == null || !(weight > 0)) { errEl.textContent = 'Enter a valid weight'; return }
   if (!date) { errEl.textContent = 'Enter the date'; return }
@@ -385,7 +386,8 @@ async function save1RM(clientId, existingId = null) {
     // .eq('client_id', clientId) as well as the row id: the guard above verifies clientId, so the
     // write MUST be keyed on the same fact it verified. Without it the guard is decorative here —
     // pass your own clientId, target someone else's row id. Found by pre-push review 2026-08-22.
-    ;({ error } = await dbq('save1RM:update', db.from('client_1rms').update(row).eq('id', existingId).eq('client_id', clientId)))
+    const res = await dbq('save1RM:update', db.from('client_1rms').update(row).eq('id', existingId).eq('client_id', clientId).select('id'))
+    error = res.error || _noRowChanged('save1RM', res.data)
   } else {
     ;({ error } = await dbq('save1RM:insert', db.from('client_1rms').insert(row)))
   }
@@ -744,13 +746,14 @@ function updatePerfUnits() {
 }
 
 async function savePerformanceLog(clientId) {
-  if (!(await _verifyClientAccess('savePerformanceLog', clientId))) return
+  // Read before the first wait: the form can be gone by the time it ends.
   const category = document.getElementById('pl-category')?.value
   const date     = document.getElementById('pl-date')?.value
   const name     = document.getElementById('pl-name')?.value?.trim()
   const value    = document.getElementById('pl-value')?.value
   const unit     = document.getElementById('pl-unit')?.value
   const notes    = document.getElementById('pl-notes')?.value?.trim()
+  if (!(await _verifyClientAccess('savePerformanceLog', clientId))) return
 
   if (!category || !date || !name || !value || !unit) { showToast('Please fill in all required fields.', 'warn', 3000); return }
   const num = _perfParseValue(value, unit)
@@ -837,8 +840,8 @@ async function renderClientWeight(clientId, el) {
   // Destroy BEFORE the innerHTML replace below. Closes
   // bugs/2026-08-17-renderclientweight-leaks-a-chart-on-every-save: this function replaces the whole
   // subtree, detaching #weight-chart, then calls _renderMetricChart at the bottom. Both of that
-  // helper's own guards miss on a rebuild — Chart.getChart(el) resolves the NEW canvas (undefined)
-  // and the _activeCharts filter compares against the new element — so the old entry survives, a
+  // helper's own guards miss on a rebuild — Chart.getChart(el) resolves the NEW canvas (undefined),
+  // so there is no chart to destroy or drop from _activeCharts — and the old entry survives, a
   // live Chart bound to a detached canvas with its listeners and animation loop still running.
   // saveWeightLog re-enters this function on every save, so it grew by one per save.
   //
@@ -924,6 +927,7 @@ async function renderClientWeight(clientId, el) {
           ${['1M','3M','6M','All'].map(r => `<button onclick="weightChartRange('${r}')" id="wcr-${r}" style="padding:4px 12px;border-radius:20px;border:1px solid var(--border);background:${r==='3M'?'var(--accent)':'transparent'};color:${r==='3M'?'var(--on-accent)':'var(--text-muted)'};font-size:12px;font-weight:600;cursor:pointer">${r}</button>`).join('')}
         </div>
         <canvas id="weight-chart" height="120"></canvas>
+        <p id="weight-chart-empty" class="pb-note" hidden></p>
       </div>` : ''}
 
       <!-- Log table -->
@@ -961,7 +965,8 @@ async function renderClientWeight(clientId, el) {
     </div>
   `
 
-  if (logs.length >= 2) {
+  // From the first weigh-in, as the range buttons are: left to the second, a client with one kept the last client's buttons, which drew that client's weights here.
+  if (logs.length) {
     const chronological = [...logs].reverse()
 
     const fmtLabel = dateStr => {
@@ -975,7 +980,17 @@ async function renderClientWeight(clientId, el) {
       const now = new Date()
       const cutoff = range === 'All' ? null : new Date(now.getFullYear(), now.getMonth() - parseInt(range), now.getDate())
       const filtered = cutoff ? chronological.filter(l => new Date(l.date + 'T00:00:00') >= cutoff) : chronological
-      if (filtered.length < 2) return
+      // Under two weigh-ins: a sentence and no chart, as _drawWeightChart does. The last range's chart must not stay on screen under the new button.
+      const canvas = document.getElementById('weight-chart'), empty = document.getElementById('weight-chart-empty')
+      if (!canvas || !empty) return
+      const few = filtered.length < 2
+      canvas.hidden = few; empty.hidden = !few
+      if (few) {
+        const old = Chart.getChart('weight-chart')
+        if (old) { old.destroy(); _activeCharts = _activeCharts.filter(c => c !== old) }
+        empty.textContent = chronological.length < 2 ? 'The chart appears from the second weigh-in.' : `Fewer than 2 weigh-ins in ${_WEIGHT_RANGE_WORDS[range] || 'this range'}. Pick a longer range to see the chart.`
+        return
+      }
 
       // Converted to the display unit BEFORE the rolling average / anchors math — averaging is
       // linear, so avg-of-converted equals converted-avg, and keeps the whole chart in one unit.
@@ -1077,7 +1092,11 @@ async function sendClientInvite(clientId, email) {
 
   btn.textContent = '✓ Invite sent'
   btn.style.color = 'var(--success-fg)'
-  setTimeout(() => openClient(clientId), 1200)
+  // Only while they are still where they pressed it: on another page or another of the client's tabs they must not be pulled back, nor lose what they are typing.
+  setTimeout(() => {
+    const tab = document.querySelector('.tab-btn.active')
+    if (btn.isConnected && (!tab || (tab.getAttribute('onclick') || '').includes("'tab-overview'"))) openClient(clientId)
+  }, 1200)
 }
 
 // The one weight insert: the Weight page's form and Today's quick log (2026-10-31) both write through it, ownership-checked here.
@@ -1119,18 +1138,21 @@ async function saveWeightLog(clientId) {
 }
 
 async function saveWeightGoals(clientId) {
-  if (!(await _verifyClientAccess('saveWeightGoals', clientId))) { const e = document.getElementById('wg-error'); if (e) e.textContent = _refusal('Save failed — permission denied.'); return }
-  const startingRaw = document.getElementById('wg-starting')?.value
-  const goalRaw      = document.getElementById('wg-goal')?.value
+  // Read before the first wait: the form can be gone by the time it ends.
+  const targets = { starting_weight_kg: weightFromInput(document.getElementById('wg-starting')), goal_weight_kg: weightFromInput(document.getElementById('wg-goal')) }
   const errEl = document.getElementById('wg-error')
+  if (!(await _verifyClientAccess('saveWeightGoals', clientId))) { if (errEl) errEl.textContent = _refusal('Save failed — permission denied.'); return }
 
   log.info('saveWeightGoals', 'updating weight goals', { clientId })
-  const { error } = await db.from('clients').update({
-    starting_weight_kg: weightFromInput(document.getElementById('wg-starting')),
-    goal_weight_kg:      weightFromInput(document.getElementById('wg-goal'))
-  }).eq('id', clientId)
+  const { data: saved, error } = await db.from('clients').update(targets).eq('id', clientId).select('id')
 
   if (error) { log.error('saveWeightGoals', 'update failed', error); if (errEl) errEl.textContent = error.message; return }
+  // A refused update is no error, only no row.
+  if (_noRowChanged('saveWeightGoals', saved)) {
+    if (errEl) errEl.textContent = 'The weight goals were not saved. Please try again.'
+    showToast('Weight goals were not saved', 'error')
+    return
+  }
   log.ok('saveWeightGoals', 'weight goals saved', { clientId })
   showToast('Weight goals saved ✓', 'success', 2000)
   // Refresh whichever view is actually showing this form — the client/solo "My Progress" page
@@ -3668,8 +3690,9 @@ function _renderMetricChart(target, { labels, series, yFormat, y2Format, yRange,
   if (!el || !Array.isArray(series) || !series.length) return null
   // Resolve by CANVAS, so an instance created by any path — including one this registry lost track of
   // — is still destroyed. This is what the old `window.__perfCharts = {}` reset failed to do.
-  Chart.getChart(el)?.destroy()
-  _activeCharts = _activeCharts.filter(c => c.canvas !== el)
+  // Dropped from the registry by the chart itself: destroy() clears chart.canvas, so a filter on the canvas never matched and kept one dead chart per redraw.
+  const drawn = Chart.getChart(el)
+  if (drawn) { drawn.destroy(); _activeCharts = _activeCharts.filter(c => c !== drawn) }
 
   const t = _chartTheme()
   const hasRight = series.some(s => s.axis === 'y2')
@@ -4045,7 +4068,7 @@ function _xsPrepare(ex, opts) {
   counted.forEach(s => { s.m = _xsSessionMetrics(s.sets) })
   const todayRows = _countableSets(opts.todaySets || []).filter(r => (parseInt(r.reps_achieved) || 0) > 0)
   return {
-    shown: opts.sinceMs ? counted.filter(s => new Date(s.date).getTime() >= opts.sinceMs) : counted,
+    shown: opts.sinceMs ? counted.filter(s => _dateOnly(s.date).getTime() >= opts.sinceMs) : counted,
     today: todayRows.length ? { key: 'today', date: 'Today', sets: todayRows, m: _xsSessionMetrics(todayRows) } : null,
     rec: _xsRecords(counted),
   }
@@ -4313,6 +4336,13 @@ function _perfSyncAll() {
   if (btn) { btn.hidden = cards.length < 2; btn.textContent = cards.some(r => r.open) ? 'Collapse all' : 'Expand all' }
 }
 
+// Where a range of `days` ending today starts, at local midnight: the same days as _weightRangeStart, whatever the time is now. A stored date is compared with it
+// through _dateOnly (local midnight too); read as UTC, the first day went missing west of London. "All" starts at 0.
+/** @param {number} days @param {Date} now */
+function _rangeStartMs(days, now) {
+  return days === Infinity ? 0 : new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)).getTime()
+}
+
 // Destroys the previous render's Chart.js instances before rebuilding — fires on every keystroke,
 // range change and metric-chip tap, so without this each would leak a full set of chart instances
 // bound to canvases the innerHTML rebuild below just detached.
@@ -4321,7 +4351,7 @@ function _renderPerfExerciseList(query) {
   _destroyManagedCharts()
   const q = (query || '').trim().toLowerCase()
   const cutoffDays = _TREND_RANGES[window._trendState.range]
-  const cutoff = cutoffDays === Infinity ? 0 : Date.now() - cutoffDays * 86400000
+  const cutoff = _rangeStartMs(cutoffDays, new Date())
   const all = window._trendCache || []
   // Most recently trained first (2026-11-17, audit backlog #11: the main lifts were buried alphabetically), name as the tie-break; 'az' is A to Z.
   // _buildExerciseSeries returns the list A to Z with each exercise's sessions oldest first, so the last session is its latest.
@@ -4351,7 +4381,7 @@ function _renderPerfExerciseList(query) {
       const model = _xsPrepare(ex, opts)
       return { ex, i, xs: true, open, opts: { ...opts, model }, summary: _perfXsSummary(model, opts.getMetric()) }
     }
-    const pts = _metricPointsFor(ex).points.filter(p => new Date(p.date).getTime() >= cutoff)
+    const pts = _metricPointsFor(ex).points.filter(p => _dateOnly(p.date).getTime() >= cutoff)
     const metrics = _cardioChipOrder(_metricsWithData(_TREND_METRICS[ex.metricType] || _TREND_METRICS.weight_reps, pts), pts)
     if (!metrics.length) return { ex, i, empty: true }
     const stored = window._trendState.metricByEx[ex.name]
@@ -4877,9 +4907,10 @@ async function saveSettingsProfile() {
   const msg  = document.getElementById('settings-profile-msg')
   if (!name) { if (msg) msg.textContent = 'Name cannot be empty.'; return }
 
-  const { error } = await db.from('profiles').update({ full_name: name }).eq('id', currentUser.id)
+  const { data: saved, error: updErr } = await db.from('profiles').update({ full_name: name }).eq('id', currentUser.id).select('id')
+  const error = updErr || _noRowChanged('saveSettingsProfile', saved)
   if (error) {
-    log.error('saveSettingsProfile', 'update failed', error)
+    if (updErr) log.error('saveSettingsProfile', 'update failed', updErr)
     if (msg) msg.textContent = 'Save failed. Try again.'
     return
   }
@@ -4995,7 +5026,7 @@ async function saveSettingsPassword() {
     if (msg) msg.textContent = 'Update failed. Try again.'
     return
   }
-  if (msg) { msg.style.color = '#22c55e'; msg.textContent = 'Password updated ✓'; setTimeout(() => { if (msg) { msg.textContent = ''; document.getElementById('settings-pw').value = ''; document.getElementById('settings-pw2').value = '' } }, 3000) }
+  if (msg) { msg.style.color = '#22c55e'; msg.textContent = 'Password updated ✓'; setTimeout(() => { if (msg.isConnected) { msg.textContent = ''; document.getElementById('settings-pw').value = ''; document.getElementById('settings-pw2').value = '' } }, 3000) }
 }
 
 function previewBrandingLogo(input) {
@@ -5055,7 +5086,8 @@ async function removeBrandingLogo() {
   if (!path) return
   const { error: delErr } = await db.storage.from('logos').remove([path])
   if (delErr) { log.error('removeBrandingLogo', 'delete failed', delErr); return }
-  const { error: updateErr } = await db.from('coach_branding').update({ logo_path: null, updated_at: new Date().toISOString() }).eq('coach_id', currentUser.id)
+  const { data: cleared, error: updateErr } = await db.from('coach_branding').update({ logo_path: null, updated_at: new Date().toISOString() }).eq('coach_id', currentUser.id).select('coach_id')
+  if (!updateErr && _noRowChanged('removeBrandingLogo', cleared)) return
   if (updateErr) { log.error('removeBrandingLogo', 'db update failed', updateErr); return }
   window._branding.logoPath = null
   window._branding.logoUrl  = null

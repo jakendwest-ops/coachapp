@@ -441,6 +441,15 @@ async function dbq(label, query, { showUserError = true } = {}) {
   return { data, error }
 }
 
+// True when an update that asked for its rows back (.select) changed none. The database refuses a write it does not allow with no error, only no row, so without
+// this the screen says "saved". Reports it and shows the plain error; the caller stops there and may add its own words.
+/** @param {string} tag @param {any[] | null | undefined} rows */
+function _noRowChanged(tag, rows) {
+  if (rows?.length) return false
+  log.error(tag, 'update changed no rows — permission denied or already gone')
+  return true
+}
+
 // Reads EVERY row of a query. The API returns at most 200 rows per response (max_rows, docs/roadmap.md; MEASURED
 // 2026-09-20: a 5,564-row table returns 200 for .range(0, 999) and for .limit(1000) alike) and it does so
 // SILENTLY — no error, just the first 200 rows of whichever order the caller chose. A read of a table that grows
@@ -835,9 +844,10 @@ function _unitPrefsFrom(weight, jumpHeight, cardioDistance) {
   return { weight: weight === 'lb' ? 'lb' : 'kg', jumpHeight: jumpHeight === 'in' ? 'in' : 'cm', cardioDistance: cardioDistance === 'mi' ? 'mi' : 'km' }
 }
 async function _saveUnitPrefs(weight, jumpHeight, cardioDistance) {
-  const { error } = await db.from('profiles').update({
+  const { data: saved, error: updErr } = await db.from('profiles').update({
     weight_unit: weight, jump_height_unit: jumpHeight, cardio_distance_unit: cardioDistance
-  }).eq('id', currentUser.id)
+  }).eq('id', currentUser.id).select('id')
+  const error = updErr || (saved?.length ? null : { message: 'update changed no rows' })      // both callers report it
   // No page reload needed — every render function reads window._unitPrefs fresh on each render.
   if (!error) window._unitPrefs = _unitPrefsFrom(weight, jumpHeight, cardioDistance)
   return error

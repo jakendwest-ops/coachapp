@@ -112,7 +112,7 @@ function _readScheduled(clientId, from, to) {
 function _refreshAfterSchedule() {
   const el = document.getElementById('main-content')
   if (!el) return
-  if (currentPage === 'calendar') return renderCalendar(el)
+  if (currentPage === 'calendar') { if (el.querySelector('#cal-event-list')) return renderCalendar(el); return }      // not over a session opened from the day sheet meanwhile
   if (currentPage === 'solo-dashboard') return renderSoloDashboard(el)
 }
 
@@ -216,6 +216,12 @@ async function _saveScheduleSheet(templateId) {
   else if (btn) btn.disabled = false
 }
 
+// What the drawn month holds by day, for the day sheet: the events, and the logged sessions (null = they could not be read, so nothing may be claimed).
+/** @type {Record<string, any[]>} */
+let _calEvents = {}
+/** @type {Record<string, any[]> | null} */
+let _calLogs = {}
+
 async function renderCalendar(el) {
   const now = new Date()
   calendarYear  = calendarYear  ?? now.getFullYear()
@@ -259,7 +265,7 @@ async function renderCalendar(el) {
         : Promise.resolve({ data: [], error: null }),
       // One month of the person's own sessions. The embed is there to drop abandoned starts, as Recent sessions does.
       clientsId
-        ? db.from('workout_logs').select('date, workout_log_exercises(id)').eq('client_id', clientsId).gte('date', from).lte('date', to).order('date').limit(200)
+        ? db.from('workout_logs').select('id, name, date, workout_log_exercises(id)').eq('client_id', clientsId).gte('date', from).lte('date', to).order('date').limit(200)
         : Promise.resolve({ data: [], error: null }),
       // The workouts the person put on a day this month (2026-11-16). They are drawn as planned sessions, not as event dots.
       _readScheduled(clientsId, from, to),
@@ -324,6 +330,9 @@ async function renderCalendar(el) {
     if (!byDate[e.date]) byDate[e.date] = []
     byDate[e.date].push(e)
   })
+
+  _calEvents = byDate
+  _calLogs = logsByDate
 
   const monthName = firstDay.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
   const todayStr  = localDate(now)
@@ -452,12 +461,36 @@ function showDayEvents(dateStr) {
   else showAddEventModal(dateStr)
 }
 
+// The sessions done and the events booked on a day, above and below its planned workouts in the sheet. Both '' when there are none.
+/** @param {any[]} logs @param {string} clientId */
+function _dayLogsHtml(logs, clientId) {
+  if (!logs.length) return ''
+  return `<div class="list">${logs.map(l => {
+    const n = l.workout_log_exercises.length
+    return `<button type="button" class="list-row" data-day-session style="width:100%;text-align:left;cursor:pointer" onclick="document.getElementById('client-day-modal').remove();openWorkoutLog('${escapeAttr(l.id)}','${escapeAttr(clientId)}')">
+        <div class="row-info"><div class="row-name">${escapeHtml(l.name || 'Workout')}</div><div class="row-meta">✓ Done · ${n} exercise${n !== 1 ? 's' : ''}</div></div>
+        <svg style="width:15px;height:15px;color:var(--border-strong);flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>`
+  }).join('')}</div>`
+}
+/** @param {any[]} events */
+function _dayEventsHtml(events) {
+  return events.map(e => {
+    const col = EVENT_COLOURS[e.type] || EVENT_COLOURS.other
+    return `<div data-day-event style="display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--border)">
+        <span style="flex:1;min-width:0;font-size:var(--text-base, 13px);font-weight:600">${escapeHtml(e.title)}</span>
+        <span style="font-size:var(--text-sm);padding:2px 7px;border-radius:var(--radius-xs);background:${col.bg};color:${col.text};font-weight:600">${escapeHtml(e.type)}</span>
+      </div>`
+  }).join('')
+}
+
 function showClientDayDetail(dateStr) {
   const existing = document.getElementById('client-day-modal')
   if (existing) existing.remove()
 
   const workouts = (window._calProgramWorkouts || {})[dateStr] || []
   const clientId = window._calClientId || ''
+  const events = _calEvents[dateStr] || [], logs = _calLogs?.[dateStr] || []
   const dateLabel = new Date(dateStr + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
   // Modals in this file mount via mountModal() (app-core.js), NOT a bare document.body.appendChild.
@@ -480,6 +513,8 @@ function showClientDayDetail(dateStr) {
         <button class="modal-close" onclick="document.getElementById('client-day-modal').remove()">✕</button>
       </div>
       <div style="padding:16px 20px 20px">
+        ${_dayLogsHtml(logs, clientId)}
+        ${_calLogs ? '' : '<p data-day-logs-failed style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 8px">Your logged sessions could not be loaded.</p>'}
         ${workouts.length ? workouts.map((pw, si) => {
           // Prefer the client's own cloned template — that is what ▶ Start runs, so it is the only
           // copy whose numbers are guaranteed to match the session the user is about to do. Falls
@@ -501,12 +536,13 @@ function showClientDayDetail(dateStr) {
             ${pw._clientTemplateId || pw.workout_templates?.id ? `<button onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(pw._clientTemplateId||pw.workout_templates?.id)}');document.getElementById('client-day-modal').remove()" class="btn-primary" style="width:100%">▶ Start workout</button>`
               : '<div style="font-size:var(--text-md, 12px);color:var(--text-muted)">Not set up: this day has no workout.</div>'}
             ${pw._scheduled ? `<button type="button" class="btn-secondary" data-day-remove style="width:100%;margin-top:8px" onclick="_unscheduleWorkout('${escapeAttr(pw._scheduledEventId)}','${escapeAttr(dateStr)}',this)">Remove from this day</button>` : ''}
-          </div>`}).join('') : `
+          </div>`}).join('') : events.length || logs.length || !_calLogs ? '' : `
           <div style="text-align:center;padding:24px 0">
             <div style="font-size:var(--text-display, 32px);margin-bottom:8px">🛋️</div>
             <div style="font-size:var(--legacy-text-15, 15px);font-weight:600;margin-bottom:4px">Rest day</div>
             <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">No sessions scheduled</div>
           </div>`}
+        ${_dayEventsHtml(events)}
         ${_isPersonalView() && dateStr >= _ymdLocal(new Date()) ? `<button type="button" class="btn-secondary" data-day-add-workout style="width:100%;margin-top:12px" onclick="_openAddWorkoutSheet('${escapeAttr(dateStr)}')">+ Add a workout</button>` : ''}
       </div>
     </div>`
@@ -1219,6 +1255,18 @@ async function saveNewGoal(clientId) {
   if (track && start == null) { errorEl.textContent = 'Enter From and To so this goal can track itself.'; return }
   if (_goalIsLiftLink(track) && !_goalLinkLift) { errorEl.textContent = 'Choose the lift to track.'; return }
 
+  // Read before the first wait: the form can be gone by the time it ends.
+  const typed = {
+    description:  document.getElementById('ag-desc').value.trim()   || null,
+    goal_type:    document.getElementById('ag-type').value,
+    // A linked lift's name lives here, so the goal survives the exercise being deleted.
+    metric_label: _goalIsLiftLink(track) ? _goalLinkLift.name : (_glEl('ag-metric').value.trim() || (track === 'bodyweight' ? 'Body weight' : null)),
+    linked_exercise_id: _goalIsLiftLink(track) ? _goalLinkLift.id : null,
+    metric_unit:  stepsOnly ? null : (document.getElementById('ag-unit').value.trim() || null),
+    target_date:  document.getElementById('ag-date').value          || null,
+    priority:     parseInt(document.getElementById('ag-priority').value),
+  }
+
   // The CREATE path. _verifyGoalAccess/_verifyMilestoneAccess key on an EXISTING goalId, so neither
   // can cover this one — it was missed by the 2026-08-21 goal sweep for exactly that reason and
   // found by pre-push review 2026-08-22, as the 15th member of the caller-supplied-clientId class.
@@ -1228,18 +1276,11 @@ async function saveNewGoal(clientId) {
     client_id:    clientId,
     created_by:   currentUser.id,
     title,
-    description:  document.getElementById('ag-desc').value.trim()   || null,
-    goal_type:    document.getElementById('ag-type').value,
-    // A linked lift's name lives here, so the goal survives the exercise being deleted.
-    metric_label: _goalIsLiftLink(track) ? _goalLinkLift.name : (_glEl('ag-metric').value.trim() || (track === 'bodyweight' ? 'Body weight' : null)),
+    ...typed,
     linked_metric: track || null,
-    linked_exercise_id: _goalIsLiftLink(track) ? _goalLinkLift.id : null,
-    metric_unit:  stepsOnly ? null : (document.getElementById('ag-unit').value.trim() || null),
     start_value:  start,
     current_value: start,
     target_value: target,
-    target_date:  document.getElementById('ag-date').value          || null,
-    priority:     parseInt(document.getElementById('ag-priority').value),
     status:       'active'
   })
 
@@ -1482,15 +1523,17 @@ async function saveNewMilestone(goalId, clientId) {
   if (!title) { errorEl.textContent = 'Title is required'; return }
   const stepValue = _glBoxValue(_glEl('am-value'))      // a time goal's m:ss, in minutes
   if (Number.isNaN(stepValue)) { errorEl.textContent = _glBoxError(_glEl('am-value')); return }
+  // Read before the first wait: the form can be gone by the time it ends.
+  const description = document.getElementById('am-desc').value.trim() || null, targetDate = document.getElementById('am-date').value || null
   if (!(await _verifyGoalAccess('saveNewMilestone', goalId))) { errorEl.textContent = _refusal('Save failed — permission denied.'); return }
 
   log.info('saveNewMilestone', 'inserting milestone', { goalId })
   const { error } = await db.from('goal_milestones').insert({
     goal_id:      goalId,
     title,
-    description:  document.getElementById('am-desc').value.trim()  || null,
+    description,
     target_value: stepValue,
-    target_date:  document.getElementById('am-date').value          || null
+    target_date:  targetDate
   })
 
   if (error) { log.error('saveNewMilestone', 'insert failed', error); errorEl.textContent = error.message; return }

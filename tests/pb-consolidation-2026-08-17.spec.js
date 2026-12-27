@@ -24,7 +24,7 @@
 // UPDATED 2026-12-24: that dashboard form had no caller left, so it, saveClientPB and their tests here are removed. The live path is
 // Progress -> Personal Bests (savePerformanceLog), driven end to end below.
 const { test, expect } = require('./fixtures')
-const { loginAsPT, loginAsClient } = require('./helpers')
+const { soloReady, loginAsPT, loginAsClient } = require('./helpers')
 
 test.describe('Personal Bests consolidation', () => {
   test('Benchmarks is no longer a tab; a stored "1RMs" or "Benchmarks" migrates to Personal Bests and any other unknown name falls back to Body Weight', async ({ page }) => {
@@ -182,12 +182,9 @@ test.describe('Personal Bests consolidation', () => {
   // The structural half of "only page that contains all of this data": both sections must mount
   // together, not just the one a given test happens to drive.
   test('Personal Bests tab mounts the 1RM grid AND the performance-log categories, both from one tab', async ({ page }) => {
-    await loginAsPT(page)
+    // The dashboard has to have finished drawing, or it lands on top of Progress. It was a fixed 2.5 s wait, which a slow load outran (2026-12-27).
+    await soloReady(page)
     const r = await page.evaluate(async () => {
-      if (!window._soloClientId) return { skip: true }
-      await switchView('solo')
-      // See the "SOLO: the real write path" test's own comment just above for why this wait is load-bearing.
-      await new Promise(res => setTimeout(res, 2500))
       window._progressTab = 'Personal Bests'
       await renderProgress(document.getElementById('main-content'))
       await new Promise(res => setTimeout(res, 800))
@@ -205,7 +202,6 @@ test.describe('Personal Bests consolidation', () => {
         })(),
       }
     })
-    test.skip(!!r.skip, 'no solo client record on this account')
     expect(r.has1RMSection).toBe(true)
     expect(r.hasPerfSection).toBe(true)
     expect(r.has1RMHeading, 'the 1RM grid actually rendered, not just an empty wrapper').toBe(true)

@@ -1,9 +1,10 @@
 ---
 id: 2026-11-17-progress-chart-registry-keeps-destroyed-charts
-status: open
+status: closed
 priority: medium
 reported: 2026-11-17
-status_detail: "Not fixed. Memory leak on every repaint of the same chart canvas."
+closed_by: tests/small-bugs-2026-12-27.spec.js
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. A redraw drops the old chart by the chart itself: three redraws leave one."
 ---
 
 # Progress chart registry keeps every destroyed chart

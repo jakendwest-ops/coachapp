@@ -5234,6 +5234,10 @@ async function saveWorkoutSession(clientId) {
 
   const blocks = window._logBlocks.filter(b => b.name.trim())
   if (blocks.length === 0) { errorEl.textContent = 'Add at least one exercise'; return }
+  // Read before the first wait: the form can be gone by the time it ends.
+  const templateId = document.getElementById('ls-template').value || null
+  const date  = document.getElementById('ls-date').value
+  const notes = document.getElementById('ls-notes').value.trim() || null
 
   // Derive coach_id from the client record — works for both coach and client self-logging.
   // MUST fail loud, not fall back to currentUser.id — see saveRunnerSession's identical fix, same
@@ -5261,10 +5265,10 @@ async function saveWorkoutSession(clientId) {
     id:          logId,
     coach_id:    coachId,
     client_id:   clientId,
-    template_id: document.getElementById('ls-template').value || null,
+    template_id: templateId,
     name,
-    date:        document.getElementById('ls-date').value,
-    notes:       document.getElementById('ls-notes').value.trim() || null
+    date,
+    notes
   }
 
   // Resolve exercise names to library ids in parallel, not one lookup-per-block -- dedupe by

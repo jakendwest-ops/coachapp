@@ -1310,7 +1310,8 @@ function _toggleArchivedExerciseLibrary() {
 }
 
 async function toggleExerciseArchived(id, archive) {
-  const { error } = await db.from('exercises').update({ is_archived: archive }).eq('id', id).eq('coach_id', currentUser.id)
+  const { data: saved, error } = await db.from('exercises').update({ is_archived: archive }).eq('id', id).eq('coach_id', currentUser.id).select('id')
+  if (!error && _noRowChanged('toggleExerciseArchived', saved)) return
   if (error) { log.error('toggleExerciseArchived', 'update failed', error); showToast('Could not update — try again.', 'error'); return }
   _dropExerciseLibCache()
   closeModal('edit-exercise-modal')
@@ -1376,10 +1377,18 @@ function showAddExerciseModal() {
   document.getElementById('ae-name').focus()
 }
 
+// What the Add ('ae') or Edit ('ee') exercise form holds, besides the name. Read before the save's first wait: the form can be gone by the time it ends.
+/** @param {'ae'|'ee'} p */
+function _exerciseFormValues(p) {
+  const v = id => /** @type {HTMLInputElement} */ (document.getElementById(`${p}-${id}`)).value
+  return { muscle_group: v('muscle') || null, category: v('category') || null, default_sets: v('sets') || null, default_reps: v('reps') || null, notes: v('notes').trim() || null }
+}
+
 async function saveNewExercise() {
   const name = document.getElementById('ae-name').value.trim()
   const errorEl = document.getElementById('ae-error')
   if (!name) { errorEl.textContent = 'Name is required'; return }
+  const typed = _exerciseFormValues('ae')
 
   // Refuse a name the coach already has (any case). This path never checked — only a double-press
   // guard — so "Bench Press" twice made two. An ARCHIVED match counts, and the message says where it is.
@@ -1398,11 +1407,7 @@ async function saveNewExercise() {
     coach_id:      currentUser.id,
     is_personal:   isPersonal,
     name,
-    muscle_group:  document.getElementById('ae-muscle').value   || null,
-    category:      document.getElementById('ae-category').value || null,
-    default_sets:  document.getElementById('ae-sets').value     || null,
-    default_reps:  document.getElementById('ae-reps').value     || null,
-    notes:         document.getElementById('ae-notes').value.trim() || null
+    ...typed
   })
 
   if (error) { log.error('saveNewExercise', 'insert failed', error); errorEl.textContent = error.message; return }
@@ -1476,6 +1481,7 @@ async function saveEditExercise(id) {
   const name = document.getElementById('ee-name').value.trim()
   const errorEl = document.getElementById('ee-error')
   if (!name) { errorEl.textContent = 'Name is required'; return }
+  const typed = _exerciseFormValues('ee')
 
   log.info('saveEditExercise', 'updating exercise', { id })
   // RENAMING onto a name the library already has makes a duplicate — the FOURTH writer to exercises.name (Add, the picker's
@@ -1491,11 +1497,7 @@ async function saveEditExercise(id) {
   // .select('id') + rowcount: a policy-refused update returns { data: [], error: null }, i.e. it looks like it worked.
   const { data: updated, error } = await db.from('exercises').update({
     name,
-    muscle_group:  document.getElementById('ee-muscle').value    || null,
-    category:      document.getElementById('ee-category').value  || null,
-    default_sets:  document.getElementById('ee-sets').value      || null,
-    default_reps:  document.getElementById('ee-reps').value      || null,
-    notes:         document.getElementById('ee-notes').value.trim() || null
+    ...typed
   }).eq('id', id).eq('coach_id', currentUser.id).select('id')
 
   if (error) { log.error('saveEditExercise', 'update failed', error); errorEl.textContent = error.message; return }
@@ -1513,7 +1515,8 @@ async function deleteExercise(id) {
   // violation below is caught because it returns an error; a POLICY-refused delete does not — it
   // returns `{ data: [], error: null }`, so `error` alone can never detect it and the library simply
   // re-renders with the exercise still there, reading as "the button is broken".
-  const { data: removed, error } = await dbq('deleteExercise', db.from('exercises').delete().eq('id', id).eq('coach_id', currentUser.id).select('id'))
+  // Not through dbq: it shows and reports every error first, and "still in use" below is an answer, not a failure.
+  const { data: removed, error } = await db.from('exercises').delete().eq('id', id).eq('coach_id', currentUser.id).select('id')
   if (error) {
     // 23503 = foreign_key_violation — this exercise is still referenced by real history
     if (error.code === '23503') { showToast('This exercise has history attached — archive it instead of deleting.', 'warn', 5000); return }

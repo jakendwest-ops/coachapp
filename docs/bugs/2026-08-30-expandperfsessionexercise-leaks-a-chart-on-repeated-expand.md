@@ -4,7 +4,7 @@ status: open
 priority: low
 reported: 2026-08-30
 closed_by: ""
-status_detail: "_expandPerfSessionExercise replaces its own container with a fresh <canvas> and renders into it, but nothing destroys the chart that was there before — _renderMetricChart's _activeCharts filter compares against the NEW element, so the old entry survives. Leaks one Chart per expand/collapse cycle. The fix is a container-scoped destroy, NOT _destroyManagedCharts(), which would kill sibling charts."
+status_detail: "Read again 2026-12-27, not tested: it no longer happens as described, because a row draws its chart once (dataset.rendered) and then only hides and shows it. To close: the test, and its exemption removed. As reported: _expandPerfSessionExercise replaces its own container with a fresh <canvas> and renders into it, but nothing destroys the chart that was there before — _renderMetricChart's _activeCharts filter compares against the NEW element, so the old entry survives. Leaks one Chart per expand/collapse cycle. The fix is a container-scoped destroy, NOT _destroyManagedCharts(), which would kill sibling charts."
 ---
 
 # `_expandPerfSessionExercise` leaks a chart on repeated expand/collapse

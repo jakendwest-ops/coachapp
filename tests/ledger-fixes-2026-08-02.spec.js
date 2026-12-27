@@ -671,7 +671,7 @@ test.describe('Mobile calendar grid no longer blows out on a long workout name',
   test('every day cell has min-width:0 + overflow:hidden, so a long name can\'t widen its grid column', async ({ page }) => {
     await loginAsClient(page)
     await clickVisible(page, '[data-page="calendar"]')
-    await page.waitForTimeout(1500)
+    await page.waitForSelector('div[onclick^="showDayEvents"]', { timeout: 20000 })
     const html = await page.evaluate(() => document.querySelector('[style*="grid-template-columns:repeat(7"]')?.outerHTML || '')
     const dayCellStyleMatch = html.match(/<div onclick="showDayEvents\([^)]*\)" style="([^"]*)"/)
     expect(dayCellStyleMatch, 'expected at least one day cell to exist in the rendered calendar').not.toBeNull()
@@ -682,7 +682,7 @@ test.describe('Mobile calendar grid no longer blows out on a long workout name',
   test('a long workout name truncates within its cell instead of breaking the grid layout', async ({ page }) => {
     await loginAsClient(page)
     await clickVisible(page, '[data-page="calendar"]')
-    await page.waitForTimeout(1500)
+    await page.waitForSelector('div[onclick^="showDayEvents"]', { timeout: 20000 })
     const result = await page.evaluate(() => {
       const grid = document.querySelector('[style*="grid-template-columns:repeat(7"]')
       const dayCells = Array.from(grid.querySelectorAll('div[onclick^="showDayEvents"]'))

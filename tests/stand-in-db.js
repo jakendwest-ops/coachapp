@@ -4,6 +4,8 @@
 // connection does, and every db.from write is recorded instead of sent. So a red run cannot change real data that way, and a test needs no fixtures. A db.rpc call is recorded as a
 // write too (`rpc.name`) and answers { deleted: 1 }, or `rpcError` when that is given; `during` is run first. db.storage is NOT replaced: a case that reaches it must stub it.
 //
+// A write in `failWrite` fails (with `writeError`, or as a dropped connection); one in `noRows` is refused the way a database rule refuses it: no error, and no row changed.
+//
 // A read is named `table:method.column,...`, its filters in call order; `a@2` is the second read of that name. A read the world does not hold answers "no rows".
 //
 //   const r = await standIn(page, { call: `deleteProgram('P')`, world: {...}, fail: 'client_programs:eq.program_id' })
@@ -11,7 +13,7 @@
 //   r.said     all the text the person was shown: messages, the page host and any open dialog
 //   r.ret, r.threw, r.opened (ids of the dialogs left open), r.runner (the open workout, or null), r.signedOutOfProfile
 async function standIn(page, spec) {
-  return page.evaluate(async ({ call, world = {}, fail = [], failWrite = [], stubs = {}, win = {}, role = null, profile = null, html = '', rpcError = null, during = '' }) => {
+  return page.evaluate(async ({ call, world = {}, fail = [], failWrite = [], writeError = null, noRows = [], stubs = {}, win = {}, role = null, profile = null, html = '', rpcError = null, during = '' }) => {
     const fails = [].concat(fail), failWrites = [].concat(failWrite)
     const out = { writes: [], sent: {}, where: {}, reads: [], toasts: [], failed: false, ret: undefined, threw: null }
     const seen = {}
@@ -30,7 +32,8 @@ async function standIn(page, spec) {
         if (op !== 'select') {
           const w = `${table}.${op}`
           out.writes.push(w); (out.sent[w] ||= []).push(payload); (out.where[w] ||= []).push(filters.join(','))
-          if (failWrites.includes(w)) return answer(null, error)
+          if (failWrites.includes(w)) return answer(null, writeError || error)
+          if (noRows.includes(w)) return answer([])
           const rows = op === 'insert' || op === 'upsert' ? [].concat(payload).map(r => ({ id: 'new' + (++made), ...r })) : [{ id: 'x' }]
           return answer(single ? rows[0] : rows)
         }

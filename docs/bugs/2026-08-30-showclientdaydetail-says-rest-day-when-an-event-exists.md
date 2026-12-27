@@ -1,9 +1,10 @@
 ---
 id: 2026-08-30-showclientdaydetail-says-rest-day-when-an-event-exists
-status: open
+status: closed
 priority: low
 reported: 2026-08-30
-status_detail: "Tapping a calendar day reads only window._calProgramWorkouts and renders 'Rest day' when no programmed session falls on it — even when a calendar EVENT exists on that same date. renderCalendar keeps events and programmed days in two separate maps and merges them only visually inside a grid cell, so the day modal sees half the picture."
+closed_by: tests/small-bugs-2026-12-27.spec.js
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. The day sheet lists the day's events. Before: Tapping a calendar day reads only window._calProgramWorkouts and renders 'Rest day' when no programmed session falls on it — even when a calendar EVENT exists on that same date. renderCalendar keeps events and programmed days in two separate maps and merges them only visually inside a grid cell, so the day modal sees half the picture."
 ---
 
 # Tapping a calendar day says "Rest day" even when an event is booked that day

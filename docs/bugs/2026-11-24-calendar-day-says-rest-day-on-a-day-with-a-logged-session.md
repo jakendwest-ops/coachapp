@@ -1,9 +1,10 @@
 ---
 id: 2026-11-24-calendar-day-says-rest-day-on-a-day-with-a-logged-session
-status: open
+status: closed
 priority: medium
 reported: 2026-11-24
-status_detail: "Not fixed. Seen live in Personal view at 390 px; same root cause as 2026-08-30-showclientdaydetail-says-rest-day-when-an-event-exists."
+closed_by: tests/small-bugs-2026-12-27.spec.js
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. The day sheet lists and opens the sessions logged that day, and does not say Rest day when they could not be read. Seen live in Personal view at 390 px; same root cause as 2026-08-30-showclientdaydetail-says-rest-day-when-an-event-exists."
 ---
 
 # A calendar day ticked as trained says "Rest day · No sessions scheduled"
