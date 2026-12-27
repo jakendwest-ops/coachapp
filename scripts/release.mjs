@@ -36,6 +36,7 @@ import { execFileSync, execSync, spawn } from 'node:child_process'
 import { headFingerprint, readRecorded, REVIEW_PATHS as FINGERPRINT_PATHS } from './lib/review-fingerprint.mjs'
 import { waitForGreenCheck, mayPushTag } from './lib/ci-verdict.mjs'
 import { judgeSuite, listedTotal, runIdFrom, summariseSuite } from './lib/github-suite.mjs'
+import { whyChecksFailed } from './lib/why-checks-failed.mjs'
 import { currentLayout, layoutId } from './make-temp-db-load.mjs'
 import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -337,14 +338,12 @@ try {
   execSync('sh scripts/checks.sh', { stdio: 'pipe', env: { ...process.env, CI: checksOnGithub ? '' : 'true', CHECKED_PUSH: '' } })
   pass(checksOnGithub ? 'quick code checks green; GitHub runs the full ones next' : 'checks.sh green (its smoke gate skipped — the full suite below supersedes it)')
 } catch (e) {
-  fail('checks.sh failed', 'the static gate does not pass.', 'sh scripts/checks.sh')
+  const said = whyChecksFailed(e)
+  fail('checks.sh failed', said.why, said.how)
   // STOP HERE too (Jake, 2026-12-08). This used to fall through to the ~1.7 h suite and only report the
   // checks.sh failure at the very end: v2026.12.4 lost a whole run that way. A red static gate means no tag
   // whatever the suite says, so running it is pure waste. Show the failing lines so the fix can start now.
-  const out = `${e?.stdout ?? ''}\n${e?.stderr ?? ''}`
-  const failing = out.split('\n').filter(l => /\[FAIL\]/.test(l))
-  if (failing.length) console.log(failing.map(l => `      ${l.trim()}`).join('\n'))
-  else console.log(`      (no [FAIL] line printed: ${String(e?.message ?? e).split('\n')[0]})`)   // e.g. sh did not start
+  console.log(said.lines.map(l => `      ${l}`).join('\n'))
   console.log(`${'─'.repeat(60)}`)
   console.log(`
   checks.sh failed — the full suite was NOT run, ${version} NOT tagged.`)

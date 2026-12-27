@@ -402,8 +402,7 @@ test.describe('solo dashboard cards', () => {
       // other open panel.
       togglePerfHistory: true,
       // Replaces only its OWN small container (container.innerHTML = '<canvas></canvas>'). A blanket destroy would take out siblings.
-      // It DOES leak narrowly on repeated expand/collapse, but the correct fix is destroying the chart that was in THAT container -
-      // filed as its own row rather than bent to fit this rule.
+      // It draws once (dataset.rendered) and afterwards only hides and shows, so nothing is left behind: the next test opens and closes it three times.
       _expandPerfSessionExercise: true,
       // The exercise stats card (2026-10-03). _xsRender rebuilds only ITS OWN host element, and calls _xsDestroyChart(host) on that
       // card's chart BEFORE replacing the host's HTML; _xsDraw then draws into the fresh canvas. A blanket destroy here would kill the
@@ -438,6 +437,26 @@ test.describe('solo dashboard cards', () => {
     expect(callers, 'these render a chart into a rebuilt DOM without destroying the previous one - '
       + 'both of _renderMetricChart\'s own guards resolve against the NEW canvas and miss the old '
       + 'instance, which lives on with its listeners and animation loop running').toEqual([])
+  })
+
+  test('opening and closing an exercise in a session record three times leaves one chart, and leaves the others alone', async ({ page }) => {
+    const r = await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.innerHTML = '<div id="other" style="height:80px"><canvas></canvas></div><div id="perf-sess-0-ex-0-chart" style="display:none;height:80px"></div>'
+      document.body.appendChild(host)
+      const day = d => ({ date: d, m: { main: { raw: 100 } } })
+      window._perfSessionData = { sessions: [{ workout_log_exercises: [{ exercise_name: 'Squat' }] }], history: { [_sessionLiftKey('Squat')]: [day('2026-11-01'), day('2026-11-08')] } }
+      _renderMetricChart(host.querySelector('#other canvas'), { labels: ['a', 'b'], series: [{ data: [1, 2], colour: '#fff' }] })
+      const other = _activeCharts[_activeCharts.length - 1], before = _activeCharts.length, open = []
+      for (let i = 0; i < 3; i++) {
+        _expandPerfSessionExercise(0, 0); open.push(_activeCharts.length - before)
+        _expandPerfSessionExercise(0, 0)
+      }
+      const out = { open, otherAlive: _activeCharts.includes(other), detached: _activeCharts.filter(c => !c.canvas?.isConnected).length }
+      _destroyManagedCharts(); host.remove()
+      return out
+    })
+    expect(r).toEqual({ open: [1, 1, 1], otherAlive: true, detached: 0 })
   })
 
 })
