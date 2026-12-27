@@ -13,14 +13,13 @@ flags a read of a table that grows with use (`weight_logs`, `workout_logs`, `wor
 `workout_log_sets`, `performance_logs`, `client_check_ins`, `events`, `goal_check_ins`, `app_errors`) that has no bound.
 **9 sites at the 2026-09-21 measurement, 7 after two were dealt with the same day** (one fixed, one made honest — the table
 below says which; 38 reads examined, the other 31 are limited, single-row, counts or paged). Structural tables (programmes,
-templates, phase slots) grow with a coach's own authoring and are out of scope on purpose. The checker's baseline is pinned at 7.
+templates, phase slots) grow with a coach's own authoring and are out of scope on purpose. The checker's baseline is pinned at 4 (2026-12-27).
 
 | Site | What it reads | Verdict |
 |---|---|---|
 | js/app-progress.js `_buildExerciseSeries` | every exercise a client ever logged, alphabetical | **FIXED 2026-09-21** (paged; its own row `2026-09-21-exercise-progress-lists-lose-exercises-past-200-logged-rows`) — no longer counted |
 | js/app-workouts.js:933 | recent logs for the library's "last used" | **MADE HONEST 2026-09-21:** it said `.limit(500)`, which returns 200 (the checker treats a limit wider than the cap as no bound); now `.limit(200)`, no behaviour change, with the residual limit stated in the code — no longer counted. **Residual, accepted:** a template not trained within the newest 200 sessions on the templates on screen falls back to its edit date instead of "trained". Closing it properly needs a server-side "newest session per template" (a view or an RPC) |
 | js/app-calendar-goals.js:71, :106 | events in the visible month | Bounded by a date window, not a count. A coach's month across a very large roster could pass 200; unlikely today |
-| js/app-programs.js:403 | `workout_logs.template_id` for the clones of a programme being unassigned | A **delete guard** reading a capped list: a clone whose logs were all cut would look unused and be deleted (its logs' `template_id` FK behaviour unverified). Needs over 200 logs across one assignment's clones — unlikely, but it is a destructive path. Not fixed: `_removeAssignmentAndClones` writes, so the read-only test stand-in cannot exercise it |
 | js/app-runner.js:290, :293 | one exercise's sets across the newest 20 logs | Bounded by construction (`.in('log_id', …)` over at most 20 ids) |
 | js/app-runner.js:3366, :3385 | one session's sets (and the previous session's) | Bounded by construction (one session); a session with over 200 sets is not realistic |
 

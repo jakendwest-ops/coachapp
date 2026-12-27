@@ -32,7 +32,6 @@ const { loginAsPT } = require('./helpers')
 const FROZEN_UNGUARDED = {
   // ── Internal helpers: only ever run INSIDE an already-guarded entry point. Guarding them would
   //    guard the same gesture twice and add a second flag that can disagree with the first.
-  _archiveAssignmentBlock:            'internal — runs inside unassignProgram / removeFromMyPlan / saveAssignProgramToClient, via _removeAssignmentAndClones (confirm-gated, or guarded by its caller)',
   _insertWorkoutCopy:                 'internal — runs inside the copy and clone callers, whose buttons are guarded',
   _saveMissingOneRMEntries:           'internal — runs inside the assign flow after it has succeeded',
   _resolveExerciseIdForSave:          'internal — runs inside save1RM (a Big 5 lift picked by name), which is re-entry guarded',
@@ -163,7 +162,8 @@ test.describe('A double-pressed write must not insert twice', () => {
     // 34 -> 32 on 2026-12-24: the two functions that copied exercises into other weeks became one database function.
     // 32 -> 31 on 2026-12-25: the two clone functions write through one shared _insertWorkoutCopy.
     // 31 -> 29 on 2026-12-26: Duplicate week and Generate weeks became database functions.
-    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(29)
+    // 29 -> 28 on 2026-12-27: taking somebody off a plan became a database function.
+    expect(found.length, 'the scan found no inserters — it is inspecting nothing').toBeGreaterThanOrEqual(28)
 
     for (const name of MUST_BE_GUARDED) {
       const fn = found.find(f => f.name === name)

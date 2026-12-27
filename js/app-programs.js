@@ -359,120 +359,17 @@ async function _existingAssignment(clientId, programId) {
   return data?.[0] || null
 }
 
-// Removes an assignment AND the client-owned template clones it created.
-//
-// unassignProgram used to delete ONLY the client_programs row. Its client_program_workouts cascade
-// away with it, but the workout_templates those rows pointed at do NOT — the FK runs the other way
-// (workout_templates → client_program_workouts is CASCADE, i.e. deleting the TEMPLATE deletes the
-// cpw, never the reverse). So every removal stranded ~30 clones forever. Together with the
-// unguarded re-assign path, that is how one account accumulated 2013 client-owned templates, 1223
-// of them dead (2026-07-13). ONE helper for every BROWSER path that drops an assignment; restarting a plan does the same
-// sweep, with the same two guards, inside assign_program() (since 2026-09-27) and deleting one inside
-// delete_program() (since 2026-12-26) — keep the three in step.
-//
-// Deliberately does NOT delete a clone that a workout_log points at: workout_logs.template_id is
-// SET NULL on delete, so history survives either way, but keeping the link means a logged session
-// can still say which workout it came from.
-// Snapshots the assignment into client_program_blocks before it is destroyed. This is the LAST instant
-// the block's date window still exists: the row is about to be hard-deleted, and there is a unique
-// index on (client_id, program_id) so a restart cannot keep it.
-//
-// Written here, in the one function the destructive browser callers funnel through, rather than at each caller — this codebase's most-repeated failure is a rule landing in one
-// function while its siblings drift. SINCE 2026-09-27 THE RESTART PATH IS A SECOND COPY OF THIS: both assign
-// buttons restart through assign_program() (scripts/add-assign-program-rpc-2026-09-27.sql), which archives the
-// block in SQL with the same fields. DELETE PLAN IS THE THIRD (delete_program(), scripts/add-remove-from-plan-rpcs-2026-12-26.sql). Change one,
-// change all three; assign-program.verify.mjs and remove-from-plan.verify.mjs pin the SQL side.
-//
-// Returns false to ABORT the delete if the snapshot cannot be written. History loss must never be
-// traded for a silent removal, and every caller already treats false as abort.
-async function _archiveAssignmentBlock(clientProgramId, reason) {
-  const { data: cp, error } = await db.from('client_programs')
-    .select('id, client_id, program_id, start_date, created_at, programs(name, program_phases(duration_weeks))')
-    .eq('id', clientProgramId).maybeSingle()
-  if (error) { log.error('_archiveAssignmentBlock', 'assignment fetch failed', error); return false }
-  if (!cp) { log.error('_archiveAssignmentBlock', 'assignment not found — refusing to delete blind', { clientProgramId }); return false }
-
-  // A nulled embed (an unreadable nested level) must NOT cost the history row — a block labelled
-  // "Programme" is vastly better than no block. Same reasoning as the embed guards elsewhere in this
-  // file, but the failure mode here is unrecoverable rather than merely visible.
-  const phases = cp.programs?.program_phases || []
-  const plannedWeeks = phases.length
-    ? _planWeeks(phases)
-    : null
-
-  const { error: insErr } = await db.from('client_program_blocks').insert({
-    client_id: cp.client_id,
-    program_id: cp.program_id || null,
-    program_name: cp.programs?.name || 'Plan',
-    start_date: cp.start_date || null,
-    assigned_at: cp.created_at,
-    ended_at: _ymdLocal(new Date()),
-    planned_weeks: plannedWeeks,
-    ended_reason: reason || null,
-    source_client_program_id: cp.id,
-  })
-  if (insErr) { log.error('_archiveAssignmentBlock', 'block insert failed — aborting removal', insErr); return false }
-  log.ok('_archiveAssignmentBlock', 'block archived', { clientProgramId, reason })
-  return true
-}
-
-// READS THAT DECIDE A DELETE, FAIL CLOSED (2026-12-24). In every delete path below, a read that failed used to look like "none found":
-// nobody is on this plan, no other week uses this workout. A failed read now stops the function before it deletes, or, where the main
-// delete has already happened, keeps the workouts it could not check. tests/deletes-fail-closed-2026-12-24.spec.js.
-async function _removeAssignmentAndClones(clientProgramId, reason) {
-  // Before the archive: stopping after it would leave a history row for a plan that is still assigned, and a second one on the retry.
-  const { data: cpws, error: cpwErr } = await db.from('client_program_workouts')
-    .select('workout_template_id').eq('client_program_id', clientProgramId)
-  if (cpwErr) { log.error('_removeAssignmentAndClones', 'session copies lookup failed; nothing removed', cpwErr); return false }
-
-  // Archive before anything is deleted. Everything below is destructive and irreversible.
-  if (!await _archiveAssignmentBlock(clientProgramId, reason)) return false
-
-  const cloneIds = [...new Set((cpws || []).map(r => r.workout_template_id).filter(Boolean))]
-
-  // ROWCOUNT: one assignment, by id, that the caller has already verified access to. Zero rows means
-  // RLS refused it — and returning true there tells every caller the programme was unassigned while it
-  // is still on the client's plan.
-  const { data: goneAssign, error: delErr } = await db.from('client_programs')
-    .delete().eq('id', clientProgramId).select('id')
-  if (delErr) { log.error('_removeAssignmentAndClones', 'assignment delete failed', delErr); return false }
-  if (!goneAssign?.length) {
-    log.error('_removeAssignmentAndClones', 'assignment delete removed no rows — refused', { clientProgramId })
-    return false
-  }
-
-  if (cloneIds.length) {
-    // Only clones nothing else still needs: not referenced by any surviving assignment, and never
-    // trained from. The same two rules as remove_plan_sessions() in the database.
-    const { data: stillUsed, error: usedErr } = await db.from('client_program_workouts')
-      .select('workout_template_id').in('workout_template_id', cloneIds)
-    // Paged: a long plan can have more logged sessions than the API's 200 rows, and a cut list would read as "never trained".
-    const { data: logged, error: loggedErr } = await _fetchAllRows(() => db.from('workout_logs')
-      .select('id, template_id', { count: 'exact' }).in('template_id', cloneIds).order('id'))
-    // The assignment is already gone, so this is not a failed removal: keep every copy rather than guess which are unused.
-    if (usedErr || loggedErr) {
-      log.quiet('_removeAssignmentAndClones', 'could not check which copies are in use; all kept', usedErr || loggedErr)
-      return true
-    }
-    const keep = new Set([
-      ...(stillUsed || []).map(r => r.workout_template_id),
-      ...(logged || []).map(r => r.template_id)
-    ])
-    const dead = cloneIds.filter(id => !keep.has(id))
-    if (dead.length) {
-      // ROWCOUNT, but NOT a failure. Zero here has a legitimate reading as well as a refusal: the
-      // `.not('client_id','is',null)` filter deliberately spares any master template that reached this
-      // list, so a run where every candidate was a master correctly deletes nothing. Log the ACTUAL
-      // count against the expected one rather than asserting — the assignment is gone either way, and
-      // turning a correct no-op into an error toast is the false-refusal failure this project ships.
-      const { data: cleaned, error: tErr } = await db.from('workout_templates')
-        .delete().in('id', dead).not('client_id', 'is', null).select('id')
-      if (tErr) log.quiet('_removeAssignmentAndClones', 'clone cleanup failed', tErr) // assignment is gone either way
-      else if (!cleaned?.length) log.warn('_removeAssignmentAndClones', 'clone cleanup removed nothing — all candidates were masters, or refused', { candidates: dead.length })
-      else log.ok('_removeAssignmentAndClones', 'cleaned clones', { count: cleaned.length, candidates: dead.length })
-    }
-  }
-  return true
+// Takes a person off a plan, all of it or nothing, in ONE request (scripts/add-take-off-plan-rpc-2026-12-27.sql): the finished run goes into their history
+// (client_program_blocks), the assignment goes, and their copies of its workouts go, except any they have trained from. The database checks whose person it is.
+// Until 2026-12-27 it was a request per step, and a dropped signal left the person on a plan their history called finished, or left the copies behind.
+// assign_program() (a restart) and delete_program() write the same history line: change one, change all three. scripts/sql-verify/ pins each.
+// Returns { off: true, already } (already: they were off it before this, also when an earlier try worked and its answer was lost), or
+// { off: false, unsure } (unsure: no answer came back, so it may have worked). Sending it again is always safe.
+async function _takeOffPlan(fnName, assignmentId, reason) {
+  const { data, error } = /** @type {any} */ (await db.rpc('take_off_plan', { p_client_program_id: assignmentId, p_reason: reason, p_today: _ymdLocal(new Date()) }))
+  if (error || !data) { log.error(fnName, 'not taken off the plan', { code: error?.code, assignmentId }); return { off: false, unsure: _noAnswer(error) } }
+  log.ok(fnName, 'taken off the plan', { assignmentId, removed: data.removed })
+  return { off: true, already: !data.removed }
 }
 
 // Before a DIFFERENT plan is assigned to a client: if it starts while their current plan is still running (on or after that plan's start, on or
@@ -557,15 +454,18 @@ async function saveAssignProgram(clientId) {
 }
 
 // "One plan at a time", after a new plan has gone on: each of the others comes off (and is archived as a block). Assign FIRST, take the others off second: a failed removal then
-// leaves two assignments (the most recently STARTED is current - _currentAssignment) and a warning, never a person whose new plan did not go on. Returns the names it could not remove.
+// leaves two assignments (the most recently STARTED is current - _currentAssignment) and a warning, never a person whose new plan did not go on. Returns the names it could not confirm are off.
 async function _takeOtherPlansOff(fnName, others) {
-  const notTakenOff = []
+  const failed = [], unsure = []
   for (const other of others) {
-    const gone = (await _verifyAssignmentAccess(fnName, other.id)) && (await _removeAssignmentAndClones(other.id, 'replaced'))
-    if (!gone) notTakenOff.push(other.name)
+    const r = await _takeOffPlan(fnName, other.id, 'replaced')
+    if (!r.off) (r.unsure ? unsure : failed).push(other.name)
   }
-  if (notTakenOff.length) showToast(`Added, but ${notTakenOff.join(' and ')} could not be taken off your plan. Remove it from its own page.`, 'warn', 8000)
-  return notTakenOff
+  const says = []
+  if (failed.length) says.push(`${failed.join(' and ')} could not be taken off your plan. To remove a plan, open its own page.`)
+  if (unsure.length) says.push(`no answer came back about taking ${unsure.join(' and ')} off your plan. To check, open the plan's own page: you can remove it there if it is still on.`)
+  if (says.length) showToast(`Added, but ${says.join(' Also, ')}`, 'warn', 8000)
+  return [...failed, ...unsure]
 }
 
 // Assigns (or, with restart, restarts) a programme through the assign_program() database function
@@ -784,8 +684,8 @@ async function _saveMissingOneRMEntries(clientId) {
 }
 
 // ─── "On my plan": a solo account adds a training plan to its own plan and takes it off again (Jake, 2026-10-12;
-// docs/bugs/2026-10-12-programs-page-has-no-add-to-my-plan-or-remove-from-my-plan.md). Remove goes through the same helper every other removal uses: it archives the
-// block into the history first, deletes the assignment (row-checked) and only the client-owned copies nothing was logged from. Logged sessions are never touched.
+// docs/bugs/2026-10-12-programs-page-has-no-add-to-my-plan-or-remove-from-my-plan.md). Remove goes through the same helper every other removal uses
+// (_takeOffPlan). Logged sessions are never touched.
 
 // Which programs the account is on: { program_id: start_date ('' when none) }, one read scoped by the solo client id. Not the Personal view, no solo record or a
 // failed read all give {}: the list then shows no chip rather than a wrong "On my plan".
@@ -810,23 +710,26 @@ async function removeFromMyPlan(programId) {
   if (!clientId) return
   const asg = await _existingAssignment(clientId, programId)
   if (asg?.error) { showToast('Could not check your plan. Try again.', 'error'); return }
-  if (!asg) { showToast('That plan is not on your plan.', 'error'); if (window._openProgramId === programId) openProgram(programId); return }      // the page said it was: repaint it so it stops saying so
+  if (!asg) { showToast('That plan is already off your plan.', 'success'); if (window._openProgramId === programId) openProgram(programId); return }      // the page said it was: repaint it so it stops saying so
   if (!(await confirmDialog('Sessions you have logged stay in your history. Its upcoming sessions leave your calendar. The plan stays in Plans, and you can add it again.', { title: 'Remove from my plan?', confirmLabel: 'Remove from my plan', cancelLabel: 'Keep it', danger: true }))) return
-  if (!(await _verifyAssignmentAccess('removeFromMyPlan', asg.id))) { showToast('Could not remove it from your plan.', 'error'); return }
-  if (!(await _removeAssignmentAndClones(asg.id, 'removed'))) { showToast('Could not remove it from your plan.', 'error'); return }
-  showToast('Removed from your plan', 'success')
+  const r = await _takeOffPlan('removeFromMyPlan', asg.id, 'removed')
+  if (!r.off) {
+    showToast(r.unsure ? 'No answer came back: either it came off your plan or nothing changed. Remove it again to be sure, that is safe.' : 'Could not remove it from your plan. Nothing was changed.', 'error', 8000)
+    return
+  }
+  showToast(r.already ? 'That plan is already off your plan.' : 'Removed from your plan', 'success')
   if (window._openProgramId === programId && document.querySelector('[data-remove-from-plan]')) openProgram(programId)      // not over a page the person has since moved on to (the button sits in the page's own hidden Manage list since 2026-11-08, so this still means "the plan page is mounted"; if that list ever moves to body level, anchor on something else)
 }
 guardReentry('removeFromMyPlan')
 
 async function unassignProgram(clientId, assignmentId) {
   if (!(await confirmDialog('Their logged sessions stay in their history. Upcoming sessions leave their calendar. The plan stays in your library, and you can assign it again.', { title: "Remove from this client's plan?", confirmLabel: 'Remove from plan', cancelLabel: 'Keep it', danger: true }))) return
-  if (!(await _verifyAssignmentAccess('unassignProgram', assignmentId))) { showToast('Could not remove the plan', 'error'); return }
-  // Was a bare delete of the client_programs row. Its client_program_workouts cascade away, but the
-  // client-owned template clones they pointed at do NOT (the FK runs the other way), so every
-  // removal stranded ~30 orphan templates forever — for real clients as well as the owner. Now goes
-  // through the shared helper, which removes the assignment AND its dead clones. 2026-07-13.
-  if (!await _removeAssignmentAndClones(assignmentId, 'removed')) { showToast('Could not remove the plan', 'error'); return }
+  const r = await _takeOffPlan('unassignProgram', assignmentId, 'removed')
+  if (!r.off) {
+    showToast(r.unsure ? 'No answer came back: either they came off the plan or nothing changed. Remove it again to be sure, that is safe.' : 'Could not remove the plan. Nothing was changed.', 'error', 8000)
+    return
+  }
+  if (r.already) showToast('Their plans had already changed. This is the list now.', 'success')
   renderClientPrograms(clientId, document.getElementById('tab-content'))
 }
 

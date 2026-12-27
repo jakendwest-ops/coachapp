@@ -1,37 +1,25 @@
 // A failed read must never look like "nothing there" when the answer decides a delete
 // (docs/bugs/2026-12-24-a-failed-check-can-let-a-delete-go-ahead.md).
 //
-// Each delete path in app-programs asks questions first: who is on this plan, which copies exist, is this workout still used. The errors
-// were ignored, so one dropped request read as "nobody", "none" and "unused", and the delete went ahead on it.
+// The delete paths in app-programs asked questions first: who is on this plan, which copies exist, is this workout still used. The errors
+// were ignored, so one dropped request read as "nobody", "none" and "unused", and the delete went ahead on it. One such path is left in the browser: moving a
+// plan to Personal, which must not happen while a client is on it.
 //
 // The database is a stand-in here, on purpose: every read answers from a fixed world, one named read fails, and every write is recorded
-// instead of sent. (Delete week, Remove workout, Remove block, Delete plan and Generate weeks are database functions since: tests/add-weeks-all-or-none-2026-12-26.spec.js, tests/delete-week-all-or-none-2026-12-24.spec.js, tests/remove-from-plan-all-or-none-2026-12-26.spec.js.) So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then delete:
-// without that control, a function that never deletes would pass every other line.
+// instead of sent. (Delete week, Remove workout, Remove block, Delete plan, Generate weeks and taking somebody off a plan are database functions since: tests/add-weeks-all-or-none-2026-12-26.spec.js, tests/delete-week-all-or-none-2026-12-24.spec.js, tests/remove-from-plan-all-or-none-2026-12-26.spec.js, tests/take-off-plan-all-or-none-2026-12-27.spec.js.) So nothing real can be deleted by a red run. Each function also runs once with nothing failing, and must then do its work:
+// without that control, a function that never does anything would pass every other line.
 const { test, expect } = require('@playwright/test')
 const { loginAsPT } = require('./helpers')
 
 // Read keys are table:method.column,... in call order, the filters only.
 const CASES = [
   { fn: 'moveProgramToPersonal', args: ['P'], done: ['programs.update'], toast: /Nothing was changed/, reads: ['client_programs:eq.program_id'] },
-  // Before the archive too: a history row for a plan that was not removed would be a second one on the retry.
-  { fn: '_removeAssignmentAndClones', args: ['A1', 'removed'], done: ['client_program_blocks.insert', 'client_programs.delete', 'workout_templates.delete'], returns: false,
-    reads: ['client_program_workouts:eq.client_program_id'] },
-]
-// The main delete has already happened when these are asked, so the function carries on and keeps the workouts it could not check.
-const KEEPS = [
-  { fn: '_removeAssignmentAndClones', args: ['A1', 'removed'], returns: true, reads: ['client_program_workouts:in.workout_template_id', 'workout_logs:in.template_id'] },
 ]
 
 const run = (page, c, fail = null) => page.evaluate(async ({ c, fail }) => {
   const out = { writes: [], reads: [], toast: null, ret: undefined }
-  const slots = [{ id: 'S1', template_id: 'T1', week_number: 2 }]
   const world = {
-    'client_programs:eq.program_id': c.assigned ? [{ id: 'A1', client_id: 'C1' }] : [],
-    'client_programs:eq.id': [{ id: 'A1', client_id: 'C1', program_id: 'P', programs: { name: 'Plan', program_phases: [] } }],
-    'client_program_workouts:eq.client_program_id': [{ workout_template_id: 'T9' }],
-    'client_program_workouts:in.workout_template_id': [], 'workout_logs:in.template_id': [],
-    'program_phases:eq.program_id': [{ id: 'H' }],
-    'program_phase_workouts:in.phase_id': slots, 'program_phase_workouts:eq.phase_id': slots, 'program_phase_workouts:eq.id': slots,
+    'client_programs:eq.program_id': [],
     ...(c.world || {}),
   }
   const from = (table) => {
@@ -72,7 +60,7 @@ const run = (page, c, fail = null) => page.evaluate(async ({ c, fail }) => {
   return out
 }, { c, fail })
 
-test('a delete stops when a check it depends on fails, and works when nothing fails', async ({ page }) => {
+test('a change stops when a check it depends on fails, and works when nothing fails', async ({ page }) => {
   await loginAsPT(page)
   for (const c of CASES) {
     const ok = await run(page, c)
@@ -84,21 +72,6 @@ test('a delete stops when a check it depends on fails, and works when nothing fa
       expect(r.reads, `${at}: that read really ran`).toContain(read)
       expect(r.writes, `${at}: nothing is written or deleted`).toEqual([])
       if (c.toast) expect(r.toast, `${at}: the person is told`).toMatch(c.toast)
-      if ('returns' in c) expect(r.ret, `${at}: the caller is told to stop`).toBe(c.returns)
-    }
-  }
-})
-
-test('workouts are kept when the app cannot check whether they are still used', async ({ page }) => {
-  await loginAsPT(page)
-  for (const c of KEEPS) {
-    expect((await run(page, c)).writes, `${c.fn}: with nothing failing, unused workouts are removed`).toContain('workout_templates.delete')
-    for (const read of c.reads) {
-      const r = await run(page, c, read)
-      expect(r.reads, `${c.fn}: ${read} really ran`).toContain(read)
-      expect(r.writes, `${c.fn} when ${read} fails: no workout is deleted`).not.toContain('workout_templates.delete')
-      if ('returns' in c) expect(r.ret, `${c.fn} when ${read} fails: the plan itself did come off`).toBe(c.returns)
-      expect(r.toast, `${c.fn} when ${read} fails: what was asked for worked, so no "please try again"`).toBeNull()
     }
   }
 })
