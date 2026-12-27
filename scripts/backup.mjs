@@ -19,6 +19,7 @@ import readline from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { askAt } from './lib/ask.mjs'
 import { MIN_PASSPHRASE, copyName, lockCopy, madeAt, makeKeys, newestCopy, openCopy, readHead, retrying, scrambledPassword, tooOld } from './lib/backup-lock.mjs'
 import { addRescue, compareAnswers, explore, restoreInto, stopThrowaway, takeCopy, throwawayDatabase, tool, whoAmI } from './lib/backup-db.mjs'
 
@@ -66,14 +67,7 @@ async function question (text, secret = false) {
     piped ??= readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]()
     return (await piped.next()).value ?? ''
   }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true })
-  rl.on('SIGINT', () => { rl.close(); say('\nStopped.'); process.exit(130) })
-  const answer = new Promise(resolve => rl.question(text, resolve))
-  if (secret) rl._writeToOutput = () => {}
-  const given = await answer
-  rl.close()
-  if (secret) say('')
-  return given
+  return askAt({ input: process.stdin, output: process.stdout }, text, secret, () => { say('\nStopped.'); process.exit(130) })
 }
 
 function login () {
@@ -203,7 +197,7 @@ async function setup () {
   }
   await copy()
   if (from === 'live') daily(true)
-  say('\nLast step, to prove it can be brought back:  node scripts/backup.mjs try')
+  say('\nSETUP COMPLETE. Last step, to prove it can be brought back:  node scripts/backup.mjs try')
 }
 
 /** The daily run has no window: its words go in a small log beside the copies. */

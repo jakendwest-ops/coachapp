@@ -40,8 +40,8 @@ the newest copy is over 3 days old (`os-lint`, `backup-age`).
 3. `node scripts/backup.mjs try`
 
 Run setup again on a new laptop, or if the laptop is lost: it gives the login a new password, so the old one stops working. To end it all:
-`node scripts/backup.mjs daily off`, then in the SQL editor `drop owned by backup_reader; drop role backup_reader;`, then delete the `coachapp-backups`
-folder: nothing else will ever delete the copies in it.
+`node scripts/backup.mjs daily off`, then in the SQL editor `drop owned by backup_reader; drop role backup_reader;`, then delete
+`coachapp-backups/live`: nothing else will ever delete the copies in it. (The dated folders beside it are parked code, not copies.)
 
 ## Proving it
 
