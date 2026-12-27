@@ -1,6 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><title>CoachApp</title>
+  <!-- What this page may load (see index.html). Each inline script is named by its hash: change one and tests-node/page-policy.test.mjs prints the new hash. -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'sha256-dAfLoHQ+RXTnrCAsyGe8Qp7rby+ejQfMhkDBpIxMYXs=' 'sha256-auHGTPsbkVSvnp7KTEs6x1Cpqhuzx0py8vsg4+UHbHo=';
+    style-src 'unsafe-inline';
+    base-uri 'none';
+    form-action 'none'">
   <meta name="color-scheme" content="dark light">
   <script>
     // Theme before first paint (2026-10-29): same rule as applyTheme() in js/app-core.js; the choice is kept on this device.

@@ -7,6 +7,7 @@ made, and [technical-debt.md](technical-debt.md) for known gaps in this layer.
 
 - Plain ES6+ JavaScript, browser-native. No TypeScript, no React/Vue/framework.
 - No build step — `index.html` loads `css/main.css` and the `js/` modules directly.
+- Each page's Content-Security-Policy says what it may load and contact. A new library, host or kind of file goes in it; `tests-node/page-policy.test.mjs` refuses a mismatch, `tests/fixtures.js` a test in which it refused something. A test run swaps the database in it (`retargetPage`).
 - `sw.js` keeps a copy of those files for when there is no signal ([no-signal.md](runbooks/no-signal.md)).
 - Backend: Supabase (Postgres + Row-Level Security + Auth + Storage), `supabase-js` v2.
 - No ESLint, Prettier, Babel, Webpack, Vite, or `tsconfig.json` exist anywhere in the repo (verified

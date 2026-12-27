@@ -171,6 +171,16 @@ test('the real js/app-core.js can be retargeted, and only its two constant lines
   assert.ok(!out.includes(T.LIVE_REF), 'no trace of the live project is left in the rewritten file')
 })
 
+test('the page\'s policy is pointed at the test database, and nothing else in the page changes', () => {
+  const real = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const out = T.retargetPage(real, T.parseTarget(GOOD_ENV))
+  assert.ok(!out.includes(T.LIVE_REF), 'the page no longer allows the live database')
+  assert.equal(out.split(GOOD_URL).length, real.split(`https://${T.LIVE_REF}.supabase.co`).length, 'each place that named it names the test one')
+  assert.equal(out.split(GOOD_URL).join(`https://${T.LIVE_REF}.supabase.co`), real)
+  assert.equal(T.retargetPage(real, null), real, 'no target: untouched')
+  assert.throws(() => T.retargetPage(real.split(T.LIVE_REF).join('somewhere-else'), T.parseTarget(GOOD_ENV)), /no longer names the live database/)
+})
+
 test('constantsOf reads the pair back', () => {
   assert.deepEqual(T.constantsOf("const SUPABASE_URL = 'u'\nconst SUPABASE_KEY = 'k'\n"), { url: 'u', key: 'k' })
 })
@@ -285,7 +295,7 @@ test('the server serves js/app-core.js pointed at the test project, and every ot
     assert.ok(!core.includes(T.LIVE_REF), 'the live project is not in what is served')
     const disk = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
     assert.equal((await get(port, 'js/app-runner.js')).replace(/\r\n/g, '\n'), disk('js/app-runner.js'))
-    assert.equal((await get(port, 'index.html')).replace(/\r\n/g, '\n'), disk('index.html'))
+    for (const at of ['index.html', '']) assert.equal((await get(port, at)).replace(/\r\n/g, '\n'), T.retargetPage(disk('index.html'), { url: GOOD_URL }), 'the page, with its policy pointed there too')
   })
 })
 

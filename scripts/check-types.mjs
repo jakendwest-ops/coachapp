@@ -74,7 +74,7 @@ if (order.join('\n') !== listed.join('\n')) {
 
 // The supabase-js TYPES (devDependency) must be the exact version index.html's CDN tag runs, or the
 // checker validates queries against a different client from the one the browser loads.
-const cdn = readFileSync(join(REPO, 'index.html'), 'utf8').match(/@supabase\/supabase-js@(\d+\.\d+\.\d+)\//)
+const cdn = readFileSync(join(REPO, 'index.html'), 'utf8').match(/<script\b[^>]*\bsrc="[^"]*@supabase\/supabase-js@(\d+\.\d+\.\d+)\//)
 if (!cdn) refuse('no versioned supabase-js CDN <script> in index.html (expected .../@supabase/supabase-js@X.Y.Z/...).')
 const typesVer = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).devDependencies || {})['@supabase/supabase-js']
 if (!typesVer) refuse('@supabase/supabase-js is missing from package.json devDependencies (it supplies the db types).')

@@ -5,6 +5,7 @@ Append-only, newest first: significant, hard-to-reverse choices, one line each. 
 
 ---
 
+**2026-12-27** — Each page carries a Content-Security-Policy in a `<meta>` tag: own files, the two libraries by exact address, one database. Rejected: hashes in place of `'unsafe-inline'` on the app page (about 670 `onclick=""` handlers would stop); whole library hosts (anybody can publish there).
 **2026-12-27** — `sw.js` keeps the app's files on the phone, network first, so it opens with no signal ([how](runbooks/no-signal.md)). Reverses "no service worker" (2026-10-30). Rejected: the copy first (phones stuck on an old release); starting a workout with no signal (later).
 **2026-12-27** — The free backup: a daily copy on Jake's laptop, locked with a key the laptop cannot open ([backups](runbooks/backups.md)). Rejected: one shared key (the daily run could then open every copy); a copy in OneDrive; deleting old copies by the laptop's own clock.
 **2026-12-26** — Who may put somebody on a plan is a trigger on `client_programs`. Rejected: an access rule (endless recursion with `programs`).

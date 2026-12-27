@@ -148,6 +148,18 @@ function retarget (source, target) {
   return source.replace(URL_LINE, () => `const SUPABASE_URL = '${target.url}'`).replace(KEY_LINE, () => `const SUPABASE_KEY = '${target.key}'`)
 }
 
+const PAGE_POLICY = /<meta http-equiv="Content-Security-Policy"[^>]*>/gi
+
+/** index.html with the database its policy allows changed to `target`: the policy names the live one, so a browser would refuse every request to another. */
+function retargetPage (html, target) {
+  if (!target) return html
+  const live = `https://${LIVE_REF}.supabase.co`
+  return html.replace(PAGE_POLICY, tag => {
+    if (!tag.includes(live)) throw new Error("index.html's Content-Security-Policy no longer names the live database -- the test target cannot be applied to it.")
+    return tag.split(live).join(target.url)
+  })
+}
+
 /** The url and key a source file carries (the reaper reads them this way instead of keeping a third copy). */
 function constantsOf (source) {
   return { url: /const SUPABASE_URL\s*=\s*'([^']+)'/.exec(source)?.[1], key: /const SUPABASE_KEY\s*=\s*'([^']+)'/.exec(source)?.[1] }
@@ -189,4 +201,4 @@ function account (role, worker = workerIndex(), env = process.env) {
   return { email, password }
 }
 
-module.exports = { LIVE_REF, LIVE_MAX_FILES, targetName, baseUrl, browserOptions, liveRunProblem, assertRunAllowed, loadEnv, targetIsTest, parseTarget, serviceKey, retarget, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }
+module.exports = { LIVE_REF, LIVE_MAX_FILES, targetName, baseUrl, browserOptions, liveRunProblem, assertRunAllowed, loadEnv, targetIsTest, parseTarget, serviceKey, retarget, retargetPage, constantsOf, workerCount, workerOffset, workerIds, workerIndex, account }

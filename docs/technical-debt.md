@@ -66,7 +66,7 @@ priority order:
 
 **From the 2026-10-18 data-leak audit** ([decisions.md](decisions.md)), still open:
 - **`invite-client`** is deployed from the dashboard only, holds the service-role key and has never been read here (`KNOWN_MISSING`, `scripts/check-external-surface.mjs`).
-- **No CSP yet.** Google Fonts was self-hosted on 2026-12-11 (`fonts/`), so a Content-Security-Policy is the next step.
+- **The Content-Security-Policy (2026-12-27) still allows inline code**, because of the `onclick=""` handlers. `frame-ancestors` and reports sent by the browser need a real header, which GitHub Pages cannot send.
 - **The coach calendar's `events` read has no client filter** (`SCOPE-OK`, `js/app-calendar-goals.js`): it also returns the master account's events on its own personal record, with no client name.
 - **Gate limits:** `check-secrets` reads the tree's tip, not each pushed commit.
 - **Live objects with no origin here:** `audit_log` and its trigger (retention only: [30 days](../scripts/trim-audit-log-2026-11-09.sql)), a 2026-08-09 backup table, the `progress-photos` bucket.

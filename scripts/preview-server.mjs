@@ -80,6 +80,10 @@ http.createServer((req, res) => {
         const body = target.retarget(fs.readFileSync(file, 'utf8'), TARGET)
         return req.method === 'HEAD' ? send(res, 200) : send(res, 200, body)
       }
+      if (TARGET && rel === 'index.html') {      // its policy names the one database the page may contact
+        const body = target.retargetPage(fs.readFileSync(file, 'utf8'), TARGET)
+        return req.method === 'HEAD' ? send(res, 200) : send(res, 200, body)
+      }
       return req.method === 'HEAD' ? send(res, 200) : send(res, 200, fs.readFileSync(file))
     }
     return send(res, 404)

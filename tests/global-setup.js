@@ -90,7 +90,12 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
   //    documents the same trap for .claude/launch.json.
   //  - line endings. core.autocrlf can leave the working copy CRLF.
   const norm = s => s.replace(/^﻿/, '').replace(/\r\n/g, '\n')
-  if (norm(body) !== norm(local)) {
+  // A test-database run: the server points the page's policy, like js/app-core.js below, at the TEST project, so this checkout's copy is rewritten
+  // the same way first. The page exactly as it is on disk is a server for the live app: refused below, by name, as the wrong database.
+  const testTarget = supabaseTarget.parseTarget()
+  const expected = supabaseTarget.retargetPage(local, testTarget)
+  const livePage = norm(expected) !== norm(local) && norm(body) === norm(local)
+  if (norm(body) !== norm(expected) && !livePage) {
     const vers = s => (s.match(/[\w-]+\.js\?v=\d+/g) || []).join(' ')
     throw new Error(
       `\n\nRIGHT APP, WRONG DIRECTORY on ${base}\n` +
@@ -127,11 +132,10 @@ async function assertPreviewServer (base, localIndexPath = LOCAL_INDEX) {
   // index.html yields the nine modules and the stylesheet, so a pattern that has gone blind fails there.
   if (!refs.length) console.log('  [preview-server] WARNING: no js/ or css/ references found in index.html — the module comparison compared NOTHING.')
   const different = []
-  let otherDatabase = ''
+  let otherDatabase = livePage ? 'the live database (the only one its page allows)' : ''
   // A test-database run: the server rewrites js/app-core.js to the TEST project, so this checkout's copy is rewritten the same way before
   // comparing. A server still pointed at the live project (a reused one on this port) then differs and is refused -- the guard that stops a
-  // "test" run from quietly driving the live database. Computed OUTSIDE the read's try/catch below: a bad target must stop the run, not be skipped as "unreadable".
-  const testTarget = supabaseTarget.parseTarget()
+  // "test" run from quietly driving the live database. testTarget is computed above, OUTSIDE the read's try/catch below: a bad target must stop the run, not be skipped as "unreadable".
   await Promise.all(refs.map(async rel => {
     let mine
     try {

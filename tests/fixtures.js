@@ -6,11 +6,16 @@ const { test: base, expect } = require('@playwright/test')
  *
  * Errors are surfaced as annotations in the HTML report — tests don't fail
  * automatically, but errors are always visible alongside the result.
+ *
+ * One kind does fail the test: something the page's own policy refused (index.html, 2026-12-27). A refused picture or request often leaves the
+ * screen looking right, so nothing else would say that a release is about to break it.
  */
 exports.test = base.extend({
   page: async ({ page }, use, testInfo) => {
     const consoleErrors = []
     const pageErrors = []
+    const refused = []
+    page.context().on('console', msg => { if (/Content Security Policy/.test(msg.text())) refused.push(msg.text()) })
 
     page.on('console', msg => {
       if (msg.type() === 'error') consoleErrors.push(msg.text())
@@ -35,6 +40,7 @@ exports.test = base.extend({
         description: pageErrors.join('\n'),
       })
     }
+    expect(refused, "the page's policy refused something the app asked for").toEqual([])
   },
 })
 

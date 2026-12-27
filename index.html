@@ -3,6 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- What this page may load and contact; the browser refuses everything else (docs/decisions.md, 2026-12-27). It must stay above every script,
+       stylesheet and link. A new library, database address or kind of file needs a change here: tests-node/page-policy.test.mjs says which.
+       'unsafe-inline' is for the onclick="" handlers, so code injected into this page would still run. It could not load
+       more code or send a request to another site, but it could still send the browser to another address: no policy stops that. -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'self' 'unsafe-inline' https://unpkg.com/@supabase/supabase-js@2.117.2/dist/umd/supabase.js https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js;
+    style-src 'self' 'unsafe-inline';
+    font-src 'self';
+    img-src 'self' data: blob: https://avilxuiacmtgeoxxhfhc.supabase.co;
+    connect-src 'self' https://avilxuiacmtgeoxxhfhc.supabase.co;
+    manifest-src 'self';
+    worker-src 'self';
+    base-uri 'none';
+    form-action 'none'">
   <title>CoachApp</title>
   <!-- Inline SVG favicon: the same rounded "C" mark as .auth-logo / .sidebar-logo, in --accent.
        Without one, every page load logged `favicon.ico 404` as a red console ERROR — harmless in
