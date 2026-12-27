@@ -146,8 +146,9 @@ describe('FROZEN_UNGUARDED — every exemption states a reason that is actually 
     // A regex that stopped matching would make every assertion below pass over an empty set. The floor follows the list down as inserters get guarded and delisted
     // (21 -> 18 on 2026-10-14, when the goal writers saveNewGoal / saveNewMilestone / saveCheckIn were guarded: a duplicate step or update has no delete button;
     // -> 16 on 2026-12-24, when two exempted functions with no caller were deleted; -> 14 the same day, when the two copy writers became one
-    // database function; -> 13 on 2026-12-25, when the two clone functions came to write through one _insertWorkoutCopy).
-    assert.ok(frozen.size >= 13, `expected 13+ exemptions, parsed ${frozen.size}`)
+    // database function; -> 13 on 2026-12-25, when the two clone functions came to write through one _insertWorkoutCopy;
+    // -> 12 on 2026-12-27, when taking somebody off a plan became a database function).
+    assert.ok(frozen.size >= 12, `expected 12+ exemptions, parsed ${frozen.size}`)
   })
 
   test('every exempted name is a function that still exists', () => {
@@ -160,7 +161,7 @@ describe('FROZEN_UNGUARDED — every exemption states a reason that is actually 
   test('"internal" exemptions are not reachable from an inline handler', () => {
     const handlers = inlineHandlerNames()
     const internal = [...frozen].filter(([, r]) => r.startsWith('internal'))
-    assert.ok(internal.length >= 5, `expected several "internal" exemptions, found ${internal.length}`)
+    assert.ok(internal.length >= 4, `expected several "internal" exemptions, found ${internal.length}`)
     for (const [name, reason] of internal) {
       assert.ok(!handlers.has(name),
         `${name} is exempted as "${reason}", but an inline on*= handler calls it directly — ` +

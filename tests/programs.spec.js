@@ -510,7 +510,7 @@ test.describe('Assignment-time 1RM check', () => {
         // Backstop that does NOT depend on client_program_workouts. The cpw-driven discovery above is
         // what lost the race; the barrier now makes that unlikely, but a name+client anchored delete
         // cannot be raced at all, and it also reaps anything a PREVIOUS run stranded. Note the app's
-        // own _removeAssignmentAndClones (js/app-programs.js:299) discovers clones the same cpw way,
+        // own removal (take_off_plan() in the database) finds copies the same cpw way,
         // so it shares the blind spot -- this is the only thing that closes it here.
         await db.from('workout_templates').delete()
           .eq('coach_id', currentUser.id).eq('client_id', clientId).eq('name', '[E2E] 1RM Check Squat')

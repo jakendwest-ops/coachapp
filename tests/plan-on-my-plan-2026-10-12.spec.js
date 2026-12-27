@@ -148,7 +148,7 @@ test.describe('Solo: add a plan to my plan and take it off again (2026-10-12)', 
         window.__toasts = []
         const real = window.showToast
         window.showToast = (m, k) => { window.__toasts.push([m, k]); return real(m, k) }
-        window._removeAssignmentAndClones = async () => false      // what the helper returns when the delete is refused
+        window._takeOffPlan = async () => ({ off: false, unsure: false })      // what the helper returns when the database refuses
         return true
       })
       expect(toasts).toBe(true)
@@ -197,7 +197,7 @@ test.describe('Solo: add a plan to my plan and take it off again (2026-10-12)', 
         const toasts = []
         const real = window.showToast
         window.showToast = (m, k) => { toasts.push(m); return real(m, k) }
-        window._removeAssignmentAndClones = async () => false
+        window._takeOffPlan = async () => ({ off: false, unsure: false })
         const n = window.navigate; window.navigate = () => {}
         try { await showAssignProgramToClientModal(b.programId); await saveAssignProgramToClient(b.programId, b.soloId) } finally { window.navigate = n }
         return toasts

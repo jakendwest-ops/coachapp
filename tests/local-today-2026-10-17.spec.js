@@ -100,24 +100,20 @@ for (const c of CASES) {
       test.setTimeout(90_000)
       await soloAt(page, c.at)
       const out = await page.evaluate(async () => {
-        const real = window.__realFrom = window.__realFrom || db.from.bind(db)
+        const real = db.rpc
         const blocks = []
-        const chain = data => { const o = { select: () => o, eq: () => o, maybeSingle: () => Promise.resolve({ data, error: null }) }; return o }
-        db.from = t => t === 'client_programs'
-          ? chain({ id: 'cp-x', client_id: window._soloClientId, program_id: null, start_date: '2026-07-06', created_at: '2026-07-06T09:00:00Z', programs: { name: 'Date probe plan', program_phases: [{ duration_weeks: 2 }] } })
-          : t === 'client_program_blocks' ? { insert: p => { blocks.push(p.ended_at); return Promise.resolve({ error: null }) } }
-          : real(t)
+        db.rpc = (fn, args) => { blocks.push([fn, args.p_today]); return Promise.resolve({ data: { removed: 1 }, error: null }) }      // the day sent is the day filed
         const names = []
         const realClick = HTMLAnchorElement.prototype.click, realBundle = window._buildMyDataBundle
         HTMLAnchorElement.prototype.click = function () { names.push(this.download) }
         window._buildMyDataBundle = async () => ({})
         try {
-          try { await _archiveAssignmentBlock('cp-x', 'removed') } catch (e) { }
+          await _takeOffPlan('spec', 'cp-x', 'removed')
           await downloadMyData()
-        } finally { db.from = real; HTMLAnchorElement.prototype.click = realClick; window._buildMyDataBundle = realBundle }
+        } finally { db.rpc = real; HTMLAnchorElement.prototype.click = realClick; window._buildMyDataBundle = realBundle }
         return { blocks, names }
       })
-      expect(out.blocks, 'the block was written once, ended on the local day').toEqual([c.local])
+      expect(out.blocks, 'the block was written once, ended on the local day').toEqual([['take_off_plan', c.local]])
       expect(out.names).toEqual([`coachapp-data-${c.local}.json`])
     })
   })

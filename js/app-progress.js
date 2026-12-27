@@ -2814,7 +2814,7 @@ let _perfExerciseToken = 0
 let _perfProgramToken = 0
 
 // Open blocks come from client_programs; closed ones from client_program_blocks, which is written at
-// the moment an assignment is destroyed (see _archiveAssignmentBlock). Assignments with no start_date
+// the moment an assignment is destroyed (see _takeOffPlan). Assignments with no start_date
 // are excluded — they have no window at all.
 async function _loadProgramBlocks(clientId) {
   const [live, archived] = await Promise.all([

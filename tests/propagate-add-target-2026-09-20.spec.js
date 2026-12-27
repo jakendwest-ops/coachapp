@@ -38,8 +38,8 @@ const installHelpers = () => {
 
 // Tears down a program fixture, verifying every delete actually removed rows the same way cleanup()
 // above holds workout_templates to. client_program_workouts is deleted by cascade, not directly: no app
-// code anywhere deletes it (js/app-programs.js's _removeAssignmentAndClones deletes only client_programs
-// and reads client_program_workouts beforehand, never after), and a direct
+// code anywhere deletes it (take_off_plan() in the database deletes client_programs
+// and lets the cascade take these), and a direct
 // `.delete().eq('client_program_id', cpId)` here left all 4 rows in place — RLS has no DELETE policy for
 // this table; only the FK cascade off client_programs removes it. Deleting client_programs FIRST and
 // then confirming client_program_workouts is empty pins that assumption, so a future schema change that

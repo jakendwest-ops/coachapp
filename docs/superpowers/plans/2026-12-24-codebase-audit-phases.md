@@ -8,7 +8,7 @@ own plain-English plan and Jake's "approved" before it is built; this file only 
 | 1 | Safety and quick fixes | done with v2026.12.11 |
 | 2 | Database blueprint, release speed | done 2026-12-26 |
 | 3 | One safe way to do common jobs | all three steps live with v2026.12.15 |
-| 4 | Saves and deletes as one database step | all five steps live with v2026.12.16; taking a person off a plan is not planned yet |
+| 4 | Saves and deletes as one database step | all five steps live with v2026.12.16; taking a person off a plan is built, not released |
 | 5 | Backups and running it for others | paid backups turned down; the rest not started |
 | 6 | Structure of the code | not started |
 
@@ -59,7 +59,9 @@ keep needing a second try (more than 5 skipped tests already fail it).
 5. Duplicate week and Generate weeks: one request each ([what went wrong before](../../bugs/2026-12-26-adding-weeks-could-stop-half-way.md)), and a logged session
    [keeps its workout](../../bugs/2026-12-26-a-session-started-in-the-plan-editor-loses-its-workout.md) whatever is taken off the plan. In v2026.12.16.
 
-Still several requests, so a dropped signal can leave it half done: taking a person off a plan. No plan for it yet.
+6. Taking a person off a plan: one request ([what went wrong before](../../bugs/2026-12-27-taking-somebody-off-a-plan-could-stop-half-way.md)). Built 2026-12-27, not
+   released: `scripts/add-take-off-plan-rpc-2026-12-27.sql` is on the test database and has to be on the live one first, `TEST_DB_LAYOUT` updated and
+   `types/database.d.ts` regenerated. Phase 4 closes with that release.
 
 ## Phase 5
 

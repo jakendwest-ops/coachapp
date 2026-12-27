@@ -51,7 +51,7 @@ test.describe('Programme block history', () => {
       const { data: cp } = await db.from('client_programs')
         .insert({ client_id: c.id, program_id: prog.id, start_date: '2026-04-01' }).select('id').single()
 
-      const ok = await _removeAssignmentAndClones(cp.id, 'restarted')
+      const ok = (await _takeOffPlan('spec', cp.id, 'restarted')).off
       const { data: blocks } = await db.from('client_program_blocks').select('*').eq('client_id', c.id)
       const { data: live } = await db.from('client_programs').select('id').eq('client_id', c.id)
       return { ok, blocks: blocks || [], liveCount: (live || []).length, progName: prog.name }
@@ -78,7 +78,7 @@ test.describe('Programme block history', () => {
       await db.from('program_phases').insert({ program_id: prog.id, name: 'B1', duration_weeks: 6, order_index: 0 })
       const { data: cp } = await db.from('client_programs')
         .insert({ client_id: c.id, program_id: prog.id, start_date: '2026-01-06' }).select('id').single()
-      await _removeAssignmentAndClones(cp.id, 'program_deleted')
+      await _takeOffPlan('spec', cp.id, 'program_deleted')
       await db.from('programs').delete().eq('id', prog.id)
       const { data: blocks } = await db.from('client_program_blocks').select('program_id, program_name, start_date').eq('client_id', c.id)
       return { blocks: blocks || [] }
@@ -100,7 +100,7 @@ test.describe('Programme block history', () => {
       const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, is_personal: false, name: t + ' stack' }).select('id').single()
       const { data: cp } = await db.from('client_programs')
         .insert({ client_id: c.id, program_id: prog.id, start_date: '2026-02-02' }).select('id').single()
-      await _removeAssignmentAndClones(cp.id, 'restarted')
+      await _takeOffPlan('spec', cp.id, 'restarted')
       await db.from('client_programs').insert({ client_id: c.id, program_id: prog.id, start_date: '2026-05-04' })
       const { data } = await db.from('client_programs').select('id').eq('client_id', c.id).eq('program_id', prog.id)
       return (data || []).length
@@ -108,35 +108,7 @@ test.describe('Programme block history', () => {
     expect(n, 'exactly ONE live assignment per (client, programme), as before').toBe(1)
   })
 
-  // Fail-closed. If the snapshot cannot be written, the assignment must NOT be deleted — losing the
-  // history silently in exchange for a successful-looking removal is the one outcome worse than an error.
-  test('a failed archive ABORTS the removal instead of deleting anyway', async ({ page }) => {
-    await loginAsPT(page)
-    const r = await page.evaluate(async t => {
-      const { data: c } = await db.from('clients').insert({ coach_id: currentUser.id, full_name: t + ' client4' }).select('id').single()
-      const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, is_personal: false, name: t + ' failsafe' }).select('id').single()
-      const { data: cp } = await db.from('client_programs')
-        .insert({ client_id: c.id, program_id: prog.id, start_date: '2026-03-03' }).select('id').single()
-
-      // Self-returning stub that resolves to an error however the query is shaped — deliberately not a
-      // hand-built chain, which would break the moment the insert is reshaped.
-      const realFrom = db.from.bind(db)
-      const failing = new Proxy({}, {
-        get: (_t, prop) => prop === 'then'
-          ? (resolve) => resolve({ data: null, error: { message: 'simulated archive failure' } })
-          : () => failing,
-      })
-      db.from = (tbl) => tbl === 'client_program_blocks' ? failing : realFrom(tbl)
-      let ok
-      try { ok = await _removeAssignmentAndClones(cp.id, 'restarted') } finally { db.from = realFrom }
-
-      const { data: live } = await db.from('client_programs').select('id').eq('id', cp.id)
-      return { ok, stillThere: (live || []).length }
-    }, TAG)
-
-    expect(r.ok, 'the caller must be told it failed — all four treat false as abort').toBe(false)
-    expect(r.stillThere, 'the assignment SURVIVES a failed archive').toBe(1)
-  })
+  // "If the history cannot be written, the assignment stays" is checked on the database function itself: scripts/sql-verify/take-off-plan.verify.mjs.
 
   // GDPR erasure must stay complete despite the table having no DELETE policy.
   test('blocks are erased when their client is', async ({ page }) => {
@@ -146,7 +118,7 @@ test.describe('Programme block history', () => {
       const { data: prog } = await db.from('programs').insert({ coach_id: currentUser.id, is_personal: false, name: t + ' gdpr' }).select('id').single()
       const { data: cp } = await db.from('client_programs')
         .insert({ client_id: c.id, program_id: prog.id, start_date: '2026-06-01' }).select('id').single()
-      await _removeAssignmentAndClones(cp.id, 'removed')
+      await _takeOffPlan('spec', cp.id, 'removed')
       const { data: before } = await db.from('client_program_blocks').select('id').eq('client_id', c.id)
       await db.from('clients').delete().eq('id', c.id)
       const { data: after } = await db.from('client_program_blocks').select('id').eq('client_id', c.id)

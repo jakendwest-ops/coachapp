@@ -687,6 +687,10 @@ if ! node scripts/sql-verify/remove-from-plan.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/remove-from-plan.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "Removing something from a plan (four database functions) does not do what its checks require -- see the lines above."
 fi
+if ! node scripts/sql-verify/take-off-plan.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/take-off-plan.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "Taking a person off a plan (a database function) does not do what its checks require -- see the lines above."
+fi
 if ! node scripts/sql-verify/add-plan-weeks.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/add-plan-weeks.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "Duplicate week / Generate weeks (database functions) do not do what their checks require -- see the lines above."
