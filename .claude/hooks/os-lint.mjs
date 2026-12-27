@@ -31,7 +31,7 @@
 import { readFileSync, readdirSync, existsSync, statSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, openSync, readSync, closeSync, fstatSync } from 'node:fs'
 import { join, relative, dirname } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const HOME     = 'C:/Users/jaken'
@@ -995,6 +995,22 @@ function checkDeferredCriticals () {
 }
 
 // ---------------------------------------------------------------------------
+// The laptop's copy of the live database (docs/runbooks/backups.md). It is taken by a scheduled run with no window, so when it stops nobody sees it:
+// the first sign would be the day a copy is needed. The date is in the file's name (scripts/lib/backup-lock.mjs, copyName; tests-node/backup-lock.test.mjs holds the two together).
+// ---------------------------------------------------------------------------
+const BACKUP_COPIES = process.env.OSLINT_BACKUP_COPIES || join(process.env.COACHAPP_BACKUP_DIR || join(homedir(), 'coachapp-backups'), 'live', 'copies')
+const BACKUP_MAX_DAYS = 3
+function checkBackupAge () {
+  const made = (existsSync(BACKUP_COPIES) ? readdirSync(BACKUP_COPIES) : [])
+    .map(f => /^coachapp-live-(\d{4}-\d\d-\d\d)T(\d\d)(\d\d)(\d\d)Z\.locked$/.exec(f)).filter(Boolean)
+    .map(m => Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`)).filter(t => t <= now + DAY)
+  if (!made.length) return warn('backup-age', 'there is no copy of the live database on this computer: node scripts/backup.mjs setup (docs/runbooks/backups.md)')
+  const days = (now - Math.max(...made)) / DAY
+  if (days > BACKUP_MAX_DAYS) return warn('backup-age', `the newest copy of the live database is ${Math.floor(days)} days old. Why: the end of coachapp-backups/live/log.txt. Now: node scripts/backup.mjs copy`)
+  ok('backup-age', `a copy of the live database, ${Math.floor(days * 24)} hours old`)
+}
+
+// ---------------------------------------------------------------------------
 // 8b. Ledger status drift — the row's TEXT says the bug is fixed, but its STATUS cell still
 //     says "open". Two representations of one fact, and until 2026-08-09 nothing made them agree.
 //
@@ -1616,6 +1632,13 @@ function runSelfTest () {
     { check: 'deferred-criticals', expect: 'deferred — carried on purpose, still live',
       env: { OSLINT_BUGS: bugDir('defcrit', '2026-08-11-probe-critical.md',
         '---\nid: 2026-08-11-probe-critical\nstatus: deferred\npriority: critical\nreported: 2026-08-11\nstatus_detail: "probe"\n---\n\n# probe\n') } },
+    // Two failures: no copy at all, and one that is too old (a half-written .part and a test copy beside it must not count)
+    { check: 'backup-age', name: 'backup-age/none', expect: 'there is no copy of the live database', env: { OSLINT_BACKUP_COPIES: join(root, 'no-copies') } },
+    { check: 'backup-age', name: 'backup-age/old', expect: 'the newest copy of the live database is 4 days old',
+      env: { OSLINT_BACKUP_COPIES: (() => { const d = join(root, 'copies'); mkdirSync(d, { recursive: true })
+        const at = days => new Date(Date.now() - days * 86400000 - 3600000).toISOString().slice(0, 19).replace(/:/g, '')
+        for (const f of [`live-${at(4)}Z.locked`, `live-${at(9)}Z.locked`, `live-${at(0)}Z.locked.part`, `test-${at(0)}Z.locked`]) writeFileSync(join(d, `coachapp-${f}`), 'x')
+        return d })() } },
     { check: 'doc-obligations', name: 'doc-obligations/critical-md', expect: 'append-only and tracks recurring security patterns',
       env: { OSLINT_CRITICAL: criticalOlderThanBug(),
              OSLINT_BUGS: join(root, 'critbugs', 'bugs'),
@@ -2115,6 +2138,7 @@ checkStaleBugs()
 checkClosureCandidates()
 checkConfirmationQueue()
 checkDeferredCriticals()
+checkBackupAge()
 checkLedgerStatusDrift()
 checkContextBudget()
 checkRitualBudget()

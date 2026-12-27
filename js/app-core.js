@@ -10,7 +10,7 @@ const _initialHash = window.location.hash
 // these two disagree is BLOCKED. Until then this paragraph was the only thing holding the invariant,
 // and its failure mode is silent — _needsConsent() re-prompts only on a version mismatch, so a
 // policy edit without a bump leaves everyone consented to a text they never saw, with no symptom.
-const PRIVACY_POLICY_VERSION = '2026-10-31'
+const PRIVACY_POLICY_VERSION = '2026-12-27'
 const PRIVACY_POLICY_URL = 'privacy-policy.html'
 
 // The owner's account — the single definition. Until 2026-08-25 this literal was pasted at THREE

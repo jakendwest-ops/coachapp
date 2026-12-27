@@ -5,8 +5,9 @@ Append-only, newest first: significant, hard-to-reverse choices, one line each. 
 
 ---
 
+**2026-12-27** — The free backup: a daily copy on Jake's laptop, locked with a key the laptop cannot open ([backups](runbooks/backups.md)). Rejected: one shared key (the daily run could then open every copy); a copy in OneDrive; deleting old copies by the laptop's own clock.
 **2026-12-26** — Who may put somebody on a plan is a trigger on `client_programs`. Rejected: an access rule (endless recursion with `programs`).
-**2026-12-26** — No paid Supabase plan, so [no backups](runbooks/backups.md) yet. Rejected: Pro.
+**2026-12-26** — No paid Supabase plan. Rejected: Pro.
 **2026-12-26** — No smoke run on a push: the full suite already ran on every one that changed the app.
 **2026-12-26** — Generate weeks: the app works out the sets and the database writes them, refusing if Week 1 changed meanwhile. Rejected: the weekly maths a second time in SQL.
 **2026-12-25** — A rule several screens ask lives in one function, and `scripts/single-source.json` refuses a second copy. Rejected: sharing whole queries (the checks read owner and row limit where a query is written).

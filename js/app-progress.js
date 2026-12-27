@@ -4746,7 +4746,7 @@ async function renderSettings(el) {
           <h2 class="section-title">Data &amp; privacy</h2>
         </div>
         <div class="card-body" style="padding:12px 20px 20px;display:flex;flex-direction:column;gap:10px">
-          <p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 4px">Your data is stored in the EU under UK GDPR. You can download a copy or permanently delete your account at any time.</p>
+          <p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 4px">Your data is stored in the EU under UK GDPR, with an encrypted backup in the UK. You can download a copy or permanently delete your account at any time.</p>
           <button onclick="downloadMyData()" style="background:none;border:1px solid var(--border);color:var(--text);padding:8px 18px;border-radius:var(--radius-sm, 8px);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer;text-align:left">Download my data</button>
           <button onclick="deleteAccount()" style="background:none;border:1px solid #ef4444;color:var(--danger-text);padding:8px 18px;border-radius:var(--radius-sm, 8px);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer;text-align:left">Delete account</button>
           <a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener" id="settings-privacy-link" style="font-size:var(--text-base, 13px);color:var(--accent, #6366f1);font-weight:600;text-decoration:none">Read the Privacy Policy →</a>

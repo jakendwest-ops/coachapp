@@ -29,4 +29,5 @@ export const MUTATIONS = {
   m23: { why: 'the scheduled jobs are not compared', pairs: [["to_regclass('cron.job') is not null", 'false']] },
   m24: { why: 'a missing column default goes unnoticed', pairs: [["a.attnotnull, pg_get_expr(d.adbin, d.adrelid))", 'a.attnotnull)']] },
   m25: { why: 'a login whose email is no longer confirmed goes unnoticed', pairs: [[', email_confirmed_at is not null)', ')']] },
+  m26: { why: 'a login that lost its way to sign in goes unnoticed', pairs: [["concat_ws('|', id, user_id, provider, provider_id)", "'x'::text"], ['from auth.identities$q$', 'from auth.users$q$']] },
 }

@@ -27,7 +27,7 @@ Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh`
 
 ## Raised but deliberately deprioritized (Jake, 2026-07-11)
 
-- Untried for real: the error-monitoring card on real data, a backup restore, invite email to a non-Jake address.
+- Untried for real: the error-monitoring card on real data, a restore into Supabase, invite email to a non-Jake address.
 - **The API's silent 200-row cap:** `checks.sh` rule 9n refuses new unbounded reads; still open:
   [the row](bugs/2026-09-21-remaining-unbounded-reads-of-growing-tables-are-named-not-fixed.md).
 

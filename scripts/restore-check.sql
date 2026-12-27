@@ -1,4 +1,4 @@
--- RESTORE CHECK. Run this whole file on the live database AND on a restored copy (in Supabase: the SQL editor), then compare the two answers.
+-- RESTORE CHECK. `node scripts/backup.mjs try` asks it of the original and of the restored copy. By hand: run it on both and compare the two answers.
 -- How and when: docs/runbooks/backups.md. Proved locally by scripts/sql-verify/restore-check.verify.mjs.
 --
 -- READ-ONLY: one SELECT. It changes nothing, and it never shows a name, an email or a measurement: only counts and fingerprints.
@@ -21,6 +21,10 @@ with settings as materialized (
   union all
   -- Not the whole row: signing in changes the "last signed in" time, which would look like a difference
   select 'logins', $q$select concat_ws('|', id, email, encrypted_password, email_confirmed_at is not null) as fact from auth.users$q$
+  union all
+  -- how each login signs in; without its line here a login cannot be used
+  select 'ways to sign in', $q$select concat_ws('|', id, user_id, provider, provider_id) as fact from auth.identities$q$
+   where to_regclass('auth.identities') is not null
   union all
   select 'file list', $q$select concat_ws('|', id, bucket_id, name) as fact from storage.objects$q$
   union all

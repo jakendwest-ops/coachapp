@@ -2,7 +2,7 @@
 // same answer for the same data loaded in another order, a different answer for each kind of loss, shows no personal value, and changes nothing.
 //
 //   node scripts/sql-verify/restore-check.verify.mjs [path-to-schema.sql]
-//   MUTATE=m1..m25 node scripts/sql-verify/restore-check.verify.mjs        (one deliberate breakage; see restore-check.mutations.mjs)
+//   MUTATE=m1..m26 node scripts/sql-verify/restore-check.verify.mjs        (one deliberate breakage; see restore-check.mutations.mjs)
 //
 // WHAT A PASS DOES NOT PROVE: that a Supabase backup restores. Only the real try in docs/runbooks/backups.md does. PGlite is not the live engine.
 import { readFileSync } from 'node:fs'
@@ -22,6 +22,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const NAME = 'Ann Made', EMAIL = 'x@y.test'      // short: a fingerprint is cut to 12 characters, so a longer value could leak and not be recognised
 const ROWS = [1, 2, 3].flatMap(n => [
   `insert into auth.users (id, email, encrypted_password, email_confirmed_at, last_sign_in_at) values ('${id(n)}', '${n}${EMAIL}', 'hash${n}', '2026-01-01', '2026-01-01')`,
+  `insert into auth.identities (id, user_id, provider, provider_id) values ('${id(40 + n)}', '${id(n)}', 'email', '${id(n)}')`,
   `insert into public.clients (id, user_id, full_name, email, created_at, updated_at) values ('${id(10 + n)}', '${id(n)}', '${NAME} ${n}', '${n}${EMAIL}', '2026-01-0${n}', '2026-01-0${n}')`,
   `insert into public.weight_logs (id, client_id, date, weight_kg, created_at) values ('${id(20 + n)}', '${id(10 + n)}', '2026-01-0${n}', ${80 + n}, '2026-01-0${n}')`,
   `insert into storage.objects (id, bucket_id, name) values ('${id(30 + n)}', 'logos', '${id(n)}/logo${n}.png')`,
@@ -33,6 +34,7 @@ async function database (rows) {
   const built = await replayBlueprint(h.db, blueprint)
   if (!built.applied) { console.log('  FAIL: the blueprint did not replay:', built.why); process.exit(1) }
   await h.db.exec(`alter table auth.users add column if not exists encrypted_password text, add column if not exists email_confirmed_at timestamptz, add column if not exists last_sign_in_at timestamptz;
+    create table if not exists auth.identities (id uuid primary key, user_id uuid, provider text, provider_id text);
     create schema if not exists cron; create table if not exists cron.job (jobname text, schedule text, command text, active boolean); insert into cron.job values ('nightly', '0 3 * * *', 'select 1', true); set session_replication_role = replica;`)
   for (const r of rows) await h.db.exec(r)
   await h.db.exec('set session_replication_role = origin;')
@@ -71,6 +73,7 @@ await notices('a changed value with the same number of rows is noticed', `update
 await notices('a missing login is noticed', `delete from auth.users where id = '${id(1)}'`, ['logins'])
 await notices('a lost password is noticed', `update auth.users set encrypted_password = 'other' where id = '${id(1)}'`, ['logins'])
 await notices('signing in is NOT reported as a difference', `update auth.users set last_sign_in_at = now()`, [])
+await notices('a login that lost its way to sign in is noticed', `delete from auth.identities where user_id = '${id(1)}'`, ['ways to sign in'])
 await notices('a missing file entry is noticed', `update storage.objects set name = 'elsewhere' where id = '${id(31)}'`, ['file list'])
 await notices('a table with security switched off is noticed', `alter table public.weight_logs disable row level security`, ['tables with security switched on'])
 const rule = (await db.query(`select policyname from pg_policies where schemaname = 'public' and tablename = 'weight_logs' limit 1`)).rows[0].policyname
