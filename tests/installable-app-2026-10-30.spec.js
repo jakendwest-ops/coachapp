@@ -71,7 +71,7 @@ test.describe('Installable app: manifest, icons, iPhone tags', () => {
     await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'black')
   })
 
-  test('the app registers no service worker (step 1 is install only; caching would risk old code after a release)', async ({ page }) => {
+  test('on this computer the app keeps no copy of itself, so an edited file is never answered by an old one (tests/no-signal-2026-12-27.spec.js covers the copy)', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('#auth-screen, #app-shell', { state: 'attached' })
     const regs = await page.evaluate(async () => (navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0))

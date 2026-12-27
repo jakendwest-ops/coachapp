@@ -147,7 +147,7 @@ test.describe('solo_only — locked personal-only account (2026-07-24)', () => {
   // solo_only one, the full coach nav/dashboard shell. showApp now fails closed instead.
   test('showApp shows a retry state instead of defaulting to the coach dashboard on a failed profile fetch', async ({ page }) => {
     await loginAsPT(page)
-    const guarded = await page.evaluate(() => /if \(!currentProfile\) \{/.test(showApp.toString()))
+    const guarded = await page.evaluate(() => /if \(!currentProfile\) \{/.test(_showApp.toString()))      // showApp only wraps it (2026-12-27)
     expect(guarded, 'showApp must check for a missing currentProfile before applying any role default').toBe(true)
   })
 })

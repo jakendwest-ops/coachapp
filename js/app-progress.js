@@ -382,14 +382,14 @@ async function save1RM(clientId, existingId = null) {
   }
   const row = { client_id: clientId, exercise_id: exerciseId, exercise_name: picked.name, one_rm_kg: weight, recorded_at: date }
   let error
-  if (existingId) {
+  if (!existingId) {
+    ;({ error } = await dbq('save1RM:insert', db.from('client_1rms').insert(row)))
+  } else {
     // .eq('client_id', clientId) as well as the row id: the guard above verifies clientId, so the
     // write MUST be keyed on the same fact it verified. Without it the guard is decorative here —
     // pass your own clientId, target someone else's row id. Found by pre-push review 2026-08-22.
     const res = await dbq('save1RM:update', db.from('client_1rms').update(row).eq('id', existingId).eq('client_id', clientId).select('id'))
     error = res.error || _noRowChanged('save1RM', res.data)
-  } else {
-    ;({ error } = await dbq('save1RM:insert', db.from('client_1rms').insert(row)))
   }
   if (error) { errEl.textContent = 'Save failed — try again'; return }
   document.getElementById('modal-1rm')?.remove()
@@ -1062,7 +1062,7 @@ async function sendClientInvite(clientId, email) {
 
   const { data: { session } } = await db.auth.getSession()
 
-  const res = await fetch(`https://avilxuiacmtgeoxxhfhc.supabase.co/functions/v1/invite-client`, {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/invite-client`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1409,8 +1409,19 @@ if (_initialHash.includes('type=invite')) {
 }
 
 let _appLoaded = false
+// With no signal there is no point in waiting for the sign-in library, which tries for about 26 seconds. With a bad one, eight seconds is enough.
+if (!/type=(invite|recovery)/.test(_initialHash)) {
+  if (navigator.onLine === false) _openWithoutAccount()
+  else setTimeout(() => {
+    if (currentProfile || document.getElementById('no-signal') || document.getElementById('consent-gate-modal')) return
+    if (_openingFor && !_unfinishedDrafts().length) return      // still being read, slowly, and there is no workout to offer meanwhile
+    _openWithoutAccount()
+  }, 8000)
+}
 db.auth.onAuthStateChange((event, session) => {
   log.info('auth', `state change: ${event}`, { userId: session?.user?.id ?? null })
+  // Nobody, although this phone still holds a sign-in: it could not be renewed without signal. See _storedUser.
+  if (event === 'INITIAL_SESSION' && !session && !/type=(invite|recovery)/.test(_initialHash) && _openWithoutAccount()) return
   currentUser = session?.user ?? null
 
   // A recovery link ESTABLISHES A SESSION, so without these two guards `currentUser` is set and the
@@ -1429,7 +1440,7 @@ db.auth.onAuthStateChange((event, session) => {
     if (!_appLoaded) {
       _appLoaded = true
       showApp()
-    }
+    } else if (event === 'TOKEN_REFRESHED') _openAppAgain()      // the sign-in was renewed: if the account could not be read before, it can be now
   } else {
     _appLoaded = false
     // Error capture is per session: off until the next user passes the consent gate, and the de-dupe set is
@@ -4951,7 +4962,7 @@ async function inviteSoloUser() {
 
   const { data: { session } } = await db.auth.getSession()
 
-  const res = await fetch(`https://avilxuiacmtgeoxxhfhc.supabase.co/functions/v1/invite-solo-user`, {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/invite-solo-user`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

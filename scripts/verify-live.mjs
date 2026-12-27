@@ -21,7 +21,7 @@ import https from 'node:https'
 
 const DEFAULT_BASE = 'https://jakendwest-ops.github.io/coachapp'
 // Served files that index.html does not reference (reached from JS or from the consent text), included only if the tag has them.
-const EXTRA_FILES = ['privacy-policy.html', '404.html']
+const EXTRA_FILES = ['privacy-policy.html', '404.html', 'sw.js']
 
 // index.html + every LOCAL file it loads, query strings and fragments stripped, in first-seen order. Third-party URLs are not ours to compare.
 export function appFiles (indexHtml) {

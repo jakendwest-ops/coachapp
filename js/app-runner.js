@@ -205,7 +205,9 @@ function _saveRunnerDraft() {
   if (!_runner) return
   // Never write over another account's unsaved workout (the key is per client, not per person). launchRunner refuses to
   // start in that case; this is the backstop for any other route to a runner.
-  if (_foreignPendingDraft(_runner.clientId)) { log.warn('_saveRunnerDraft', "another account's unsaved workout holds this draft slot — not overwritten", { clientId: _runner.clientId }); return }
+  if (_foreignPendingDraft(_runner.clientId, _runner.userId || currentUser?.id)) { log.warn('_saveRunnerDraft', "another account's unsaved workout holds this draft slot — not overwritten", { clientId: _runner.clientId }); return }
+  // Whose workout it is, fixed when it starts: a sign-in that ends mid-workout must not leave it with no owner, which hides it from everybody.
+  _runner.userId = _runner.userId || currentUser?.id || null
   try {
     const draft = {
       clientId: _runner.clientId,
@@ -222,11 +224,12 @@ function _saveRunnerDraft() {
       pendingSave: _runner.pendingSave || null,
       // A write was actually sent: from here the workout's sets are locked (see backToRunnerFromFinish).
       saveWritesStarted: !!_runner.saveWritesStarted,
-      userId: currentUser?.id || null,
+      userId: _runner.userId,
       // What was typed on the finish screen, so a retry days later saves THAT name and those notes (not the start name).
       finishNotes: _runner.finishNotes || '',
       // A coach's unsaved workout for a client is named for that client on the bar (display only, never logged).
       clientName: _runner.clientName || null,
+      units: /** @type {any} */ (window)._unitPrefs || null,      // a workout carried on without signal has no profile to read them from
       savedAt: Date.now()
     }
     localStorage.setItem(_runnerDraftKey(_runner.clientId), JSON.stringify(draft))
@@ -237,7 +240,8 @@ function _saveRunnerDraft() {
   }
 }
 
-function _loadRunnerDraft(clientId) {
+/** @param {string} clientId  @param {{ empty?: boolean }} [opts] empty: a workout with nothing ticked yet counts too (without signal it cannot be started again) */
+function _loadRunnerDraft(clientId, { empty = false } = {}) {
   try {
     const raw = localStorage.getItem(_runnerDraftKey(clientId))
     if (!raw) return null
@@ -260,7 +264,7 @@ function _loadRunnerDraft(clientId) {
     // an empty draft (e.g. the runner was opened then immediately backed out of) offers nothing
     // over just starting fresh.
     const hasProgress = (draft.exercises || []).some(ex => ex.loggedSets?.length || ex.tableRows?.some(r => r.done))
-    if (!hasProgress) { localStorage.removeItem(_runnerDraftKey(clientId)); return null }
+    if (!hasProgress && !empty) { localStorage.removeItem(_runnerDraftKey(clientId)); return null }
     return draft
   } catch (e) {
     log.error('_loadRunnerDraft', 'failed to parse draft', e)
@@ -275,10 +279,11 @@ function _clearRunnerDraft(clientId) {
 
 // True when this client's draft slot holds ANOTHER account's unsaved workout that has not expired (R4a). Read raw:
 // _loadRunnerDraft hides such a draft, and "hidden" must not be mistaken for "free to overwrite".
-function _foreignPendingDraft(clientId) {
+/** @param {string} clientId  @param {string|undefined} [me] whose slot it would be: the signed-in person, or the owner of the workout being written */
+function _foreignPendingDraft(clientId, me = currentUser?.id) {
   try {
     const d = JSON.parse(localStorage.getItem(_runnerDraftKey(clientId)) || 'null')
-    return _isPendingDraft(d) && !!d.userId && d.userId !== currentUser?.id && (Date.now() - d.savedAt) < PENDING_SAVE_DAYS * 86400000
+    return _isPendingDraft(d) && !!d.userId && d.userId !== me && (Date.now() - d.savedAt) < PENDING_SAVE_DAYS * 86400000
   } catch (e) { return false }
 }
 
@@ -444,10 +449,18 @@ function _pendingSaveDrafts({ anyUser = false } = {}) {
   return out.sort((a, b) => b.savedAt - a.savedAt)
 }
 
+// Today's workouts on this phone that were started and not finished, for the page shown without signal. Only the signed-in person's: a draft without a
+// name on it (from before 2026-10-29) or with somebody else's is not offered.
+function _unfinishedDrafts() {
+  const ids = Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).map(k => k.slice('_runnerDraft_'.length))
+  return ids.map(id => _loadRunnerDraft(id, { empty: true })).filter(d => d && !_isPendingDraft(d) && !!d.userId && d.userId === currentUser?.id && !!d.exercises?.length)
+}
+
 // The "Workout not saved" bar: on every page while such a workout exists and no runner is open. A page-level element, not
 // part of any render, so a page repaint cannot wipe it. Retry reopens the workout on its finish screen (never a silent
 // background write); Discard asks, then removes it.
 function _refreshPendingSaveBar() {
+  if (document.getElementById('no-signal')) _drawNoSignal()      // a workout was opened, dropped or saved: that page lists them
   const old = document.getElementById('pending-save-bar')
   // A master account shows each unsaved workout in the view it belongs to - its own record's in that record's view (Personal,
   // or its client view), a real client's in the coach view - so Retry reopens it, and a successful save returns, in the
@@ -482,7 +495,7 @@ async function discardPendingSave(clientId) {
   const d = _loadRunnerDraft(clientId)
   // Gone, or not this person's (the slot may now hold another account's workout): clear nothing, just redraw the bar.
   if (!d) { _refreshPendingSaveBar(); return }
-  if (d.saveLogId && !(await _discardPartialSave(d.saveLogId))) return
+  if (d.saveLogId && d.saveWritesStarted && !(await _discardPartialSave(d.saveLogId))) return
   _clearRunnerDraft(clientId)
   _refreshPendingSaveBar()
 }
@@ -492,6 +505,7 @@ window.addEventListener('online', () => {
   if (_runner?.pendingSave) showToast("You're back online — tap Save to save your workout.", 'info', 5000)
   else if (!_runner && _pendingSaveDrafts().length) showToast("You're back online — tap Retry to save your workout.", 'info', 5000)
   _refreshPendingSaveBar()
+  if (currentProfile) _retryLastSessions()      // otherwise when the account has loaded (_showApp)
 })
 
 function _startRunnerDraftSafetyNet() {
@@ -503,16 +517,19 @@ function _stopRunnerDraftSafetyNet() {
   _runnerDraftSafetyNetInterval = clearTimer(_runnerDraftSafetyNetInterval)
 }
 
+// Asked again when the button is tapped, not only when it is drawn: on a shared phone somebody else can have signed in since. A coach may still take over
+// a client's unfinished workout, by starting that client's workout (launchRunner), which says whose it is.
+const _someoneElses = draft => !!draft.userId && draft.userId !== currentUser?.id
 // Offered where someone lands after the page reloaded mid-session, so an unfinished workout is not hidden until they happen to press Start.
 function _runnerResumeBannerHtml(clientId) {
   const draft = clientId ? _loadRunnerDraft(clientId) : null
   // Not another person's workout on a shared browser, and not a failed save, which has its own Retry bar.
-  if (!draft || _isPendingDraft(draft) || (draft.userId && draft.userId !== currentUser?.id)) return ''
+  if (!draft || _isPendingDraft(draft) || _someoneElses(draft)) return ''
   return `<button type="button" class="dash-card dash-resume" id="runner-resume-banner" onclick="_resumeFromBanner('${escapeAttr(clientId)}')">You have a workout in progress. Tap to resume.</button>`
 }
 function _resumeFromBanner(clientId) {
   const draft = _loadRunnerDraft(clientId)
-  if (draft) _showRunnerResumeModal(clientId, draft, { fromBanner: true })
+  if (draft && !_someoneElses(draft)) _showRunnerResumeModal(clientId, draft, { fromBanner: true })
   else document.getElementById('runner-resume-banner')?.remove()
 }
 
@@ -547,17 +564,21 @@ function _showRunnerResumeModal(clientId, draft, { fromBanner = false } = {}) {
   mountModal(overlay)
 }
 
-async function _resumeRunnerFromDraft(clientId) {
+async function _resumeRunnerFromDraft(clientId, opts = {}) {
   // The "Resume" tap is itself a valid user gesture -- unlock here too, same as
   // _startFreshRunner does, or a resumed session's rest-timer beeps can silently
   // never fire on iOS Safari / strict-autoplay Chrome. Found by multi-agent review 2026-07-10.
   _unlockAudio()
   document.getElementById('runner-resume-modal')?.remove()
-  const draft = _loadRunnerDraft(clientId)
+  const draft = _loadRunnerDraft(clientId, opts)
+  // From the page shown without signal, where a name on the draft is required (_unfinishedDrafts).
+  if (draft && (opts.empty || !currentProfile) && (!draft.userId || _someoneElses(draft))) { _refreshPendingSaveBar(); return }
   if (!draft) {      // vanished between modal open and tap
     if (_foreignPendingDraft(clientId)) { _refuseOverForeignDraft(); return }
+    if (!currentProfile) { _drawNoSignal(); return }      // no account, so no workout to start afresh
     await _startFreshRunner(clientId); return
   }
+  if (!currentProfile && draft.units) /** @type {any} */ (window)._unitPrefs = _unitPrefsFrom(draft.units.weight, draft.units.jumpHeight, draft.units.cardioDistance)
   window._fakeRsTemplate = null; window._fakeRsName = null      // the start this draft blocked is abandoned: it must not leak into the next one
   _runner = {
     clientId: draft.clientId, name: draft.name, date: draft.date, exercises: draft.exercises,
@@ -569,7 +590,8 @@ async function _resumeRunnerFromDraft(clientId) {
     pendingSave: _isPendingDraft(draft) ? (draft.pendingSave || { since: draft.savedAt }) : null,
     saveWritesStarted: !!draft.saveWritesStarted,
     finishNotes: draft.finishNotes || '',
-    clientName: draft.clientName || null
+    clientName: draft.clientName || null,
+    userId: currentUser?.id || draft.userId || null      // whoever carries it on (a coach may take over a client's unfinished one)
   }
   _refreshPendingSaveBar()
   renderRunner()
@@ -585,7 +607,7 @@ async function _discardRunnerDraftAndStartFresh(clientId) {
   const draft = _loadRunnerDraft(clientId)
   if (!draft && _foreignPendingDraft(clientId)) { _refuseOverForeignDraft(); return }      // not this person's to discard
   if (_refuseMissingStart()) return      // before anything is thrown away
-  if (_isPendingDraft(draft) && draft.saveLogId && !(await _discardPartialSave(draft.saveLogId))) return
+  if (_isPendingDraft(draft) && draft.saveLogId && draft.saveWritesStarted && !(await _discardPartialSave(draft.saveLogId))) return
   _clearRunnerDraft(clientId)
   await _startFreshRunner(clientId)
 }
@@ -615,11 +637,12 @@ async function fetchRunnerLastSession(exName, exerciseId) {
   // sessions on one day are ordered); ten occurrences are read per match so one that holds no sets can be skipped. For a coach, solo or master account row-level security does NOT separate one
   // client from another under the same coach, so the client filter is the wall, and every returned row's client is checked against it as well.
   const cols = 'id, log_id, exercise_id, workout_logs!inner(date, created_at, client_id), workout_log_sets(set_number, weight_kg, reps_achieved, height_cm, distance_m, effort_value, effort_type, phase)'
+  let failed = false
   const newest = async (col, val) => {
     const { data, error } = await db.from('workout_log_exercises').select(cols)
       .eq('workout_logs.client_id', cid).eq(col, val)
       .order('workout_logs(date)', { ascending: false }).order('workout_logs(created_at)', { ascending: false }).limit(10)
-    if (error) log.warn('fetchRunnerLastSession', 'last-session read failed', { code: error.code })   // warn, not error: error toasts, and this is a background read
+    if (error) { failed = true; log.warn('fetchRunnerLastSession', 'last-session read failed', { code: error.code }) }   // warn, not error: error toasts, and this is a background read
     return (data || []).filter(r => r.workout_logs?.client_id === cid)
   }
   const [byId, byName] = await Promise.all([exerciseId ? newest('exercise_id', exerciseId) : [], newest('exercise_name', exName)])
@@ -629,6 +652,7 @@ async function fetchRunnerLastSession(exName, exerciseId) {
     .sort((a, b) => String(b.workout_logs.date).localeCompare(String(a.workout_logs.date)) || String(b.workout_logs.created_at || '').localeCompare(String(a.workout_logs.created_at || '')))
   // lastSessionDone: this exercise's read has SETTLED (found or not). A null entry alone cannot say so: it is also null in flight.
   const settle = () => { rn.lastSessionDone = rn.lastSessionDone || {}; rn.lastSessionDone[exName] = true }
+  if (failed && !exRows.length) (rn.lastSessionFailed = rn.lastSessionFailed || new Set()).add(exName)      // asked again when signal is back
   if (!exRows.length) { rn.lastSession[exName] = null; settle(); renderRunnerLastSession(exName); return }
 
   // A jump set can be logged with height_cm/distance_m set and reps_achieved (contacts) still
@@ -650,6 +674,17 @@ async function fetchRunnerLastSession(exName, exerciseId) {
   rn.lastSession[exName] = null
   settle()
   renderRunnerLastSession(exName)
+}
+
+// The last-time numbers that could not be read are asked for again: now for the exercise on screen, on opening it for the others.
+function _retryLastSessions() {
+  const names = _runner?.lastSessionFailed
+  if (!names?.size) return
+  _runner.lastSessionFailed = null
+  for (const n of names) { delete _runner.lastSession[n]; delete _runner.lastSessionDone?.[n] }
+  const ex = _runner.exercises[_runner.exIdx]
+  // Not while a number is being typed: the answer redraws the screen, which would close the keyboard. The next redraw asks.
+  if (ex && names.has(ex.name) && !document.activeElement?.closest?.('#workout-runner input, #workout-runner textarea')) fetchRunnerLastSession(ex.name, ex.exerciseId)
 }
 
 function renderRunnerLastSession(exName) {
@@ -4461,7 +4496,8 @@ async function confirmDiscardRunner() {
   if (/** @type {HTMLButtonElement|null} */ (document.querySelector('#workout-runner button[onclick="saveRunnerSession()"]'))?.disabled) { showToast('Saving — wait for it to finish before discarding.', 'warn', 4000); return }
   if (!(await confirmDialog('Discard this workout? Everything logged will be lost — this cannot be undone.', { title: 'Discard workout?', confirmLabel: 'Discard', danger: true }))) return
   // A failed save may have left part of the session on the server; discarding the workout removes that too (R4a).
-  if (_runner?.saveLogId && !(await _discardPartialSave(_runner.saveLogId))) return
+  // Nothing was sent (Save pressed with no signal): nothing to remove, and no signal needed to say so.
+  if (_runner?.saveLogId && _runner.saveWritesStarted && !(await _discardPartialSave(_runner.saveLogId))) return
   discardRunner()
 }
 
@@ -4612,11 +4648,15 @@ async function saveRunnerSession() {
     if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save workout' }
     showToast(msg, 'error', 7000)
   }
+  // The phone knows it has no signal: say so now. Asking anyway waits for the sign-in library to give up, which can take half a minute.
+  // A sign-in that could not be renewed is the same thing: the save would be refused as a stranger's, and say this is not their client.
+  if (navigator.onLine === false || await _signInOutOfReach()) { log.warn('saveRunnerSession', 'no signal — workout kept on this device', { logId }); _keepUnsaved(_saveFailMessage({ error: { message: 'offline' } })); return }
   const { data: clientRecord, error: clientErr } = await db.from('clients').select('coach_id, full_name').eq('id', clientId).maybeSingle()
   if (clientErr && _isNetworkError(clientErr)) { log.warn('saveRunnerSession', 'no connection — workout kept on this device', { logId }); _keepUnsaved(_saveFailMessage({ error: clientErr })); return }
   if (!clientRecord || !(await _verifyClientAccess('saveRunnerSession', clientId))) {
     if (!clientRecord) log.error('saveRunnerSession', 'client ownership could not be verified — refusing to save', clientErr)
-    _keepUnsaved('Could not verify this client — your workout is kept on this phone. Refresh and try again.')
+    _keepUnsaved(currentUser ? 'Could not verify this client — your workout is kept on this phone. Refresh and try again.'
+      : 'You have been signed out. Your workout is kept on this phone: open the app again, sign in, and tap Retry.')
     return
   }
   const coachId = clientRecord.coach_id || currentUser.id
@@ -4811,6 +4851,7 @@ async function _askAboutNewOneRMs(clientId, candidates) {
 }
 
 function _afterRunnerSave(clientId) {
+  if (!currentProfile) { _openAppAgain(); return }      // carried on without signal, saved with it, and the account has not loaded yet
   // By whose session it was, not by role (R4a review): a master account can retry a client's unsaved workout from its
   // Personal view, or its own from the coach view.
   if (currentProfile?.role === 'client' || currentProfile?.role === 'solo' || clientId === _win._soloClientId) navigate('workouts')

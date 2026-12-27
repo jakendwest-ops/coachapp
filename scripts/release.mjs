@@ -62,7 +62,7 @@ const RECEIPT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 // them after the run or the review must invalidate both, as a js/ change does.
 const CODE_PATHS = ['js', 'css', 'tests', 'tests-node', 'scripts',
                     'index.html', 'playwright.config.js', 'package.json', 'package-lock.json',
-                    'manifest.webmanifest', 'icons', 'privacy-policy.html', '404.html', '.claude/launch.json']
+                    'manifest.webmanifest', 'icons', 'privacy-policy.html', '404.html', '.claude/launch.json', 'sw.js']
 const REVIEW_MARKER = join(homedir(), '.claude', 'state', 'review-ran')
 
 const version = process.argv[2]

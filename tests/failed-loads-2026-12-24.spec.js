@@ -234,7 +234,7 @@ test('an account whose other views could not be read asks to retry, and does not
   await page.evaluate(() => navigate('calendar'))      // not 'programs': from an open plan that steps Back to the list, which this made-up history does not have
   await expect(page.locator('#main-content')).toContainText(`Couldn't load your account`)
   await page.unroute(lookups)
-  await page.locator('#main-content a', { hasText: 'Retry' }).click()
+  await page.locator('#main-content').getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('#main-content h1').first()).toBeVisible({ timeout: 20000 })
   await expect(page.locator('#main-content')).not.toContainText(`Couldn't load your account`)
 })

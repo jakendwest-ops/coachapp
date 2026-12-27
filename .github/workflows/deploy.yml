@@ -131,7 +131,7 @@ jobs:
       - name: Assemble the site (app files only)
         run: |
           mkdir _site
-          cp index.html 404.html privacy-policy.html manifest.webmanifest _site/
+          cp index.html 404.html privacy-policy.html manifest.webmanifest sw.js _site/
           cp -r css js icons fonts _site/
       # The same file list verify-live.mjs compares after a release: index.html, every local file it loads, the manifest's icons,
       # and every url() in a stylesheet it loads (the self-hosted font, 2026-12-11).
@@ -143,7 +143,7 @@ jobs:
           const files = appFiles(readFileSync('_site/index.html', 'utf8'))
           for (const mf of files.filter(p => p.endsWith('.webmanifest'))) files.push(...manifestIcons(readFileSync('_site/' + mf, 'utf8'), mf))
           for (const css of files.filter(p => p.endsWith('.css'))) files.push(...cssUrls(readFileSync('_site/' + css, 'utf8'), css))
-          files.push('privacy-policy.html', '404.html')
+          files.push('privacy-policy.html', '404.html', 'sw.js')
           const all = [...new Set(files)]
           const missing = all.filter(p => !existsSync('_site/' + p))
           if (missing.length) { console.log('::error::Not in the published site: ' + missing.join(', ')); process.exit(1) }

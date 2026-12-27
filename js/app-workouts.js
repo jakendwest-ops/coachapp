@@ -4263,6 +4263,8 @@ async function _openExercisePicker(coachId, onPick) {
   if (document.getElementById('exercise-picker-modal')) return
   // Resolved below if it is a promise. _createExerciseFromPicker reads _exercisePickerState.coachId,
   // so the state must end up holding the VALUE, never the promise.
+  // Without the account it is not known whose library to show, and a new exercise would be filed in the wrong one (a workout carried on without signal).
+  if (!currentProfile) { showToast('Choosing an exercise needs signal. Try again in a moment.', 'warn', 4000); _signalIsBack(); return }
   _exercisePickerState = { coachId: null, onPick, allExercises: [] }
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay'

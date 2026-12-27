@@ -156,7 +156,7 @@ function _reportProblem (kind, tag, msg, data, stack) {
     // a handler's stack (uncaught / rejection) starts at the failing line.
     const frame = _reportFrame(stack, kind === 'log' ? 1 : 0)
     const code = _reportCode(data)
-    // For a handler report the detail is one of a fixed set of labels (_reportValueType, the no-error-object labels), so
+    // For a handler report the detail is one of a fixed set of labels (_reportValueType, the no-error-object labels, _blockedByPolicy: five at most), so
     // it joins the signature: otherwise a harmless ResizeObserver report would silence a later, different one for the
     // rest of the page's life (review, 2026-10-31). A log's detail is a developer literal and stays out, as before.
     const sig = [kind, tag, code, frame, kind === 'log' ? '' : (msg || '')].join('|')
@@ -201,6 +201,32 @@ window.addEventListener('unhandledrejection', ev => {
   let stack = ''
   try { stack = r?.stack || '' } catch { /* a getter that throws: no stack */ }
   _reportProblem('rejection', 'rejection', _reportValueType(r), r && typeof r === 'object' ? r : null, stack)
+})
+// Something the page's own policy refused (the Content-Security-Policy in index.html, 2026-12-27). Either the policy is too narrow and a screen is
+// quietly missing something, or something that does not belong here tried to load. Stored: which rule, and the site's name, never the address: a path
+// can carry a name or a token. Not a site: an extension (its "host" is an id of this one computer) and a device at home ("janes-nas.local").
+function _blockedByPolicy (ev) {
+  const rule = /^[a-z-]{1,30}$/.test(ev.effectiveDirective) ? ev.effectiveDirective : 'other'
+  const what = String(ev.blockedURI || '')
+  let from = /^(inline|eval|data|blob)\b/.exec(what)?.[0] || 'extension or other'
+  try {
+    const u = new URL(what)
+    if (/^(https?|wss?):$/.test(u.protocol)) from = /^[\d.]+$|^\[|^[^.]+$|\.(local|lan|home|internal|arpa)$/.test(u.hostname) ? 'a private address' : u.hostname
+  } catch { /* a bare word, not an address */ }
+  return `${rule}: ${from}`
+}
+// Most of it happens while the page opens, before it is known who is signed in and whether they have agreed to reports: kept until then (_showApp).
+// Each refusal once, and five at most: an extension that tries many sites must not use up the room real errors need.
+const _refusals = new Map()
+function _reportRefusals () {
+  if (!_errorReportingUid) return
+  for (const r of _refusals.values()) if (!r.sent) { r.sent = true; _reportProblem('uncaught', 'blocked by the page policy', r.what, null, r.at) }
+}
+document.addEventListener('securitypolicyviolation', ev => {
+  const what = _blockedByPolicy(ev)
+  if (_refusals.has(what) || _refusals.size >= 5) return
+  _refusals.set(what, { what, at: ev.sourceFile ? `${ev.sourceFile}:${ev.lineNumber}:${ev.columnNumber}` : '', sent: false })
+  _reportRefusals()
 })
 
 // ─── SAVES THAT SURVIVE A BAD CONNECTION (R4a, 2026-10-29) ─────────────────────────────────────────
@@ -1149,8 +1175,8 @@ function confirmDialog(message, { title = 'Please confirm', confirmLabel = 'Conf
     overlay.id = 'confirm-dialog'
     // Sits above the runner's own z-index:300 fullscreen layer when one is up — same fix as
     // _openQuickPrefsPopover / the runner 1RM sheet. Without it the discard confirm renders behind
-    // the opaque finish screen and is unclickable.
-    if (document.getElementById('workout-runner')) overlay.style.zIndex = '1000'
+    // the opaque finish screen and is unclickable. The same goes for the privacy question.
+    if (document.getElementById('workout-runner') || document.getElementById('consent-gate-modal')) overlay.style.zIndex = '1000'
     let done = false
     const settle = (val) => { if (done) return; done = true; obs.disconnect(); overlay.remove(); resolve(val) }
     const obs = new MutationObserver(() => { if (!overlay.isConnected) settle(false) })
@@ -1225,6 +1251,10 @@ function showAuth() {
   // Same reason for the "Workout not saved" bar (R4a): it is fixed to the page and names the workout, so it must not stay
   // painted over the login form for the next person.
   document.getElementById('pending-save-bar')?.remove()
+  // The page behind the form was the last person's. The next one to sign in sees this element before their own page is drawn (and the no-signal page
+  // has a button that opens a workout).
+  const main = document.getElementById('main-content')
+  if (main) main.innerHTML = '<div class="loading-state">Loading...</div>'
   document.getElementById('auth-screen').style.display = 'flex'
   document.getElementById('app-shell').style.display   = 'none'
 }
@@ -1312,9 +1342,8 @@ function showConsentGate (isReconsent) {
 }
 
 async function signOutFromConsentGate () {
-  document.getElementById('consent-gate-modal')?.remove()
-  await signOutAndClearDrafts()
-  showAuth()
+  if (!(await signOutAndClearDrafts({ ask: true }))) return      // they keep their workout: the question stays up
+  showAuth()      // takes the question away too
 }
 
 // Writes the consent and VERIFIES it landed. Unlike the invite-form path — where the password is
@@ -1360,7 +1389,92 @@ async function acceptConsent () {
   showApp()
 }
 
+// ─── NO SIGNAL (audit Phase 6 step 1, 2026-12-27; docs/runbooks/no-signal.md) ─────────────────────────────────────────────────────────────────
+// sw.js keeps the app's files on the phone, so it opens with no signal. What it can do then is carry on a workout that is already on the phone: the
+// account cannot be read, so currentProfile stays null and no page opens (_navigateNow refuses), exactly as when the account fails to load.
+
+/** @param {boolean} [force] the tests: a page on this computer keeps nothing, or an edited file could be answered by an old copy */
+function _keepAppOnPhone(force = false) {
+  if (!('serviceWorker' in navigator)) return null
+  if (!force && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return null
+  return navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => { log.warn('noSignal', 'the app could not be kept on this device', { name: e?.name }); return null })
+}
+if (document.readyState === 'complete') _keepAppOnPhone()
+else window.addEventListener('load', () => _keepAppOnPhone())
+
+// Who this phone is signed in as, read from what the sign-in library keeps here. Without signal it cannot renew an hour-old sign-in and answers "nobody",
+// though it keeps the sign-in: that is "could not check", not "signed out", and it must not show the sign-in form. A real sign-out removes it.
+// It only decides whose workout on this phone to offer. The database checks every request itself.
+function _storedUser() {
+  try {
+    const u = JSON.parse(localStorage.getItem(/** @type {any} */ (db.auth).storageKey) || 'null')?.user
+    return u?.id ? u : null
+  } catch (e) { return null }
+}
+
+/** The page shown when the account cannot be read. False when nobody is signed in on this phone (the sign-in form is right then). */
+function _openWithoutAccount() {
+  if (currentProfile) return true
+  const user = currentUser || _storedUser()
+  if (!user) return false
+  currentUser = user
+  document.getElementById('auth-screen').style.display = 'none'
+  document.getElementById('app-shell').style.display   = 'flex'
+  _drawNoSignal()
+  _refreshPendingSaveBar()      // a finished workout that has not been saved has its own bar
+  return true
+}
+
+function _drawNoSignal() {
+  const main = document.getElementById('main-content')
+  if (!main || currentProfile) return
+  const drafts = _unfinishedDrafts()
+  // Two with one name (a coach logging the same session for two people) are told apart by when they were started.
+  const startedAt = d => escapeHtml(new Date(d.startTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))
+  main.innerHTML = `<div id="no-signal">${_emptyState(navigator.onLine === false ? 'No signal' : 'Couldn\'t load your account',
+    drafts.length ? 'Your workout is on this phone. You can carry on, and save it when you have signal.' : 'Check your connection and try again.', `
+      ${drafts.map(d => `<button type="button" class="btn-primary" style="margin-top:12px" onclick="_resumeRunnerFromDraft('${escapeAttr(d.clientId)}', { empty: true })">Carry on: ${escapeHtml(d.name || 'Workout')}${drafts.length > 1 ? ` (started ${startedAt(d)})` : ''}</button>`).join('')}
+      <button type="button" class="btn-secondary" style="margin-top:12px" onclick="_retryOpening(this)">Retry</button>`)}</div>`
+}
+
+// Opened from scratch where the phone holds the app's files; without them a reload would only reach the browser's own "no internet" page.
+function _retryOpening(btn) {
+  if (navigator.serviceWorker?.controller) { location.reload(); return }
+  btn.textContent = 'Trying…'
+  _signalIsBack()
+}
+
+// Signal is back, or a workout has just been saved without the account ever loading: open the app properly. Behind the workout if one is on screen.
+// Asked while a try is still running (it may have begun without signal and be about to fail), it is remembered and made once that one has ended.
+let _openingFor = null, _openAfterThis = false
+function _openAppAgain() {
+  if (currentProfile || !currentUser) return
+  if (_openingFor === currentUser.id) { _openAfterThis = true; return }
+  if (!document.getElementById('no-signal')) return
+  _appLoaded = true      // or the sign-in event that follows would open it a second time
+  showApp()
+}
+function _signalIsBack() {
+  // After a renewal that failed, the sign-in library answers "failed" for a while without asking again, and everything asked meanwhile is refused as a
+  // stranger's. That failure was the missing signal. Its own field (supabase-js is pinned, index.html): were it renamed, this waits as it did before.
+  /** @type {any} */ (db.auth).lastRefreshFailure = null
+  _openAppAgain()
+}
+window.addEventListener('online', _signalIsBack)
+/** True when a request would go out as nobody although this phone is signed in: the sign-in is out of date and could not be renewed. Never throws. */
+async function _signInOutOfReach() {
+  try { return !(await db.auth.getSession()).data.session && !!_storedUser() } catch (e) { return !!_storedUser() }
+}
+
 async function showApp() {
+  const uid = currentUser?.id ?? null
+  _openingFor = uid; _openAfterThis = false
+  try { await _showApp() } finally {
+    if (_openingFor === uid) { _openingFor = null; if (_openAfterThis) _openAppAgain() }
+  }
+}
+
+async function _showApp() {
   // Capture is off until THIS boot's user has passed the consent gate below. Remember who is booting: the awaits
   // below can outlive a sign-out, and a boot for user A must never switch capture on for user B.
   const _bootUid = currentUser?.id ?? null
@@ -1375,7 +1489,7 @@ async function showApp() {
   // prevent, on nothing more than a transient error. Fail closed instead of fail open. Found by
   // multi-agent review, 2026-07-24.
   if (!currentProfile) {
-    document.getElementById('main-content').innerHTML = '<div class="loading-state">Couldn\'t load your account. <a href="#" onclick="showApp();return false" style="color:var(--accent)">Retry</a></div>'
+    if (currentUser) _openWithoutAccount()
     return
   }
 
@@ -1394,13 +1508,14 @@ async function showApp() {
   // was shown the gate and returned above. Bound to _bootUid and only if that user is STILL signed in — a
   // sign-out during the awaits above must not hand the switch to whoever signs in next. Cleared again in
   // onAuthStateChange when the session ends.
-  if (currentUser?.id === _bootUid) _errorReportingUid = _bootUid
+  if (currentUser?.id === _bootUid) { _errorReportingUid = _bootUid; _reportRefusals() }
 
   applyRoleUI()
   // The page in the address (#progress; a reload keeps it), otherwise the role's home. A fresh open lands on Today (Jake, 2026-12-05,
   // after the UX audit's A6): it used to fall back to the last page in localStorage, so opening the app showed whatever tab was left.
   const hashPage = _hashPage()
   navigate(hashPage && _validPages().includes(hashPage) ? hashPage : _defaultPage(), 'replace')
+  _retryLastSessions()      // a workout carried on without signal: its last-time numbers can be read now
 }
 
 // The page part of the address: '#workouts/plan-<id>' -> 'workouts'.
@@ -1425,7 +1540,8 @@ async function loadUserInfo() {
 
   if (error) log.error('loadUserInfo', 'profile fetch failed', error)
   currentProfile = data
-  window._unitPrefs = _unitPrefsFrom(data?.weight_unit, data?.jump_height_unit, data?.cardio_distance_unit)
+  // Only from an answer: a failed read used to put kg back under a workout carried on in lb, and the next weight typed was stored as kg.
+  if (data) window._unitPrefs = _unitPrefsFrom(data.weight_unit, data.jump_height_unit, data.cardio_distance_unit)
   window._weeklyTarget = error ? null : await targetRead
 
   // If profile has no role (invited client whose profile row may have been created without role),
@@ -1489,7 +1605,11 @@ async function loadUserInfo() {
     if (coachedRec) { window._masterAccount = true; window._masterClientId = coachedRec.id }
     if (soloRec)    { window._masterAccount = true; window._soloClientId   = soloRec.id }
     if (window._masterAccount) {
-      const storedView = localStorage.getItem('_activeView')
+      // A workout carried on (or finished) without signal decides the view: the one it belongs to, which is where its exercises and its Save are. The
+      // view used last can be another one, and it was not known when the workout was opened.
+      const carried = _runner || (document.getElementById('no-signal') && _pendingSaveDrafts()[0])
+      const storedView = !carried ? localStorage.getItem('_activeView')
+        : carried.clientId === soloRec?.id ? 'solo' : carried.clientId === coachedRec?.id ? 'client' : 'coach'
       const validStoredViews = ['coach', ...(window._masterClientId ? ['client'] : []), ...(window._soloClientId ? ['solo'] : [])]
       const activeView = validStoredViews.includes(storedView) ? storedView : 'coach'
       if (activeView === 'client') currentProfile = { ...currentProfile, role: 'client' }
@@ -1814,16 +1934,25 @@ document.getElementById('login-form').addEventListener('submit', async e => {
 // Deliberately NOT done in onAuthStateChange: that also fires when a session simply expires, and wiping
 // there would throw away the genuine user's unsaved workout.
 //
-// `ask` (the two Sign out buttons): a workout whose save failed is the only copy of it (R4a), so signing out over one asks
-// first. Resolves false when the person keeps it (nothing is signed out); account deletion and the consent gate do not ask.
+// `ask` (the Sign out buttons): a workout whose save failed is the only copy of it (R4a), and so is one still on screen (the consent question can come
+// up over it), so signing out over one asks first. Resolves false when the person keeps it (nothing is signed out); account deletion does not ask.
 async function signOutAndClearDrafts ({ ask = false } = {}) {
-  const unsaved = ask ? _pendingSaveDrafts({ anyUser: true }).length : 0      // every account's: the wipe below clears them all
+  // Every account's: the wipe below clears them all. The one on screen counts once, whether or not a save of it has failed.
+  const unsaved = ask ? _pendingSaveDrafts({ anyUser: true }).filter(d => d.clientId !== _runner?.clientId).length + (_runner ? 1 : 0) : 0
   if (unsaved && !(await confirmDialog(`${unsaved === 1 ? '1 workout has' : unsaved + ' workouts have'} not been saved yet and will be lost if you sign out. Sign out anyway?`, { title: 'Workout not saved', confirmLabel: 'Sign out', danger: true }))) return false
+  // A workout still on screen (the consent question can now come up over one) would write itself back within ten seconds, after the wipe below.
+  if (_runner) discardRunner()
   try {
     Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).forEach(k => localStorage.removeItem(k))
     localStorage.removeItem('coachapp.soundlog')   // the runner's Sound check log is per phone, not per account: do not hand it to the next sign-in
   } catch (e) { console.warn('[signOut] could not clear runner drafts', e?.name) }
+  // With a sign-in that is out of date and no signal to renew it, the library reports an error and KEEPS the sign-in, so the app would open as this person
+  // again. Taken away here, a second call finds nobody and finishes the job (the signed-out event, the sign-in form). With no signal at all it is taken
+  // away first: the library would otherwise spend half a minute trying to renew it.
+  const forget = () => { try { localStorage.removeItem(/** @type {any} */ (db.auth).storageKey) } catch (e) { console.warn('[signOut] could not clear the sign-in', e?.name) } }
+  if (navigator.onLine === false) forget()
   await db.auth.signOut()
+  if (_storedUser()) { forget(); await db.auth.signOut() }
   return true
 }
 
@@ -1886,7 +2015,8 @@ function _navigateNow(page, _historyOp = 'push') {
   // people who are already using the app and already have history.
   if (document.getElementById('consent-gate-modal')) return
   if (!currentProfile) return      // the account could not be read: a menu left from before must not open pages as nobody (they would be the coach's)
-  document.querySelectorAll('.modal-overlay').forEach(m => m.remove())
+  // The app opening behind a workout, or just after its save (signal is back), leaves alone what is open over it: the exercise list, "New 1RM?".
+  if (!(_historyOp === 'replace' && document.querySelector('#workout-runner, #no-signal'))) document.querySelectorAll('.modal-overlay').forEach(m => m.remove())
   // Personal view's Goals live in Progress (2026-10-31): an old link, a saved page or the dashboard card that names 'goals' lands there.
   if (page === 'goals' && _isPersonalView()) { /** @type {any} */ (window)._progressTab = 'Goals'; page = 'progress' }
   const changed = currentPage !== page
@@ -2149,7 +2279,9 @@ function _refusal(text) { return _checkFailed ? 'Could not check this. Check you
 /** What a page shows without a client record: `html`, unless the record could not be read. */
 function _noClientHtml(html) { return _checkFailed ? _couldntLoadHtml('your record') : html }
 // A failed read, which must never pass for an empty list. `what` is fixed text from the caller. (In app-progress.js until 2026-12-24.)
-const _couldntLoadHtml = what => `<div class="empty-state"><div class="empty-title">Couldn't load ${what}</div><div class="empty-text">Check your connection and try again.</div></div>`
+const _couldntLoadHtml = what => _emptyState(`Couldn't load ${what}`, 'Check your connection and try again.')
+/** The middle-of-the-page message. title and text are fixed words from the caller; more is HTML the caller has already made safe. */
+function _emptyState(title, text, more = '') { return `<div class="empty-state"><div class="empty-title">${title}</div><div class="empty-text">${text}</div>${more}</div>` }
 
 /** null when the user has no client record yet, or when it could not be read (_checkFailed). Never assume an id: check it.  @returns {Promise<string|null>} */
 async function _getCurrentClientId() {
