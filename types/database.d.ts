@@ -22,6 +22,7 @@ export type Database = {
           sets_json: Json | null
           source_table: string | null
         }
+        ComputedFields: never
         Insert: {
           id?: string | null
           metric_type?: string | null
@@ -53,6 +54,7 @@ export type Database = {
           tag: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           build?: string | null
           code?: string | null
@@ -94,6 +96,7 @@ export type Database = {
           record_id: string | null
           table_name: string
         }
+        ComputedFields: never
         Insert: {
           changed_at?: string
           changed_by?: string | null
@@ -123,15 +126,18 @@ export type Database = {
           exercise_id: string | null
           exercise_name: string
           id: string
+          merged_from: string | null
           one_rm_kg: number
           recorded_at: string
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
           exercise_id?: string | null
           exercise_name: string
           id?: string
+          merged_from?: string | null
           one_rm_kg: number
           recorded_at?: string
         }
@@ -141,6 +147,7 @@ export type Database = {
           exercise_id?: string | null
           exercise_name?: string
           id?: string
+          merged_from?: string | null
           one_rm_kg?: number
           recorded_at?: string
         }
@@ -182,6 +189,7 @@ export type Database = {
           soreness: number | null
           stress: number | null
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           coach_reply?: string | null
@@ -246,6 +254,7 @@ export type Database = {
           source_client_program_id: string | null
           start_date: string | null
         }
+        ComputedFields: never
         Insert: {
           assigned_at: string
           client_id: string
@@ -305,6 +314,7 @@ export type Database = {
           week_number: number
           workout_template_id: string
         }
+        ComputedFields: never
         Insert: {
           client_program_id: string
           created_at?: string
@@ -354,6 +364,7 @@ export type Database = {
           start_date: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
@@ -412,6 +423,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           coach_id?: string | null
           created_at?: string
@@ -471,6 +483,7 @@ export type Database = {
           logo_path: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           business_name?: string | null
           coach_id: string
@@ -496,9 +509,11 @@ export type Database = {
           id: string
           is_pt_assigned: boolean | null
           notes: string | null
+          template_id: string | null
           title: string
           type: string | null
         }
+        ComputedFields: never
         Insert: {
           client_id?: string | null
           created_at?: string
@@ -507,6 +522,7 @@ export type Database = {
           id?: string
           is_pt_assigned?: boolean | null
           notes?: string | null
+          template_id?: string | null
           title: string
           type?: string | null
         }
@@ -518,6 +534,7 @@ export type Database = {
           id?: string
           is_pt_assigned?: boolean | null
           notes?: string | null
+          template_id?: string | null
           title?: string
           type?: string | null
         }
@@ -543,6 +560,13 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "events_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "workout_templates"
+            referencedColumns: ["id"]
+          },
         ]
       }
       exercises: {
@@ -562,6 +586,7 @@ export type Database = {
           notes: string | null
           one_rm: number | null
         }
+        ComputedFields: never
         Insert: {
           category?: string | null
           coach_id: string
@@ -606,6 +631,7 @@ export type Database = {
           id: string
           notes: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
@@ -654,6 +680,7 @@ export type Database = {
           target_value: number | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string
@@ -709,6 +736,7 @@ export type Database = {
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
@@ -771,6 +799,56 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "goals_linked_exercise_id_fkey"
+            columns: ["linked_exercise_id"]
+            isOneToOne: false
+            referencedRelation: "exercises"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lift_name_merges: {
+        Row: {
+          client_id: string
+          created_at: string
+          created_by: string | null
+          from_name: string
+          id: string
+          to_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          from_name: string
+          id?: string
+          to_name: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          from_name?: string
+          id?: string
+          to_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lift_name_merges_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lift_name_merges_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "coach_client_summary"
+            referencedColumns: ["client_id"]
+          },
         ]
       }
       performance_logs: {
@@ -781,11 +859,13 @@ export type Database = {
           date: string
           id: string
           logged_by: string
+          merged_from: string | null
           name: string
           notes: string | null
           unit: string
           value: number
         }
+        ComputedFields: never
         Insert: {
           category: string
           client_id: string
@@ -793,6 +873,7 @@ export type Database = {
           date: string
           id?: string
           logged_by: string
+          merged_from?: string | null
           name: string
           notes?: string | null
           unit: string
@@ -805,6 +886,7 @@ export type Database = {
           date?: string
           id?: string
           logged_by?: string
+          merged_from?: string | null
           name?: string
           notes?: string | null
           unit?: string
@@ -851,6 +933,7 @@ export type Database = {
           weekly_session_target: number | null
           weight_unit: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           cardio_distance_unit?: string
@@ -898,6 +981,7 @@ export type Database = {
           tier: string | null
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           day_label: string
           day_of_week?: number | null
@@ -949,6 +1033,7 @@ export type Database = {
           periodization_type: string | null
           program_id: string
         }
+        ComputedFields: never
         Insert: {
           duration_weeks?: number
           id?: string
@@ -986,6 +1071,7 @@ export type Database = {
           is_personal: boolean
           name: string
         }
+        ComputedFields: never
         Insert: {
           coach_id: string
           created_at?: string
@@ -1023,6 +1109,7 @@ export type Database = {
           resting_hr: number | null
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           body_fat_pct?: number | null
           client_id: string
@@ -1068,6 +1155,7 @@ export type Database = {
           exercise_type: string | null
           id: string
           log_id: string
+          merged_from: string | null
           metric_type: string
           notes: string | null
           order_index: number | null
@@ -1075,6 +1163,7 @@ export type Database = {
           sets_completed: number | null
           weight_kg: number | null
         }
+        ComputedFields: never
         Insert: {
           client_notes?: string | null
           exercise_id?: string | null
@@ -1082,6 +1171,7 @@ export type Database = {
           exercise_type?: string | null
           id?: string
           log_id: string
+          merged_from?: string | null
           metric_type?: string
           notes?: string | null
           order_index?: number | null
@@ -1096,6 +1186,7 @@ export type Database = {
           exercise_type?: string | null
           id?: string
           log_id?: string
+          merged_from?: string | null
           metric_type?: string
           notes?: string | null
           order_index?: number | null
@@ -1156,6 +1247,7 @@ export type Database = {
           weight_label: string | null
           workout_log_exercise_id: string
         }
+        ComputedFields: never
         Insert: {
           amrap?: boolean | null
           avg_hr?: number | null
@@ -1248,6 +1340,7 @@ export type Database = {
           notes: string | null
           template_id: string | null
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           coach_id: string
@@ -1312,6 +1405,7 @@ export type Database = {
           template_id: string
           weight_kg: number | null
         }
+        ComputedFields: never
         Insert: {
           exercise_id?: string | null
           exercise_name: string
@@ -1378,6 +1472,7 @@ export type Database = {
           program_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           client_id?: string | null
           coach_id: string
@@ -1459,9 +1554,11 @@ export type Database = {
           program_weeks: number | null
           sessions_28d: number | null
           sessions_7d: number | null
+          signed_in: boolean | null
           status: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "client_programs_program_id_fkey"
@@ -1497,11 +1594,18 @@ export type Database = {
         Args: { p_exercise_id: string }
         Returns: boolean
       }
+      coach_client_signed_in: {
+        Args: { p_client_id: string }
+        Returns: boolean
+      }
       copy_sessions_to_people: {
         Args: { p_phase_id: string; p_slot_ids: string[] }
         Returns: number
       }
-      delete_current_user: { Args: never; Returns: undefined }
+      delete_current_user: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       delete_phase_week: {
         Args: {
           p_personal: boolean
@@ -1533,7 +1637,11 @@ export type Database = {
         Args: { p_personal: boolean; p_phase_id: string; p_weeks: Json }
         Returns: Json
       }
-      mock_openapi: { Args: never; Returns: Json }
+      merge_lift_names: {
+        Args: { p_client_id: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      mock_openapi: { Args: Record<PropertyKey, never>; Returns: Json }
       remove_plan_sessions: {
         Args: { p_personal: boolean; p_phase_id: string; p_slot_ids: string[] }
         Returns: Json
@@ -1547,6 +1655,27 @@ export type Database = {
           p_slot_ids: string[]
           p_weeks: number
         }
+        Returns: Json
+      }
+      save_workout_template: {
+        Args: {
+          p_copy_id?: string
+          p_delete_ids?: string[]
+          p_inserts?: Json
+          p_order?: Json
+          p_phase_workout_id?: string
+          p_rename?: Json
+          p_template_id: string
+          p_updates?: Json
+        }
+        Returns: Json
+      }
+      take_off_plan: {
+        Args: { p_client_program_id: string; p_reason: string; p_today: string }
+        Returns: Json
+      }
+      unmerge_lift_names: {
+        Args: { p_client_id: string; p_from: string }
         Returns: Json
       }
     }

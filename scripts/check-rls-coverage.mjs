@@ -33,11 +33,9 @@ export const NO_POLICY_ALLOWED = {
   _cardio_merge_backup_2026_08_09: 'leftover one-off backup from the 2026-08-09 cardio merge; sealed, read by no code',
 }
 
-// Tables the live database has that types/database.d.ts does not know yet. Regenerating the types needs the Supabase CLI (not on this
-// PC), so the gap is NAMED instead of hidden. A stale entry fails (rule 3 style): delete it the day the types are regenerated.
-export const TYPES_DRIFT_KNOWN = {
-  lift_name_merges: 'added by add-merge-lift-names-2026-11-02.sql; types were last generated before it. Reached only through the merge_lift_names RPC and a read in the lift screens',
-}
+// Tables the live database has that types/database.d.ts does not know yet, each with the reason. A gap is NAMED here instead of hidden, and a stale entry fails:
+// delete it the day the types are regenerated (docs/schema.md says how). Empty since 2026-12-28.
+export const TYPES_DRIFT_KNOWN = {}
 
 // Policies that really are open to everyone they apply to. Key: `table: policy name`. Empty on purpose.
 export const OPEN_POLICY_ALLOWED = {}
