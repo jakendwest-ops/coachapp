@@ -1252,7 +1252,8 @@ function _copyDownFrom(ex, i) {
   const a = ex.sets_json?.[i] || {}, b = ex.sets_json?.[i + 1]
   const keys = ['repsMin', 'repsMax', 'intensityMin', 'intensityMax', 'intensityBasis', 'timed', 'targetHeightCm', 'targetDistanceM', 'isTopSet']
   if (b && keys.some(k => String(a[k] ?? '') !== String(b[k] ?? ''))) return
-  if (_plannedKg(b) != null && _plannedKg(b) !== _plannedKg(a)) return   // 5 at 60 then 5 at 80: the 80 is the plan, not the 60 just lifted
+  const loaded = _copyFields(ex).some(f => /weight/i.test(f))   // bodyweight and jumps ignore a weight left over from another type
+  if (loaded && _plannedKg(b) != null && _plannedKg(b) !== _plannedKg(a)) return   // 5 at 60 then 5 at 80: the 80 is the plan, not the 60 just lifted
   const fields = _copyFields(ex)
   if (!fields.every(f => _boxEmpty(next[f], f))) return
   fields.forEach(f => {
@@ -1327,6 +1328,12 @@ function _fillValues(ex, i, opts = {}) {
     if (tgtWins) { if (_hasNumVal(t)) out[f] = mt === 'jump_height' ? Number(t) : String(t) }
     else if (_hasNumVal(prev?.[f])) out[f] = mt === 'jump_height' ? Number(prev[f]) : String(prev[f])
     fillReps()
+  } else if (mt === 'unilateral' && opts.tick && !isBw) {
+    // The ✓ takes the grey weight each side shows. The reps boxes show no number, so they are always typed (review, 2026-12-28: blank weights were saved as none).
+    const basis = _basisKgFor(ex, tgt)
+    const pct = tgt.intensityMin && basis ? parseFloat(_calcWeightFromPct(basis, tgt.intensityMin)) : 0
+    const kg = pct > 0 ? (tgt.intensityMax && tgt.intensityMax !== tgt.intensityMin ? null : pct) : _plannedKg(tgt)
+    if (kg != null) { out.leftWeight = kg; out.rightWeight = kg }
   } else if (mt === 'timed_hold' && opts.tick) {
     // The ✓ takes the planned time and weight the boxes show (2026-12-28; a hold used to refuse it). Not Fill: a hold's boxes never show last time.
     const secs = _plannedHoldSecs(tgt)

@@ -433,12 +433,12 @@ function _plannedHoldSecs(tgt) {
 // starting again aims at what the stopped hold aimed at. A set added in the session aims at the last planned set's time, as the strip above it says.
 function _holdTargetSecs(ex, i) {
   const row = ex.tableRows?.[i], plan = ex.sets_json || []
-  if (_heldRow(row) && row._holdAim) return row._holdAim
+  if (_heldRow(row)) return row._holdAim || null
   const typed = row && !_boxEmpty(row.duration, 'duration') && row.duration !== row._durAuto ? parseRest(row.duration) : 0
   return typed > 0 ? typed : _plannedHoldSecs(plan[i] ?? plan[plan.length - 1])
 }
-// A set Stop has filled in and nobody has ticked yet (or changed since): not logged, so the button and the leave questions say so.
-function _heldRow(row) { return !!row && !row.done && !!row._held && row._held === row.duration }
+// A set Stop has filled in (corrected by hand since, perhaps) and nobody has ticked: not logged, so the button and the leave questions say so.
+function _heldRow(row) { return !!row && !row.done && !!row._held && !_boxEmpty(row.duration, 'duration') }
 
 // The set Start hold is for: the highlighted one, or the first still to do when sets were ticked out of order. -1 = none left.
 function _holdRowIdx(ex) {
@@ -450,7 +450,7 @@ function _holdStartHtml(ex) {
   const i = _holdRowIdx(ex)
   if (i === -1) return ''
   const held = _heldRow(ex.tableRows[i])   // stopped and not ticked: the ✓ is what to press next, so this steps back
-  return `<button type="button" id="wr-hold-start" class="${held ? 'btn-secondary' : 'btn-primary'} wr-hold-start" onclick="startHold()"><span>${held ? '↻ Hold again' : '▶ Start hold'}</span><span id="wr-hold-start-for">${_holdStartFor(ex, i)}</span></button>`
+  return `<button type="button" id="wr-hold-start" class="${held ? 'btn-secondary' : 'btn-primary'} wr-hold-start" onclick="startHold()"><span>${held ? '↻ Hold again' : '▶ Start hold'}</span><span>${_holdStartFor(ex, i)}</span></button>`
 }
 function _holdStartFor(ex, i) {
   const row = ex.tableRows[i]
@@ -458,10 +458,10 @@ function _holdStartFor(ex, i) {
   const secs = _holdTargetSecs(ex, i)
   return `Set ${i + 1}${secs ? ' · ' + fmtClock(secs) : ''}`
 }
-// Typing in a time box does not redraw the table (it would take the box away mid-word), so the button's own time is refreshed alone.
+// Typing in a time box does not redraw the table (it would take the box away mid-word), so the button is redrawn alone.
 function _paintHoldStart() {
-  const el = document.getElementById('wr-hold-start-for'), ex = _runner?.exercises[_runner.exIdx]
-  if (el && ex) el.textContent = _holdStartFor(ex, _holdRowIdx(ex))
+  const el = document.getElementById('wr-hold-start'), ex = _runner?.exercises[_runner.exIdx]
+  if (el && ex) el.outerHTML = _holdStartHtml(ex)
 }
 
 function startHold() {
@@ -551,7 +551,8 @@ function stopHold() {
   const held = Math.floor((Date.now() - h.goAt) / 1000)
   if (held < 1) { cancelHold(); return }
   _dropHold()
-  h.row.duration = h.row._durAuto = h.row._held = fmtClock(held)
+  h.row.duration = h.row._durAuto = fmtClock(held)
+  h.row._held = true
   h.row._holdAim = h.secs
   renderRunner()
   document.getElementById('wr-hold-start')?.focus()

@@ -394,7 +394,7 @@ function _restThen(secs, after) {
 // Sets still to do on an exercise that has been STARTED in the set table (0 for one not started: its button says Skip, and means it).
 function _setsLeftOnStarted(ex) {
   if (!_isPlainStrengthExercise(ex) || !ex?.tableRows?.some(r => r.done || _heldRow(r))) return 0   // a hold stopped and not ticked has been started
-  return ex.tableRows.filter((r, i) => !r.done && !_rowOptional(ex, i)).length
+  return ex.tableRows.filter((r, i) => !r.done && (!_rowOptional(ex, i) || _heldRow(r))).length
 }
 // Sets as a range (phase B, APPROVED 2026-12-07): the builder marks the sets past "from" optional. A set table row is optional when its
 // planned set is; a row added in the session has no planned set and is not. Left undone, an optional set is never "left" or "missed".
@@ -878,7 +878,7 @@ async function showRunnerFinish() {
                       // a real 0 as "0 m" (needed for jump_distance) — so a bare call here would
                       // wrongly print "0 m" on every duration-only cardio set (the common case).
                       ? [s.duration ? escapeHtml(String(s.duration)) : null, _cardioDistanceM(s) > 0 ? fmtDistanceM(_cardioDistanceM(s)) : null].filter(Boolean).join(' · ')
-                      : [e.metricType === 'timed_hold' && s.duration ? escapeHtml(String(s.duration)) : '', _hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'', s.reps?escapeHtml(s.reps)+' reps':''].filter(Boolean).join(' × ')
+                      : [_exMetricType(e) === 'timed_hold' && s.duration ? escapeHtml(String(s.duration)) : '', _hasNumVal(s.weight)&&s.weight!=='BW'?fmtWeight(s.weight, { spaced: true }):s.weight==='BW'?'BW':'', s.reps?escapeHtml(s.reps)+' reps':''].filter(Boolean).join(' × ')
                         // The set's effort, as it will be saved (_effortOrNull, the save's own guard). 2026-12-05 audit A10: no RPE showed.
                         + (_effortOrNull(s.effort) !== null ? (s.effortType === 'rir' ? ` · RIR ${escapeHtml(String(s.effort))}` : ` @ ${escapeHtml(String(s.effort))}`) : '')
                     }
@@ -951,8 +951,7 @@ async function confirmEndRunner() {
   if (!_runner) return
   const anyLogged = _runner.exercises.some(e => e.loggedSets.length)
   // A hold that was stopped and never ticked is not logged, and finishing would drop it without a word (review, 2026-12-28).
-  const held = _runner.exercises.find(e => e.tableRows?.some(_heldRow))
-  const lost = held ? `The ${held.tableRows.find(_heldRow).duration} hold on ${held.name} is not ticked, so it is not logged. ` : ''
+  const lost = _runner.exercises.flatMap(e => (e.tableRows || []).filter(_heldRow).map(r => `The ${r.duration} hold on ${e.name} is not ticked, so it is not logged. `)).join('')
   const ok = await confirmDialog(
     lost + (anyLogged ? 'Finish this workout? You can still go back and change it from the next screen.' : 'End this workout? Nothing has been logged yet.'),
     { title: anyLogged ? 'Finish workout?' : 'End workout?', confirmLabel: anyLogged ? 'Finish' : 'End' })

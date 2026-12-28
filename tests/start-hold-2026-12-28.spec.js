@@ -168,7 +168,7 @@ test.describe('Start hold', () => {
     expect((await st(page)).rest, 'the round rest').toBeGreaterThan(50)
   })
 
-  // The review of 2026-12-28. Each of these failed on the first build.
+  // The two reviews of 2026-12-28 ("moving to another exercise" pins what the first build already did).
   test('review: Cancel puts back the rest it ended, on its own clock, with its queued move', async ({ page, ownWorkout }) => {
     await open(page, ownWorkout, PLANK)
     await page.locator('#set-0-done').click()
@@ -207,12 +207,27 @@ test.describe('Start hold', () => {
     }
   })
 
+  test('review: one side at a time: the ✓ takes each side\'s grey weight; an old weight on a bodyweight lift stops no copy', async ({ page, ownWorkout }) => {
+    const S = (reps, weight, o = {}) => ({ repsMin: reps, weight, restMin: '0:00', ...o })
+    await open(page, ownWorkout, [
+      { exercise_name: 'Own Split Squat', exercise_type: 'strength', metric_type: 'unilateral', order_index: 0, sets_json: [S('8', '60'), S('8', '80')] },
+      { exercise_name: 'Own Press-up', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 1, sets_json: [S('8', '60', { bodyweight: true }), S('8', '80', { bodyweight: true })] }])
+    for (const i of [0, 1]) { await page.fill(`#set-${i}-leftReps`, '8'); await page.fill(`#set-${i}-rightReps`, '7'); await page.locator(`#set-${i}-done`).click() }
+    expect(await page.evaluate(() => _runner.exercises[0].tableRows.map(r => [r.leftWeight, r.rightWeight, r.done]))).toEqual([[60, 60, true], [80, 80, true]])
+    await page.evaluate(() => runnerJumpTo(1))
+    await page.fill('#set-0-reps', '11')
+    await page.locator('#set-0-done').click()
+    await expect(page.locator('#set-1-reps')).toHaveValue('11')
+  })
+
   test('review: a set added in the session aims at the planned time; a typed target that was reached carries on', async ({ page, ownWorkout }) => {
     await open(page, ownWorkout, [hold('Own Plank', 0, [{ duration: '0:10', timed: true, restMin: '0:00', bodyweight: true }]), hold('Own Hang', 1, [{ restMin: '0:00', bodyweight: true }, { restMin: '0:00', bodyweight: true }])])
     await page.evaluate(() => addTableRow())
     await startBtn(page).click()
-    await page.clock.runFor(5200 + 10300)
-    await expect(startBtn(page)).toContainText('Set 2 · 0:10')
+    await page.clock.runFor(5200 + 4000)
+    await page.locator('#wr-hold-stop').click()
+    await page.locator('#set-0-done').click()
+    await expect(startBtn(page), 'the plan, not the 0:04 that was held').toContainText('Set 2 · 0:10')
     await page.evaluate(() => runnerJumpTo(1))
     await page.fill('#set-0-duration', '10')
     await startBtn(page).click()
@@ -234,6 +249,11 @@ test.describe('Start hold', () => {
     await expect(page.getByText(/The 1:15 hold on Own Plank .*is not ticked/)).toBeVisible()
     await page.getByRole('button', { name: 'Cancel' }).click()
     expect((await st(page)).rows[0]).toEqual(['1:15', 'BW', false])
+    await page.fill('#set-0-duration', '120')
+    await expect(startBtn(page), 'corrected by hand: still held, still not logged').toContainText('Hold again')
+    await expect(startBtn(page)).toContainText('Set 1 held 1:20')
+    await page.fill('#set-0-duration', '')
+    await expect(startBtn(page)).toContainText('Start hold')
   })
 
   test('review: a tap on Stop just as it ends does not reach the logger underneath', async ({ page, ownWorkout }) => {
@@ -241,7 +261,7 @@ test.describe('Start hold', () => {
     await startBtn(page).click()
     await page.clock.runFor(5200)
     const box = await page.locator('#wr-hold-stop').boundingBox()
-    await page.clock.runFor(45100)
+    await page.evaluate(() => _finishHold(Date.now()))
     const under = () => page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.wr-hold-overlay'), [box.x + 5, box.y + 5])
     expect((await st(page)).rows[0][2], 'it has ended').toBe(true)
     expect(await under()).toBe(true)
@@ -253,7 +273,7 @@ test.describe('Start hold', () => {
     await open(page, ownWorkout, [...PLANK, hold('Own Hang', 1, [{ restMin: '1:00', bodyweight: true }])])
     await startBtn(page).click()
     await page.clock.runFor(8000)
-    await page.evaluate(() => { window.__ticks = 0; const t = _holdTick; window._holdTick = () => { window.__ticks++; return t() }; runnerJumpTo(1) })
+    await page.evaluate(() => runnerJumpTo(1))
     await page.clock.runFor(60000)
     const s = await st(page)
     expect([s.running, s.overlay, s.exIdx, s.logged]).toEqual([false, false, 1, 0])
