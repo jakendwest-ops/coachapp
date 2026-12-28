@@ -19,6 +19,11 @@ the last 3; at zero the set is filled in, ticked and resting. Stop fills in the 
 - **Found on the way and fixed:** the planned time was not the grey number, and ✓ on an empty hold said "Enter a duration first", against the 2026-12-05 rule that ✓ takes
   the numbers shown. And ticking a hold copied its time over the next set's own, different, planned time.
 
-**Not built:** left and right sides (there is no "timed, per side" type), pause, going on past the target. "Fill from last time" still leaves holds out.
+**Three-angle review, 2026-12-28, all fixed test-first:** sets planned at different weights (24 then 32 kg; also 60 then 80 on a lift, an older fault) logged the first
+set's weight twice, now that ✓ needs no typing; Cancel lost a running rest and its queued move; a stopped hold nobody ticked was timed over or dropped in silence (the
+button now reads "Hold again · Set 1 held 1:15 · ✓ logs it", and Next and Finish say so); an added set had no target; a late tap on Stop could reach the ✓ underneath;
+the buttons could be off a sideways screen; the finish screen never showed a hold's time.
+
+**Not built:** "Save as a workout" still keeps no times for a hold (it keeps reps only, for lifts only); left and right sides (there is no "timed, per side" type), pause, going on past the target. "Fill from last time" still leaves holds out.
 
 **Closes when:** see `closing_conditions`.

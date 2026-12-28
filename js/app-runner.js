@@ -1241,7 +1241,7 @@ const _isSet1RefExercise = ex => _exMetricType(ex) === 'weight_reps' && _set1IsR
 // (multi-agent review, 2026-12-07).
 const _isTopSetExercise = _isSet1RefExercise
 // A box with nothing in it. 0 is a value (the falsy-zero class); a blank duration renders as '' or '0:00'.
-const _boxEmpty = (v, f) => !_hasNumVal(v) || (f === 'duration' && v === '0:00')
+function _boxEmpty(v, f) { return !_hasNumVal(v) || (f === 'duration' && v === '0:00') }   // a function: app-runner-timers.js, loaded before this file, uses it
 
 // Ticking row i copies its boxes into row i+1 when that set is not ticked, every box it would fill is empty, and it
 // prescribes the same thing (a set with a different rep target or load is a different set). A row with no prescription
@@ -1252,12 +1252,13 @@ function _copyDownFrom(ex, i) {
   const a = ex.sets_json?.[i] || {}, b = ex.sets_json?.[i + 1]
   const keys = ['repsMin', 'repsMax', 'intensityMin', 'intensityMax', 'intensityBasis', 'timed', 'targetHeightCm', 'targetDistanceM', 'isTopSet']
   if (b && keys.some(k => String(a[k] ?? '') !== String(b[k] ?? ''))) return
+  if (_plannedKg(b) != null && _plannedKg(b) !== _plannedKg(a)) return   // 5 at 60 then 5 at 80: the 80 is the plan, not the 60 just lifted
   const fields = _copyFields(ex)
   if (!fields.every(f => _boxEmpty(next[f], f))) return
   fields.forEach(f => {
     if (_boxEmpty(row[f], f)) return
-    // A hold with a planned time keeps it (the grey number); with none, the time copied is marked as the app's, so Start hold does not aim at it.
-    if (f === 'duration') { if (_plannedHoldSecs(b)) return; next._durAuto = row[f] }
+    // A hold with a planned time keeps it (the grey number); with none, a time Stop measured stays marked, so Start hold does not aim at it.
+    if (f === 'duration') { if (_plannedHoldSecs(b)) return; if (row[f] === row._durAuto) next._durAuto = row[f] }
     next[f] = row[f]
   })
 }

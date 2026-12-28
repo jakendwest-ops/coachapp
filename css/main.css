@@ -1946,10 +1946,12 @@ body:has(#pending-save-bar) .main-content { padding-bottom: 120px; }
 /* Sets as a range (2026-12-07): the line above the first optional set in the logger. */
 .wr-opt-note { margin:6px 0 2px; font-size:var(--text-sm, 11px); font-weight:600; color:var(--text-muted); }
 /* Start hold (2026-12-28): the button under a timed hold's sets, and its full-screen countdown (above the runner, 300, like the other timers). */
-.btn-primary.wr-hold-start { justify-content:space-between; width:100%; min-height:48px; margin-top:10px; padding:0 14px; font-size:var(--text-lg, 14px); }
-.wr-hold-overlay { position:fixed; inset:0; z-index:350; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px; background:var(--bg); text-align:center; }
+button.wr-hold-start { display:flex; align-items:center; gap:10px; justify-content:space-between; width:100%; min-height:48px; margin-top:10px; padding:0 14px; font-size:var(--text-lg, 14px); }
+.wr-hold-overlay { position:fixed; inset:0; z-index:350; overflow-y:auto; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:20px; padding:24px; background:var(--bg); text-align:center; }
 .wr-hold-name { font-size:var(--text-lg, 14px); font-weight:700; color:var(--text-muted); overflow-wrap:anywhere; }
-.wr-hold-dial { position:relative; width:min(68vw, 260px); aspect-ratio:1; }
+.wr-hold-overlay.is-over { opacity:0; transition:opacity .5s; }
+.wr-hold-overlay > * { flex-shrink:0; }
+.wr-hold-dial { position:relative; width:min(68vw, 40vh, 260px); aspect-ratio:1; }
 .wr-hold-dial svg { width:100%; height:100%; transform:rotate(-90deg); }
 .wr-hold-track, .wr-hold-ring { fill:none; stroke-width:7; }
 .wr-hold-track { stroke:var(--surface-2); }
@@ -1960,5 +1962,5 @@ body:has(#pending-save-bar) .main-content { padding-bottom: 120px; }
 .wr-hold-btns button { flex:1; min-height:52px; justify-content:center; font-size:var(--text-xl, 16px); }
 .is-ready #wr-hold-stop { display:none; }
 .is-ready .wr-hold-ring { stroke:transparent; }
-.is-ending .wr-hold-clock { color:#ef4444; }
-.is-ending .wr-hold-ring { stroke:#ef4444; }
+.is-ending .wr-hold-clock { color:var(--danger); }
+.is-ending .wr-hold-ring { stroke:var(--danger); }

@@ -65,9 +65,14 @@ test.describe('Start hold', () => {
     expect(s.rows[0]).toEqual(['0:20', 'BW', false])
     expect([s.logged, s.rest, s.running, s.overlay]).toEqual([0, null, false, false])
     await expect(page.locator('#set-0-duration')).toHaveValue('0:20')
-    await expect(startBtn(page)).toContainText('0:45')
+    await expect(startBtn(page), 'not logged yet, and it says so').toContainText('Set 1 held 0:20')
+    await startBtn(page).click()
+    await page.clock.runFor(5200)
+    await expect(clock(page), 'the plan, not 0:20').toHaveText('0:45')
+    await page.locator('#wr-hold-cancel').click()
     await page.locator('#set-0-done').click()
     expect((await st(page)).rows[0]).toEqual(['0:20', 'BW', true])
+    await expect(startBtn(page)).toContainText('Start hold')
   })
 
   test('Cancel changes nothing, while getting ready and while holding', async ({ page, ownWorkout }) => {
@@ -161,6 +166,105 @@ test.describe('Start hold', () => {
     await startBtn(page).click()
     await page.clock.runFor(5200 + 10300)
     expect((await st(page)).rest, 'the round rest').toBeGreaterThan(50)
+  })
+
+  // The review of 2026-12-28. Each of these failed on the first build.
+  test('review: Cancel puts back the rest it ended, on its own clock, with its queued move', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, PLANK)
+    await page.locator('#set-0-done').click()
+    await page.evaluate(() => { window.__moved = 0; _runner._afterRest = () => { window.__moved++ } })
+    await startBtn(page).click()
+    await page.clock.runFor(10000)
+    await page.locator('#wr-hold-cancel').click()
+    const s = await st(page)
+    expect(s.rest).toBeGreaterThan(44)
+    expect(s.rest, 'the 10 s spent in the timer were rest too').toBeLessThan(52)
+    await page.clock.runFor(55000)
+    expect((await st(page)).rest).toBeNull()
+    expect(await page.evaluate(() => window.__moved)).toBe(1)
+  })
+
+  test('review: Cancel after the rest has run out does what the rest was going to do', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, PLANK)
+    await page.locator('#set-0-done').click()
+    await page.evaluate(() => { window.__moved = 0; _runner._afterRest = () => { window.__moved++ } })
+    await startBtn(page).click()
+    await page.clock.runFor(63000)
+    await page.locator('#wr-hold-cancel').click()
+    expect((await st(page)).rest).toBeNull()
+    expect(await page.evaluate(() => window.__moved)).toBe(1)
+  })
+
+  test('review: sets planned at different weights keep their own, holds and lifts alike', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, [
+      hold('Own Ramp Hold', 0, [{ duration: '0:20', timed: true, weight: '24', restMin: '0:00' }, { duration: '0:20', timed: true, weight: '32', restMin: '0:00' }]),
+      { exercise_name: 'Own Ramp Squat', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 1, sets_json: [{ repsMin: '5', weight: '60', restMin: '0:00' }, { repsMin: '5', weight: '80', restMin: '0:00' }] }])
+    for (const [ex, want] of [[0, [24, 32]], [1, [60, 80]]]) {
+      await page.evaluate(i => runnerJumpTo(i), ex)
+      await page.locator('#set-0-done').click()
+      await page.locator('#set-1-done').click()
+      expect((await st(page)).rows.map(r => r[1])).toEqual(want)
+    }
+  })
+
+  test('review: a set added in the session aims at the planned time; a typed target that was reached carries on', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, [hold('Own Plank', 0, [{ duration: '0:10', timed: true, restMin: '0:00', bodyweight: true }]), hold('Own Hang', 1, [{ restMin: '0:00', bodyweight: true }, { restMin: '0:00', bodyweight: true }])])
+    await page.evaluate(() => addTableRow())
+    await startBtn(page).click()
+    await page.clock.runFor(5200 + 10300)
+    await expect(startBtn(page)).toContainText('Set 2 · 0:10')
+    await page.evaluate(() => runnerJumpTo(1))
+    await page.fill('#set-0-duration', '10')
+    await startBtn(page).click()
+    await page.clock.runFor(5200 + 10300)
+    await expect(startBtn(page)).toContainText('Set 2 · 0:10')
+  })
+
+  test('review: a stopped hold nobody ticked is not lost in silence, on Next or on Finish', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, [hold('Own Plank', 0, [{ restMin: '1:00', bodyweight: true }]), hold('Own Hang', 1, [{ restMin: '1:00', bodyweight: true }])])
+    await startBtn(page).click()
+    await page.clock.runFor(5200 + 75000)
+    await page.locator('#wr-hold-stop').click()
+    const wide = await startBtn(page).boundingBox()
+    expect(wide.width, 'Hold again is as wide as Start hold').toBeGreaterThan((await page.locator('#wr-hold-start').locator('..').boundingBox()).width - 40)
+    await page.evaluate(() => { skipToNextExercise() })
+    await expect(page.getByText(/1 set of Own Plank .*not done yet/)).toBeVisible()
+    await page.getByRole('button', { name: 'Stay' }).click()
+    await page.evaluate(() => { confirmEndRunner() })
+    await expect(page.getByText(/The 1:15 hold on Own Plank .*is not ticked/)).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect((await st(page)).rows[0]).toEqual(['1:15', 'BW', false])
+  })
+
+  test('review: a tap on Stop just as it ends does not reach the logger underneath', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, PLANK)
+    await startBtn(page).click()
+    await page.clock.runFor(5200)
+    const box = await page.locator('#wr-hold-stop').boundingBox()
+    await page.clock.runFor(45100)
+    const under = () => page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.wr-hold-overlay'), [box.x + 5, box.y + 5])
+    expect((await st(page)).rows[0][2], 'it has ended').toBe(true)
+    expect(await under()).toBe(true)
+    await page.clock.runFor(700)
+    expect(await under()).toBe(false)
+  })
+
+  test('review: moving to another exercise mid-hold stops the timer: no set is ticked later', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, [...PLANK, hold('Own Hang', 1, [{ restMin: '1:00', bodyweight: true }])])
+    await startBtn(page).click()
+    await page.clock.runFor(8000)
+    await page.evaluate(() => { window.__ticks = 0; const t = _holdTick; window._holdTick = () => { window.__ticks++; return t() }; runnerJumpTo(1) })
+    await page.clock.runFor(60000)
+    const s = await st(page)
+    expect([s.running, s.overlay, s.exIdx, s.logged]).toEqual([false, false, 1, 0])
+    expect(await page.evaluate(() => _runner.exercises[0].loggedSets.length)).toBe(0)
+  })
+
+  test('review: the finish screen shows how long each hold was', async ({ page, ownWorkout }) => {
+    await open(page, ownWorkout, HEAVY)
+    await page.locator('#set-0-done').click()
+    await page.evaluate(() => showRunnerFinish())
+    await expect(page.locator('#workout-runner')).toContainText('0:20 × 24')
   })
 
   test('leaving the workout mid-hold leaves no timer and no overlay behind', async ({ page, ownWorkout }) => {

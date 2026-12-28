@@ -128,7 +128,7 @@ function _audioClockMoved(ctx, probe) {
 // A timer is counting, so a silent engine costs the lifter a cue right now (the bar is only worth showing then: with no timer
 // running, the next tap, logging a set or starting a timer, rebuilds the engine before any beep is due).
 function _runnerTimerRunning() {
-  return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._countInInterval || _runner._hold || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
+  return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._countInInterval || _holdWillBeep() || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
 }
 
 // why: 'return' (the page came back) or 'interruption' (_audioStateChanged); it only labels the sound log.
@@ -423,18 +423,22 @@ function renderRunnerCountIn() {
 // Counts to an END TIME like every other timer here, and holds the exercise and row themselves, not their positions.
 const HOLD_READY_SECS = 5
 
-// The planned length of a set's hold in seconds, or null. Older rows hold it as `timed` reps.
+// The planned length of a set's hold in seconds, or null. Older rows hold it as `timed` reps. 100 hours or more is not a time the boxes can hold.
 function _plannedHoldSecs(tgt) {
   const secs = _hasTimeTarget(tgt?.duration) ? parseRest(tgt.duration) : tgt?.timed && tgt.repsMin ? parseInt(tgt.repsMin, 10) : 0
-  return secs > 0 ? secs : null
+  return secs > 0 && secs < 360000 ? secs : null
 }
 
-// A time the lifter typed wins over the plan. One the app wrote (_durAuto: a Stop, or the ✓ copying down) is not a target anybody chose.
+// A time the lifter typed wins over the plan. One a Stop measured (_durAuto, also when the ✓ copies it down) is not a target anybody chose:
+// starting again aims at what the stopped hold aimed at. A set added in the session aims at the last planned set's time, as the strip above it says.
 function _holdTargetSecs(ex, i) {
-  const row = ex.tableRows?.[i]
+  const row = ex.tableRows?.[i], plan = ex.sets_json || []
+  if (_heldRow(row) && row._holdAim) return row._holdAim
   const typed = row && !_boxEmpty(row.duration, 'duration') && row.duration !== row._durAuto ? parseRest(row.duration) : 0
-  return typed > 0 ? typed : _plannedHoldSecs(ex.sets_json?.[i])
+  return typed > 0 ? typed : _plannedHoldSecs(plan[i] ?? plan[plan.length - 1])
 }
+// A set Stop has filled in and nobody has ticked yet (or changed since): not logged, so the button and the leave questions say so.
+function _heldRow(row) { return !!row && !row.done && !!row._held && row._held === row.duration }
 
 // The set Start hold is for: the highlighted one, or the first still to do when sets were ticked out of order. -1 = none left.
 function _holdRowIdx(ex) {
@@ -445,9 +449,12 @@ function _holdRowIdx(ex) {
 function _holdStartHtml(ex) {
   const i = _holdRowIdx(ex)
   if (i === -1) return ''
-  return `<button type="button" id="wr-hold-start" class="btn-primary wr-hold-start" onclick="startHold()"><span>▶ Start hold</span><span id="wr-hold-start-for">${_holdStartFor(ex, i)}</span></button>`
+  const held = _heldRow(ex.tableRows[i])   // stopped and not ticked: the ✓ is what to press next, so this steps back
+  return `<button type="button" id="wr-hold-start" class="${held ? 'btn-secondary' : 'btn-primary'} wr-hold-start" onclick="startHold()"><span>${held ? '↻ Hold again' : '▶ Start hold'}</span><span id="wr-hold-start-for">${_holdStartFor(ex, i)}</span></button>`
 }
 function _holdStartFor(ex, i) {
+  const row = ex.tableRows[i]
+  if (_heldRow(row)) return `Set ${i + 1} held ${escapeHtml(row.duration)} · ✓ logs it`
   const secs = _holdTargetSecs(ex, i)
   return `Set ${i + 1}${secs ? ' · ' + fmtClock(secs) : ''}`
 }
@@ -462,8 +469,10 @@ function startHold() {
   _unlockAudio()
   const ex = _runner.exercises[_runner.exIdx], i = _holdRowIdx(ex)
   if (i === -1) return
-  _endRestQuietly()      // the next set has begun, so the rest before it is over
-  _runner._hold = { ex, row: ex.tableRows[i], secs: _holdTargetSecs(ex, i), goAt: Date.now() + HOLD_READY_SECS * 1000, shown: null, timer: null }
+  // The next set has begun, so the rest before it is over. Kept, clock and all, in case this is cancelled: a slip of the thumb costs no rest.
+  const putRestBack = _keepRest()
+  _endRestQuietly()
+  _runner._hold = { putRestBack, ex, row: ex.tableRows[i], secs: _holdTargetSecs(ex, i), goAt: Date.now() + HOLD_READY_SECS * 1000, shown: null, timer: null }
   renderRunner()
   const overlay = document.createElement('div')
   overlay.id = 'wr-hold-overlay'
@@ -477,7 +486,7 @@ function startHold() {
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="wr-hold-track" cx="60" cy="60" r="54"/><circle id="wr-hold-ring" class="wr-hold-ring" cx="60" cy="60" r="54" pathLength="1"/></svg>
       <div id="wr-hold-clock" class="wr-hold-clock"></div>
     </div>
-    <div id="wr-hold-phase" class="wr-hold-phase"></div>
+    <div id="wr-hold-phase" class="wr-hold-phase" role="status"></div>
     <div class="wr-hold-btns">
       <button type="button" id="wr-hold-cancel" class="btn-secondary" onclick="cancelHold()">Cancel</button>
       <button type="button" id="wr-hold-stop" class="btn-primary" onclick="stopHold()">Stop</button>
@@ -515,10 +524,18 @@ function _holdTick() {
 
 function _finishHold(endedAt) {
   const { ex, row, secs } = _runner._hold
+  // The full screen fades for a moment before it goes: a thumb already on its way to Stop must not land on the ✓ underneath.
+  const over = document.getElementById('wr-hold-overlay')
+  if (over) {
+    over.id = 'wr-hold-over'
+    over.classList.add('is-over')
+    over.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'))
+    setTimeout(() => over.remove(), 600)
+  }
   _dropHold()
   const lateMs = Date.now() - endedAt
   if (lateMs <= HELD_BEEP_MAX_LATE_MS) playFinishBeep(1046, 0.5, 0.95, endedAt)
-  row.duration = row._durAuto = fmtClock(secs)
+  row.duration = fmtClock(secs)   // reached, so the set after it (when it has no time of its own) takes it as its target too
   const exAt = _runner.exercises.indexOf(ex), rowAt = ex.tableRows.indexOf(row)
   if (exAt === -1 || rowAt === -1 || row.done) { renderRunner(); return }
   _runner.exIdx = exAt
@@ -532,11 +549,35 @@ function stopHold() {
   const h = _runner?._hold
   if (!h) return
   const held = Math.floor((Date.now() - h.goAt) / 1000)
+  if (held < 1) { cancelHold(); return }
   _dropHold()
-  if (held > 0) h.row.duration = h.row._durAuto = fmtClock(held)
+  h.row.duration = h.row._durAuto = h.row._held = fmtClock(held)
+  h.row._holdAim = h.secs
   renderRunner()
+  document.getElementById('wr-hold-start')?.focus()
 }
-function cancelHold() { _dropHold(); if (_runner) renderRunner() }
+// The rest as it is now, as a function that puts it back exactly so (paused, or finished while another exercise was on screen, included).
+function _keepRest() {
+  if (_runner._restForExIdx == null) return null
+  const { restRemaining, restTotal, _restEndsAt, _restShown, _restPausedLeft, _restForExIdx, _restIsPhase, _restPendingFire, _afterRest } = _runner
+  const ran = !!_runner._restInterval
+  return () => {
+    Object.assign(_runner, { restRemaining, restTotal, _restEndsAt, _restShown, _restPausedLeft, _restForExIdx, _restIsPhase, _restPendingFire, _afterRest })
+    if (ran) _runner._restInterval = setInterval(_restTick, 250)
+  }
+}
+// Changes nothing: the rest that Start hold ended carries on from its own clock, with whatever it was going to do next.
+function cancelHold() {
+  const h = _runner?._hold
+  _dropHold()
+  if (!h) return
+  h.putRestBack?.()
+  renderRunner()
+  document.getElementById('wr-hold-start')?.focus()
+  _restTick()
+}
+// Will the hold on screen make a sound still? One with no target is silent once it has begun.
+function _holdWillBeep() { const h = _runner?._hold; return !!h && (!!h.secs || Date.now() < h.goAt) }
 
 // Ends the timer and touches no set. stopRunnerCountIn calls it, so every way out of an exercise that stops the other timers stops this too.
 function _dropHold() {
