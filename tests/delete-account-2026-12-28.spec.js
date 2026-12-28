@@ -10,7 +10,8 @@ const COACH = { code: 'PT409', message: 'delete_current_user: tied to a coach or
 test('a Personal user deletes their account: nothing of theirs is left, in the database, in storage or on the phone', async ({ page }) => {
   test.setTimeout(90000)
   test.skip(!targetIsTest(), 'never on the live database')
-  const { GONE_EMAIL: email, GONE_PASSWORD: password } = process.env
+  // A second try has an account of its own: the first one may have been deleted before something later failed.
+  const email = process.env.GONE_EMAIL?.replace('-0@', `-${test.info().retry}@`), password = process.env.GONE_PASSWORD
   // Not on a second try: the first one may have used the account up and THEN failed, and a skip would turn that green.
   const maySkip = !process.env.CI && test.info().retry === 0
   if (maySkip) test.skip(!email, 'no account to delete: node scripts/make-throwaway-login.mjs')
@@ -44,7 +45,8 @@ test('a Personal user deletes their account: nothing of theirs is left, in the d
     const { error } = await db.storage.from('logos').upload(`${u}/logo.png`, new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }), { contentType: 'image/png', upsert: true })
     if (error) throw new Error('logo: ' + error.message)
     for (const k of ['_activeView', '_cardioCaptureToggles', '_dashMissSkip_' + c, `coachapp.blockReview.${c}.${today}`, '_runnerDraft_' + c]) localStorage.setItem(k, '{}')
-    return { u, c, token: (await db.auth.getSession()).data.session.access_token }
+    // The sign-in as this phone keeps it: a second phone, or this one when the answer to the deletion is lost, still has it afterwards.
+    return { u, c, token: (await db.auth.getSession()).data.session.access_token, signIn: [db.auth.storageKey, localStorage.getItem(db.auth.storageKey)] }
   })
   // The same questions before and after, asked with that sign-in and nothing else, so neither the app nor its cache can answer.
   const kept = () => page.evaluate(async ({ u, c, token }) => {
@@ -72,6 +74,18 @@ test('a Personal user deletes their account: nothing of theirs is left, in the d
 
   expect(await kept()).toEqual({ profiles: 0, clients: 0, exercises: 0, workout_templates: 0, programs: 0, workout_logs: 0, client_programs: 0, client_1rms: 0, goals: 0, events: 0, weight_logs: 0, files: 0 })
   expect(await page.evaluate(({ c, u }) => Object.entries(localStorage).filter(([k, v]) => /_activeView|_cardioCaptureToggles/.test(k) || (k + v).includes(c) || (k + v).includes(u)).map(([k]) => k), me)).toEqual([])
+
+  // Opened again with the sign-in of an account that is gone: it says so, takes that person's workout off the phone, and leaves somebody else's.
+  await page.evaluate(({ u, signIn }) => {
+    localStorage.setItem(signIn[0], signIn[1])
+    localStorage.setItem('_runnerDraft_theirs', JSON.stringify({ userId: u, name: 'Theirs', savedAt: Date.now(), exercises: [] }))
+    localStorage.setItem('_runnerDraft_other', JSON.stringify({ userId: 'somebody else', name: 'Other', savedAt: Date.now(), exercises: [] }))
+  }, me)
+  await page.reload()
+  await expect(page.locator('#login-error')).toHaveText('This account has been deleted.', { timeout: 20000 })
+  await expect(page.locator('#auth-screen')).toBeVisible()
+  expect(await page.evaluate(k => [localStorage.getItem(k), Object.keys(localStorage).filter(x => x.startsWith('_runnerDraft_'))], me.signIn[0])).toEqual([null, ['_runnerDraft_other']])
+
   await signIn()
   await expect(page.locator('#login-error')).toHaveText(/invalid login/i, { timeout: 15000 })
 })
@@ -174,4 +188,31 @@ test.describe('what the person is told', () => {
     await expect(page.locator('#delete-confirm-btn')).toBeDisabled()
     await expect(page.locator('.modal-overlay button:has-text("Cancel")')).toBeDisabled()
   })
+})
+
+// "Couldn't load your account" must not turn into "deleted" on anything but the sign-in server's own word. The account in these is alive.
+test.describe('an account that cannot be read is not called deleted', () => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+  const cases = {
+    'the sign-in server knows the person': null,
+    'the sign-in server does not answer': r => r.abort('internetdisconnected'),
+    'the sign-in server never replies': () => {},
+    'the sign-in server says something else': r => r.fulfill({ status: 403, headers: cors, json: { code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' } }),
+  }
+  for (const [label, answer] of Object.entries(cases)) {
+    test(label, async ({ page }) => {
+      await loginAsPT(page)
+      let asked = 0
+      await page.route(u => u.pathname.endsWith('/rest/v1/profiles') && u.searchParams.get('select')?.includes('starter_seeded'), r => r.request().method() === 'OPTIONS' ? r.continue()
+        : r.fulfill({ status: 406, headers: cors, json: { code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'Cannot coerce the result to a single JSON object' } }))
+      await page.route(u => u.pathname.endsWith('/auth/v1/user'), r => { if (r.request().method() === 'OPTIONS') return r.continue(); asked++; return answer ? answer(r) : r.continue() })
+      await page.evaluate(() => localStorage.setItem('_runnerDraft_mine', JSON.stringify({ userId: currentUser.id, name: 'Mine', savedAt: Date.now(), exercises: [] })))
+      await page.reload()
+      await expect(page.locator('#no-signal')).toContainText("Couldn't load your account", { timeout: 20000 })
+      expect(asked, 'it did ask').toBeGreaterThan(0)
+      await expect(page.locator('#auth-screen')).toBeHidden()
+      expect(await page.evaluate(() => [!!localStorage.getItem(db.auth.storageKey), !!localStorage.getItem('_runnerDraft_mine')]), 'still signed in, the workout is kept').toEqual([true, true])
+      await page.evaluate(() => localStorage.removeItem('_runnerDraft_mine'))
+    })
+  }
 })

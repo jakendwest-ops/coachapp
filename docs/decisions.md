@@ -5,6 +5,7 @@ Append-only, newest first: significant, hard-to-reverse choices, one line each. 
 
 ---
 
+**2026-12-28** — `audit_log` is closed to app accounts: read it in the SQL editor.
 **2026-12-28** — Deleting an account refuses somebody tied to a coach or client, and they write to the owner. Rejected for now: taking the other person's records too, or handing them over.
 **2026-12-27** — Each page carries a Content-Security-Policy in a `<meta>` tag: own files, the two libraries by exact address, one database. Rejected: hashes in place of `'unsafe-inline'` on the app page (about 670 `onclick=""` handlers would stop); whole library hosts (anybody can publish there).
 **2026-12-27** — `sw.js` keeps the app's files on the phone, network first, so it opens with no signal ([how](runbooks/no-signal.md)). Reverses "no service worker" (2026-10-30). Rejected: the copy first (phones stuck on an old release); starting a workout with no signal (later).

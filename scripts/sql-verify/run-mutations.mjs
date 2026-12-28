@@ -42,6 +42,7 @@ import { MUTATIONS as DELETE_USER } from './delete-current-user.mutations.mjs'
 import { MUTATIONS as ADD_PLAN_WEEKS } from './add-plan-weeks.mutations.mjs'
 import { MUTATIONS as TEMP_DB_LOAD } from './temp-db-load.mutations.mjs'
 import { MUTATIONS as CLIENT_PROGRAM_OWNER } from './client-program-owner.mutations.mjs'
+import { MUTATIONS as ROW_MAKERS } from './row-makers.mutations.mjs'
 import { MUTATIONS as RESTORE_CHECK } from './restore-check.mutations.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -63,6 +64,7 @@ const SUITES = [
   // `requires`: a suite that tests a LOCAL file (git-ignored, so absent on GitHub and in a fresh clone) is skipped, loudly, where the file is not there
   { name: 'database blueprint replay (the real policies and guards)', verifier: 'schema-blueprint.verify.mjs', mutations: SCHEMA_BLUEPRINT, requires: 'supabase/schema.sql' },
   { name: 'delete_current_user(): everything of the person\'s goes, or nothing, and nobody else loses anything', verifier: 'delete-current-user.verify.mjs', mutations: DELETE_USER, requires: 'supabase/schema.sql' },
+  { name: 'nobody names somebody else as the maker of a row, and no app account reaches the change log', verifier: 'row-makers.verify.mjs', mutations: ROW_MAKERS, requires: 'supabase/schema.sql' },
   { name: 'foreign-key indexes: every foreign key indexed, nothing else changed', verifier: 'add-fk-indexes.verify.mjs', mutations: ADD_FK_INDEXES, requires: 'supabase/schema.sql' },
   { name: 'wrap auth.uid() in policies: same conditions, only the wrapper added, nothing else changed', verifier: 'wrap-auth-calls.verify.mjs', mutations: WRAP_AUTH_CALLS, requires: 'supabase/schema.sql' },
   { name: 'table privileges: signed-in users lose TRUNCATE/TRIGGER/REFERENCES/MAINTAIN, keep read/add/change/delete, new tables follow', verifier: 'revoke-table-privileges.verify.mjs', mutations: REVOKE_TABLE_PRIVILEGES, requires: 'supabase/schema.sql' },

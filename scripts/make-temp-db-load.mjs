@@ -6,7 +6,7 @@
 //
 //   writes supabase/temp-db-load.sql (git-ignored): the blueprint plus AFTER_BLUEPRINT below. --also adds SQL that is not live yet.
 //   --pack prints it packed (brotli) and base64-encoded INSTEAD of writing it: the value of the TEST_DB_LAYOUT secret on GitHub. To update the secret:
-//     node scripts/make-temp-db-load.mjs --pack | gh secret set TEST_DB_LAYOUT
+//     node scripts/make-temp-db-load.mjs --pack > layout.tmp && gh secret set TEST_DB_LAYOUT < layout.tmp; rm layout.tmp      (never piped: a refusal would send an empty value)
 //   Do that after every change to the live database's structure. A release refuses a stored copy that differs from what THIS checkout builds (--id).
 //   What it cannot know: a change made on the live database by hand, or an older script run or edited later. Only a new capture sees those.
 //
@@ -33,7 +33,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const AFTER_BLUEPRINT = ['add-save-workout-template-rpc-2026-12-23.sql', 'add-apply-workout-changes-rpc-2026-12-24.sql',
   'add-delete-phase-week-rpc-2026-12-24.sql', 'fix-assign-program-retry-code-2026-12-24.sql', 'add-remove-from-plan-rpcs-2026-12-26.sql',
   'add-plan-weeks-rpcs-2026-12-26.sql', 'guard-client-program-owner-2026-12-26.sql', 'add-take-off-plan-rpc-2026-12-27.sql',
-  'fix-delete-current-user-2026-12-28.sql']
+  'fix-delete-current-user-2026-12-28.sql', 'guard-row-makers-2026-12-28.sql']
 /** SQL dated on or after the capture day, or undated, that must NOT be added: already in the capture, or never run on the live database. */
 export const NOT_ADDED = ['hyrox_experiment_setup.sql', 'hyrox_lower_b_patch.sql', 'add-fk-indexes-2026-12-21.sql', 'drop-unused-session-tables-2026-12-21.sql', 'harden-storage-buckets-2026-12-21.sql', 'require-created-at-2026-12-21.sql',
   'revoke-table-privileges-2026-12-21.sql', 'wrap-auth-calls-2026-12-21.sql',

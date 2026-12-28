@@ -1476,6 +1476,15 @@ async function _signInOutOfReach() {
   try { return !(await db.auth.getSession()).data.session && !!_storedUser() } catch (e) { return !!_storedUser() }
 }
 
+// A deleted account's sign-in can stay readable for up to an hour, on this phone (the answer to the deletion was lost) or on another one: every read then
+// finds nothing, and "Couldn't load your account" would never come right. Only the sign-in server's own "there is no such user" counts: after any other answer,
+// or none within eight seconds, the workouts on this phone stay. (To "this sign-in was ended on another device" the library itself signs the person out.)
+let _noAccountRow = false      // the last read of the profile was answered, and there is none
+async function _accountIsGone() {
+  const late = new Promise(resolve => setTimeout(() => resolve(null), 8000))
+  try { return (await Promise.race([db.auth.getUser(), late]))?.error?.code === 'user_not_found' } catch (e) { return false }
+}
+
 async function showApp() {
   const uid = currentUser?.id ?? null
   _openingFor = uid; _openAfterThis = false
@@ -1489,6 +1498,7 @@ async function _showApp() {
   // below can outlive a sign-out, and a boot for user A must never switch capture on for user B.
   const _bootUid = currentUser?.id ?? null
   _errorReportingUid = null
+  document.getElementById('login-error').textContent = ''      // "This account has been deleted." was for the last person
   document.getElementById('auth-screen').style.display = 'none'
   document.getElementById('app-shell').style.display   = 'flex'
   await loadUserInfo()
@@ -1499,6 +1509,12 @@ async function _showApp() {
   // prevent, on nothing more than a transient error. Fail closed instead of fail open. Found by
   // multi-agent review, 2026-07-24.
   if (!currentProfile) {
+    if (_noAccountRow && await _accountIsGone() && currentUser?.id === _bootUid) {
+      await signOutAndClearDrafts({ onlyOf: _bootUid })
+      _forgetPersonOnThisPhone()
+      document.getElementById('login-error').textContent = 'This account has been deleted.'
+      return
+    }
     if (currentUser) _openWithoutAccount()
     return
   }
@@ -1549,6 +1565,7 @@ async function loadUserInfo() {
     .single()
 
   if (error) log.error('loadUserInfo', 'profile fetch failed', error)
+  _noAccountRow = error?.code === 'PGRST116'
   currentProfile = data
   // Only from an answer: a failed read used to put kg back under a workout carried on in lb, and the next weight typed was stored as kg.
   if (data) window._unitPrefs = _unitPrefsFrom(data.weight_unit, data.jump_height_unit, data.cardio_distance_unit)
@@ -1946,14 +1963,17 @@ document.getElementById('login-form').addEventListener('submit', async e => {
 //
 // `ask` (the Sign out buttons): a workout whose save failed is the only copy of it (R4a), and so is one still on screen (the consent question can come
 // up over it), so signing out over one asks first. Resolves false when the person keeps it (nothing is signed out); account deletion does not ask.
-async function signOutAndClearDrafts ({ ask = false } = {}) {
+// `onlyOf` (an account found deleted while opening the app): that person's workouts go, and somebody else's on the same phone stay. Nobody chose to sign out.
+/** @param {{ ask?: boolean, onlyOf?: string | null }} [opts] */
+async function signOutAndClearDrafts ({ ask = false, onlyOf = null } = {}) {
   // Every account's: the wipe below clears them all. The one on screen counts once, whether or not a save of it has failed.
   const unsaved = ask ? _pendingSaveDrafts({ anyUser: true }).filter(d => d.clientId !== _runner?.clientId).length + (_runner ? 1 : 0) : 0
   if (unsaved && !(await confirmDialog(`${unsaved === 1 ? '1 workout has' : unsaved + ' workouts have'} not been saved yet and will be lost if you sign out. Sign out anyway?`, { title: 'Workout not saved', confirmLabel: 'Sign out', danger: true }))) return false
   // A workout still on screen (the consent question can now come up over one) would write itself back within ten seconds, after the wipe below.
   if (_runner) discardRunner()
   try {
-    Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_')).forEach(k => localStorage.removeItem(k))
+    const owner = k => { try { return JSON.parse(localStorage.getItem(k) || 'null')?.userId } catch (e) { return null } }
+    Object.keys(localStorage).filter(k => k.startsWith('_runnerDraft_') && (!onlyOf || owner(k) === onlyOf)).forEach(k => localStorage.removeItem(k))
     localStorage.removeItem('coachapp.soundlog')   // the runner's Sound check log is per phone, not per account: do not hand it to the next sign-in
   } catch (e) { console.warn('[signOut] could not clear runner drafts', e?.name) }
   // With a sign-in that is out of date and no signal to renew it, the library reports an error and KEEPS the sign-in, so the app would open as this person
