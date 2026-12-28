@@ -2,11 +2,11 @@
 
 Tag-gated releases, not sprints (`docs/releases/`, `scripts/release.mjs`).
 
-**Snapshot:** 2026-12-26; newer: `git log`.
+**Snapshot:** 2026-12-28; newer: `git log`.
 
 ## Last shipped
 
-- **`v2026.12.16`** (2026-12-26): adding weeks to a plan, all or nothing. [releases/v2026.12.16.md](releases/v2026.12.16.md)
+- **`v2026.12.17`** (2026-12-28): opens with no signal, "Delete my account", signing out. [releases/v2026.12.17.md](releases/v2026.12.17.md)
 - Earlier: [releases/](releases/).
 
 ## In flight

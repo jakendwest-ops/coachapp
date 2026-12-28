@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-11-17
 closed_by: tests-node/progress-range-dates.test.mjs
-status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. Both filters read a date as a local day, and a range starts at local midnight on the same first day as the Bodyweight ranges. The test covers the weight-and-reps filter; the other one uses the same two functions."
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; live in v2026.12.17. Both filters read a date as a local day, and a range starts at local midnight on the same first day as the Bodyweight ranges. The test covers the weight-and-reps filter; the other one uses the same two functions."
 ---
 
 # Two Progress filters read a date-only string as UTC midnight

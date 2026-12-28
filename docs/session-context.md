@@ -2,7 +2,7 @@
 
 A snapshot. For anything time-sensitive run `/hello-claude`, which checks current state.
 
-Snapshot date: 2026-12-25. Longer version:
+Snapshot date: 2026-12-28. Longer version:
 [archive/session-context-2026-10-05.md](archive/session-context-2026-10-05.md).
 
 ## Project Summary
@@ -11,7 +11,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.16`** (2026-12-26). See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.17`** (2026-12-28). See [current-sprint.md](current-sprint.md).
 
 Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -28,7 +28,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 
 ## Immediate Next Actions
 
-1. Jake's phone check of `v2026.12.4`-`9` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
+1. Jake's phone check of `v2026.12.4`-`17` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
 2. The next audit piece: [the phase list](superpowers/plans/2026-12-24-codebase-audit-phases.md).
 3. Later, no rush: Phase 2 of the [type-check plan](superpowers/plans/2026-10-29-type-check-then-modules.md) (split the big files, or modules), and
    burning the type-error baseline down one file per commit.

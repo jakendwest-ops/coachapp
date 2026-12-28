@@ -1,9 +1,9 @@
 ---
 id: 2026-12-27-taking-somebody-off-a-plan-could-stop-half-way
-status: open
+status: closed
 priority: medium
 reported: 2026-12-27
-status_detail: "Built, not released. Its test was red on the old code and is green on the new (2026-12-27, test database)."
+status_detail: "CLOSED 2026-12-28 under rule (b): its test was red on the old code and is green on the new; live in v2026.12.17."
 closing_conditions: "tests/take-off-plan-all-or-none-2026-12-27.spec.js red before the fix and green after, and live."
 ---
 

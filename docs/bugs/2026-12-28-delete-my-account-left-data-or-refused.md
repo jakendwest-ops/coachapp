@@ -4,7 +4,7 @@ status: closed
 priority: critical
 reported: 2026-12-28
 closed_by: tests/delete-account-2026-12-28.spec.js
-status_detail: "Closed 2026-12-28: tests red on the old code, green on the new; the live read-back says is_new: true. The app's new wording waits for the next release."
+status_detail: "Closed 2026-12-28: tests red on the old code, green on the new; the live read-back says is_new: true. The app's new wording: v2026.12.17."
 closing_conditions: "tests/delete-account-2026-12-28.spec.js red before the fix and green after, and delete_current_user() replaced on the live database."
 ---
 

@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-11-17
 closed_by: tests/small-bugs-2026-12-27.spec.js
-status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. A range with under two weigh-ins says so and clears the chart. The review found worse in the same place, fixed too: pressing a range for a client with ONE weigh-in drew the weights of the client the coach had opened before."
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; live in v2026.12.17. A range with under two weigh-ins says so and clears the chart. The review found worse in the same place, fixed too: pressing a range for a client with ONE weigh-in drew the weights of the client the coach had opened before."
 ---
 
 # The weight chart range pills can show the wrong chart, or none

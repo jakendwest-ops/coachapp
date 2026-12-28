@@ -93,9 +93,8 @@ privacy policy says.
 
 - This repo, its Actions logs and its artifacts are PUBLIC. Never put an export of the data in any of them.
 - A copy holds everybody's health data. Never unlock one to a file.
-- **The privacy wording (version 2026-12-27) goes live with the next release, and everyone is asked to agree again, the live test accounts included.**
-  The live half of a release signs in as them, so they must agree first (sign in as each and agree), or it fails at sign-in. The accounts in `coachapp-test`:
-  `SEED_WORKER=<0-3> node scripts/seed-test-data.js`. Delete this bullet once done.
+- **After a new privacy version, before its release:** the live half of a release signs in as the three live test accounts, so set `consented_at` and
+  `consent_policy_version` on their `profiles` rows first (done 2026-12-28 for 2026-12-27), or it fails at sign-in. In `coachapp-test`: `SEED_WORKER=<0-3> node scripts/seed-test-data.js`.
 
 **Logs of `coachapp-test`** (since 2026-12-28): only errors are kept (Supabase: Project Settings, General, Logs, "Log volume control": Errors Only), because its logs count
 towards the free allowance it shares with the live project. To see successful requests while finding a fault, set it to All and back afterwards. The live project keeps All.

@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-09-27
 closed_by: tests/sign-in-form-after-sign-out-2026-12-28.spec.js
-status_detail: "CLOSED 2026-12-28 under rule (b): reproduced (the late answer reached the next person), red without the fix and green with it. A page somebody has signed out of now starts afresh when somebody else signs in. Reaches phones with the next release."
+status_detail: "CLOSED 2026-12-28 under rule (b): reproduced (the late answer reached the next person), red without the fix and green with it. A page somebody has signed out of now starts afresh when somebody else signs in. Live in v2026.12.17."
 ---
 
 # A sign-out while the app is still loading can hand the master-account flags to the next person

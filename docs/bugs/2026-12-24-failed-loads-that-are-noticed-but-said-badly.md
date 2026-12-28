@@ -14,7 +14,7 @@ wrong or thin. Most also show the general "something went wrong" pop-up for a fe
 
 **Closes when:** every line below has a Playwright test that cuts that load and was red before its fix and green after, or is struck out here with a reason.
 
-**Fixed 2026-12-28**, each with a test in `tests/clearer-load-messages-2026-12-27.spec.js` (not live yet)
+**Fixed 2026-12-28**, each with a test in `tests/clearer-load-messages-2026-12-27.spec.js` (live in v2026.12.17)
 - Showed something untrue: a past session whose sets will not load (`openWorkoutLog`); putting a workout on a calendar day (`_scheduleWorkout`).
 - Saved less than it should: `_resolveExerciseIdForSave` now says when the exercise list could not be checked, and logging a past session and recording a
   1RM stop there and keep what was typed.

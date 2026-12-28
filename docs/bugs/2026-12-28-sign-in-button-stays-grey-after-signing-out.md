@@ -4,7 +4,7 @@ status: closed
 priority: medium
 reported: 2026-12-28
 closed_by: tests/sign-in-form-after-sign-out-2026-12-28.spec.js
-status_detail: "CLOSED 2026-12-28 under rule (b): the tests for it were red without the change and green with it. Reaches phones with the next release."
+status_detail: "CLOSED 2026-12-28 under rule (b): the tests for it were red without the change and green with it. Live in v2026.12.17."
 closing_conditions: "A test that signs in with the form, signs out without a reload and signs in again: red before the fix, green after."
 ---
 

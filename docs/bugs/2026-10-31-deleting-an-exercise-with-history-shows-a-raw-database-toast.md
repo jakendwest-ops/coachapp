@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-10-31
 closed_by: tests/small-bugs-2026-12-27.spec.js
-status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. Only the archive message shows and nothing is reported; any other failure still is. Before: read in code, not reproduced: deleteExercise's dbq call keeps showUserError on, so a 23503 shows 'Save failed — <Postgres text>' before the friendly 'archive it instead' toast, and files an error report for a handled case (one on 2026-10-08)."
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; live in v2026.12.17. Only the archive message shows and nothing is reported; any other failure still is. Before: read in code, not reproduced: deleteExercise's dbq call keeps showUserError on, so a 23503 shows 'Save failed — <Postgres text>' before the friendly 'archive it instead' toast, and files an error report for a handled case (one on 2026-10-08)."
 ---
 
 # Deleting an exercise that has history shows a raw database error first

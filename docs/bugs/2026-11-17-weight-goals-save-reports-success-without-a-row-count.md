@@ -4,7 +4,7 @@ status: closed
 priority: low
 reported: 2026-11-17
 closed_by: tests/small-bugs-2026-12-27.spec.js
-status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; not released yet. The save counts its rows, and so do the seven others that did not: a client's email, a client's details, a 1RM, archiving an exercise, your name, units, removing the logo (_noRowChanged in js/app-core.js; units counts its own). Two background stamps still do not: invited_at and starter_seeded."
+status_detail: "CLOSED 2026-12-27 under rule (b), red before and green after; live in v2026.12.17. The save counts its rows, and so do the seven others that did not: a client's email, a client's details, a 1RM, archiving an exercise, your name, units, removing the logo (_noRowChanged in js/app-core.js; units counts its own). Two background stamps still do not: invited_at and starter_seeded."
 ---
 
 # Saving weight goals says "saved" even if no row changed
