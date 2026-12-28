@@ -1849,7 +1849,8 @@ function _renderTemplateExerciseList() {
     // A superset's two rests sit once, under its last card (not while reordering, which is only the move buttons).
     const lastOf = {}
     exercises.forEach((ex, i) => { if (labels[i]) lastOf[_ssKey(ex)] = i })
-    return exercises.map((ex, i) => _tplCardAt(exercises, i, id, reorder, labels) + (!reorder && labels[i] && lastOf[_ssKey(ex)] === i ? _ssRestPanelHtml(exercises, _ssKey(ex)) : '')).join('')
+    return exercises.map((ex, i) => _tplCardAt(exercises, i, id, reorder, labels) + (!reorder && labels[i] && lastOf[_ssKey(ex)] === i ? _ssRestPanelHtml(exercises, _ssKey(ex)) + _tplUndoHtml(_ssKey(ex)) : '')
+      + (reorder ? '' : _tplJoinHtml(exercises, i))).join('')
   })()}</div>
     <button type="button" class="tpl-add" id="tpl-add-btn" onclick="showAddExerciseToTemplateModal('${escapeAttr(id)}')">+ Add exercise</button>`) + _tplUndoHtml()
 }
@@ -1962,6 +1963,37 @@ function _ssResize(list, n, pattern) {
 function _ssCanGrow(rows, letter, adding) {
   const size = letter ? Math.max(_ssSize(rows, letter), 1) : 1
   return size + (adding ? 1 : 0) < 3
+}
+
+// ─── JOIN TWO NEIGHBOURS (piece 2; Jake, 2026-12-01: "two exercises already in a workout cannot be joined") ──────────────────────────
+// A link between two cards makes them one superset: two single exercises, or a single one and the pair beside it. Never more than three, never an
+// interval or cardio (they have no list of sets to do in rounds). Pure, tested in tests-node/superset-join.test.mjs.
+function _ssCanJoin(rows, i) {
+  const a = rows[i], b = rows[i + 1]
+  if (!a || !b || _ssSetCount(a) === null || _ssSetCount(b) === null) return false
+  const ka = _ssKey(a), kb = _ssKey(b)
+  if (ka && ka === kb) return false
+  return Math.max(_ssSize(rows, ka), 1) + Math.max(_ssSize(rows, kb), 1) <= 3
+}
+// Joins rows i and i+1. The lower side takes the upper's number of sets (Jake, 2026-12-01); an upper one with no sets takes the lower's. A new
+// pair gets the two default rests, a pair that grows keeps its own. Mutates the rows; returns what Undo needs, or null when it cannot be done.
+function _ssJoin(rows, i) {
+  if (!_ssCanJoin(rows, i)) return null
+  const up = rows[i], low = rows[i + 1], ka = _ssKey(up), kb = _ssKey(low)
+  const letter = _ssSize(rows, ka) >= 2 ? ka : _ssSize(rows, kb) >= 2 ? kb : _ssNextLetter(rows)
+  if (!letter) return null
+  const rests = _ssRestsOf(rows, letter)
+  const lower = _ssSize(rows, kb) >= 2 ? rows.filter(r => _ssKey(r) === kb) : [low]
+  const members = rows.filter(r => r === up || r === low || _ssKey(r) === letter)
+  const was = members.map(row => ({ row, superset_group: row.superset_group, sets: row.sets, sets_json: row.sets_json, count: _ssSetCount(row) }))
+  const lead = _ssSetCount(up) ? up : low, n = _ssSetCount(lead)
+  members.forEach(r => { r.superset_group = letter })
+  if (n) (lead === up ? lower : [up]).forEach(r => {
+    if (Array.isArray(r.sets_json) && r.sets_json.length) r.sets_json = _ssResize(r.sets_json, n, lead.sets_json)
+    r.sets = n
+  })
+  _ssJoinRests(rows, letter, rests)
+  return { letter, was, now: members.map(r => r.sets_json) }
 }
 
 // ─── SUPERSET REST (piece 1; Jake, 2026-12-01: "none between A1 and A2 and one rest after the round"; plan approved 2026-12-12) ─────────
@@ -2137,15 +2169,38 @@ function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
     : `<button type="button" class="tpl-ex-main" aria-label="Edit ${name}" onclick="showEditTemplateExerciseModal('${escapeAttr(key)}','${escapeAttr(id)}')">${lead}${text}<span class="tpl-ex-chev" aria-hidden="true">›</span></button>`) + '</div>'
 }
 
+// The link between two cards that can be joined. It sits on the seam, over both cards' empty padding, so the list grows by one gap.
+function _tplJoinHtml(rows, i) {
+  if (!_ssCanJoin(rows, i)) return ''
+  return `<div class="tpl-join"><button type="button" class="tpl-join-btn" aria-label="Superset ${escapeHtml(rows[i].exercise_name)} with ${escapeHtml(rows[i + 1].exercise_name)}" onclick="_tplJoin('${escapeAttr(rows[i]._draftKey)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button></div>`
+}
+function _tplJoin(draftKey) {
+  const rows = window._templateDraft?.exercises || [], i = rows.findIndex(r => r._draftKey === draftKey)
+  const join = i === -1 ? null : _ssJoin(rows, i)
+  if (!join) return
+  // Joining can take sets off the lower exercise, so it says so and offers Undo. In the same slot as a removal's Undo: only the last of the two is on offer.
+  const changed = join.was.filter(w => w.count && w.count !== _ssSetCount(w.row)).map(w => `${w.row.exercise_name} ${w.count} → ${_ssSetCount(w.row)} sets`)
+  clearTimeout(window._tplUndoTimer)
+  window._tplRemoved = { join, name: [`Superset ${join.letter} made`, ...changed].join(' · ') }
+  window._tplUndoTimer = setTimeout(_dismissRemovedExercise, 8000)
+  _renderTemplateExerciseList()
+  _renderSaveWorkoutButton()
+}
+
 function _toggleTemplateReorder() {
   window._tplReorder = !window._tplReorder
   _renderTemplateExerciseList()
 }
 
 // The Undo bar after a removal. The removal is only staged (nothing is written until Save workout), so undoing is putting the row back where it was.
-function _tplUndoHtml() {
+// A join's bar sits under the superset it made (`letter`), and goes once one of its exercises has been edited: undoing would lose that edit.
+function _tplUndoHtml(letter = '') {
   const r = window._tplRemoved
-  return r ? `<div class="tpl-undo" role="status"><span>Removed ${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
+  if (r?.join) {
+    const intact = r.join.was.every((w, x) => _ssKey(w.row) === r.join.letter && w.row.sets_json === r.join.now[x] && window._templateDraft?.exercises.includes(w.row))
+    return letter && letter === r.join.letter && intact ? `<div class="tpl-undo" role="status"><span>${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
+  }
+  return r && !letter ? `<div class="tpl-undo" role="status"><span>Removed ${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
 }
 function _dismissRemovedExercise() {
   window._tplRemoved = null
@@ -2157,7 +2212,9 @@ function _undoRemoveExercise() {
   const r = window._tplRemoved, d = window._templateDraft
   clearTimeout(window._tplUndoTimer)
   window._tplRemoved = null
-  if (r && d) {
+  if (r?.join) {
+    r.join.was.forEach(({ row, superset_group, sets, sets_json }) => Object.assign(row, { superset_group, sets, sets_json }))
+  } else if (r && d) {
     const rows = d.exercises
     const partner = r.partnerKey ? rows.find(e => e._draftKey === r.partnerKey) : null
     if (partner && !_ssKey(partner)) partner.superset_group = r.partnerGroup

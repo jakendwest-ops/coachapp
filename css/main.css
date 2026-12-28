@@ -1865,6 +1865,10 @@ div.tpl-ex-main { cursor:default; }
 .tpl-ss-rest-box { flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:var(--text-base); color:var(--text-muted); }
 .tpl-ss-rest-input { width:100%; min-height:44px; padding:0 10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); color:var(--text); font-size:var(--text-xl); font-weight:600; text-align:center; }
 .tpl-ss-rest-input:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
+.tpl-join { height:8px; display:flex; justify-content:center; align-items:center; position:relative; z-index:1; }
+.tpl-join-btn { flex:none; width:44px; height:44px; padding:0; border:0; background:none; display:grid; place-items:center; cursor:pointer; }
+.tpl-join-btn svg { box-sizing:border-box; width:26px; height:26px; padding:5px; border:1px solid var(--border); border-radius:var(--radius-full); background:var(--surface-2); fill:none; stroke:var(--text-muted); stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.tpl-join-btn:hover svg, .tpl-join-btn:focus-visible svg { border-color:var(--warning); stroke:var(--warning-text); }
 .tpl-chip-bw { background:var(--success-light); color:var(--text); }
 /* Logger set boxes (2026-12-07). A grey target reads as a target, not a typed value: lighter, not bold, smaller (Jake: "these fields auto
    populate with the number 5"). .wr-ask marks the box a refused ✓ wants filled; !important beats the box's inline border. */

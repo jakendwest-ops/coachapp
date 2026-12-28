@@ -3,7 +3,7 @@ id: 2026-07-29-supersets-redesign-and-separately-wod-circuit-training
 status: open
 priority: medium
 reported: 2026-07-29
-status_detail: "SUPERSETS: piece 1 (rest) built 2026-12-12 from Jake's 'Approved' plan, released in v2026.12.8 (2026-12-17), waiting on Jake's phone check. Pieces 2 (join) and 3 (one screen) not built; each needs its own plan. WOD/circuits still unscoped."
+status_detail: "SUPERSETS: piece 1 (rest) released in v2026.12.8, waiting on Jake's phone check. Piece 2 (join) built 2026-12-28, not released, waiting on his check. WOD/circuits still unscoped."
 ---
 
 # supersets redesign, and separately, WOD/circuit training
@@ -61,3 +61,12 @@ Decisions, built in this order, each released on its own:
 - **Not in piece 1:** pieces 2 and 3, WOD/circuits, any rewrite of existing supersets; coach screens share the code and are not
   separately tested.
 - **Closes piece 1 when:** Jake builds a superset on his phone and it rests none between A1 and A2 and once after the round.
+
+## Piece 2 (join), built 2026-12-28 on Jake's overnight go-ahead, not released
+
+- **Workout page:** a link on the seam between two neighbouring exercises with sets makes them one superset; a single one joins the pair beside it (three at most);
+  not offered on an interval or cardio, nor while reordering. The lower takes the upper's number of sets, and optional sets with it.
+- A new pair rests 0:00 between and 2:00 after the round; a pair that grows keeps its own two. A bar says what was made and any sets lost ("Row 5 → 3 sets"), with Undo
+  for 8 seconds. It goes once either is edited, and it replaces a removal's Undo (both at once could bring back a superset of four).
+- **Tests:** `tests-node/superset-join.test.mjs`, `tests/superset-join-2026-12-28.spec.js` (Personal view). No database change.
+- **Closes piece 2 when:** Jake joins two exercises on his phone and the superset is what he wanted.
