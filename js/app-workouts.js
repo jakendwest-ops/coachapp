@@ -179,6 +179,9 @@ function _resolveMetricType(metricType, exerciseType, firstSet) {
   if (s0.timed) return 'timed_hold'
   return 'weight_reps'
 }
+// The same, for a whole row of a workout: use this, never `metric_type || exercise_type` (an old per-side or timed row reads as a plain lift).
+/** @param {any} ex */
+function _exerciseKind(ex) { return _resolveMetricType(ex?.metric_type, ex?.exercise_type, ex?.sets_json?.[0]) }
 
 // ─── INTERVAL BLOCKS (2026-07-25) ─────────────────────────────────────────────
 // An interval exercise's sets_json holds ONE entry describing the whole block; this expands it into
@@ -611,7 +614,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
         const isLast = i === exercises.length - 1
         // metric_type is the source of truth; exercise_type alone can't tell an interval block from
         // real cardio — _deriveFromMetricType writes 'cardio' as the legacy exercise_type for BOTH.
-        const _mt = ex.metric_type || ex.exercise_type
+        const _mt = _exerciseKind(ex)
         const isCardio = _mt === 'cardio'
         const isInterval = _mt === 'interval'
         const setsHtml = sets.map((s, si) => {
@@ -1857,7 +1860,7 @@ function _renderTemplateExerciseList() {
 // Remove lives in the editor with an Undo here afterwards. The 2026-09-28 layout (an Edit and a Remove button on every card, one line per set)
 // is gone. Pure helper first (tests-node/template-card-lines.test.mjs).
 function _tplExerciseLines(ex) {
-  const mt = ex.metric_type || ex.exercise_type
+  const mt = _exerciseKind(ex)
   const isCardio = mt === 'cardio', isInterval = mt === 'interval'
   const sets = (Array.isArray(ex.sets_json) ? ex.sets_json : []).filter(s => s && typeof s === 'object')
   const meta = isCardio
@@ -1866,7 +1869,7 @@ function _tplExerciseLines(ex) {
   if (!sets.length) return [meta]
   const opts = { isCardio, isInterval, isUnilateral: mt === 'unilateral', includeRest: true }
   // weight_reps only, as the runner (_isTopSetExercise) and _fmtSetsCollapsed gate it: a type switch keeps a stale isTopSet.
-  const top = !!sets[0].isTopSet && _resolveMetricType(ex.metric_type, ex.exercise_type, sets[0]) === 'weight_reps'
+  const top = !!sets[0].isTopSet && mt === 'weight_reps'
   const lines = []
   if (top) {
     const d = _fmtSetDetail(sets[0], { ...opts, includeRest: false })
@@ -1941,7 +1944,7 @@ function _ssSyncSetCount(rows, letter, n, exceptKey) {
 // A row's number of sets for keeping a superset in step, or null for a type that has no list of sets (intervals and legacy cardio are one
 // block: they neither set nor follow the count).
 function _ssSetCount(row) {
-  const mt = row?.metric_type || row?.exercise_type
+  const mt = _exerciseKind(row)
   if (!row || mt === 'interval' || mt === 'cardio') return null
   return (Array.isArray(row.sets_json) && row.sets_json.length) || row.sets || 0
 }
@@ -2108,12 +2111,12 @@ function _tplCardAt(exercises, i, id, reorder, labels = _ssLabels(exercises)) {
 }
 
 function _tplCardHtml(ex, i, n, id, reorder, ssLabel = '', moves = null) {
-  const _mt = ex.metric_type || ex.exercise_type
+  const _mt = _exerciseKind(ex)
   const key = ex._draftKey
   const name = escapeHtml(ex.exercise_name)
   const chips = [
     // Top set: an old top set, or set 1 setting the weight for later sets (the sheet since 2026-12-07). A type that is not Strength says so.
-    _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'weight_reps' && (ex.sets_json?.[0]?.isTopSet || (ex.sets_json || []).slice(1).some(s => _isTopSetBasis(s?.intensityBasis) && (_hasNumVal(s?.intensityMin) || _hasNumVal(s?.intensityMax)))) ? '<span class="tpl-chip">Top set</span>' : '',
+    _mt === 'weight_reps' && (ex.sets_json?.[0]?.isTopSet || (ex.sets_json || []).slice(1).some(s => _isTopSetBasis(s?.intensityBasis) && (_hasNumVal(s?.intensityMin) || _hasNumVal(s?.intensityMax)))) ? '<span class="tpl-chip">Top set</span>' : '',
     (_mt === 'cardio' || _mt === 'interval') ? '<span class="tpl-chip tpl-chip-cardio">Cardio</span>' : _mt === 'timed_hold' ? '<span class="tpl-chip tpl-chip-cardio">Timed hold</span>' : (_mt === 'jump_height' || _mt === 'jump_distance') ? '<span class="tpl-chip tpl-chip-cardio">Jump</span>' : '',
     ssLabel ? `<span class="tpl-chip tpl-chip-ss">${escapeHtml(ssLabel)}</span>` : '',
     ex.sets_json?.[0]?.bodyweight ? '<span class="tpl-chip tpl-chip-bw">BW</span>' : ''

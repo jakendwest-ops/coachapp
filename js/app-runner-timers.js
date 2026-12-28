@@ -99,7 +99,7 @@ function _unlockAudio(fromTap = true) {
 }
 
 // A tap ANYWHERE while the runner is open and the engine is stale rebuilds it, not only a tap on a button whose handler happens to call
-// _unlockAudio: the get-ready count-in, the interval timer and the set-timer overlay have no such button, and coming back to a rest in
+// _unlockAudio: the get-ready count-in and the interval timer have no such button, and coming back to a rest in
 // progress usually starts with touching the screen. Capture phase, on touchend AND click (iOS counts those as the gesture, not touchstart).
 function _audioTapUnlock() { if (_runner && _audioStale) _unlockAudio() }
 for (const ev of ['touchend', 'click']) document.addEventListener(ev, _audioTapUnlock, true)
@@ -128,7 +128,7 @@ function _audioClockMoved(ctx, probe) {
 // A timer is counting, so a silent engine costs the lifter a cue right now (the bar is only worth showing then: with no timer
 // running, the next tap, logging a set or starting a timer, rebuilds the engine before any beep is due).
 function _runnerTimerRunning() {
-  return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._setTimerInterval || _runner._countInInterval || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
+  return !!(_runner && ((_runner._restInterval && _runner._restPausedLeft == null) || _runner._countInInterval || (_runner._intervalRunning && _runner._intervalPausedLeft == null)))   // a paused timer makes no sound until Resume, which is a tap
 }
 
 // why: 'return' (the page came back) or 'interruption' (_audioStateChanged); it only labels the sound log.
@@ -325,83 +325,6 @@ function _playHeldFinishBeep() {
   if (lateMs > HELD_BEEP_MAX_LATE_MS) { _soundLog('finish-dropped', { lateSecs: Math.round(lateMs / 1000) }); return }
   _soundLog('finish-played-late', { lateSecs: Math.round(lateMs / 1000) })
   playBeep(b.freq, b.duration, b.volume)
-}
-
-function startStrengthSetTimer() {
-  _unlockAudio()
-  const ex = _runner.exercises[_runner.exIdx]
-  const tgt = ex.sets_json?.[ex.loggedSets.length] || ex.sets_json?.[0] || {}
-  const secs = tgt.duration ? (parseRest(tgt.duration) || 0) : 0
-  if (!secs) return
-  stopStrengthSetTimer()
-  _runner._setTimerSecs = secs
-  _runner._setTimerRemaining = secs
-  _runner._setTimerActive = true
-  _runner._setTimerDone = false
-  renderStrengthSetTimer()
-  _runner._setTimerInterval = setInterval(() => {
-    _runner._setTimerRemaining--
-    if (_runner._setTimerRemaining <= 0) {
-      _runner._setTimerInterval = clearTimer(_runner._setTimerInterval)
-      _runner._setTimerActive = false
-      _runner._setTimerDone = true
-      document.getElementById('wr-set-timer-overlay')?.remove()
-      playFinishBeep(1046, 0.5, 0.95)
-      renderRunner()
-      // pre-fill duration after render
-      const dur = normalizeDuration(tgt.duration)
-      const durInput = document.getElementById('wr-duration-input')
-      if (durInput && dur) durInput.value = dur
-      return
-    }
-    if (_runner._setTimerRemaining === 10) playTenSecondWarning()
-    if (_runner._setTimerRemaining <= 3) playCountdownTick()
-    const el = document.getElementById('wr-set-countdown')
-    if (el) {
-      el.textContent = fmtRestCountdown(_runner._setTimerRemaining)
-      el.style.color = _runner._setTimerRemaining <= 3 ? '#ef4444' : 'var(--accent)'
-    }
-    const ring = document.getElementById('wr-set-ring')
-    if (ring) {
-      const circ = 2 * Math.PI * 54
-      ring.style.strokeDashoffset = circ * (1 - _runner._setTimerRemaining / _runner._setTimerSecs)
-    }
-  }, 1000)
-}
-
-function stopStrengthSetTimer() {
-  _runner._setTimerInterval = clearTimer(_runner._setTimerInterval)
-  _runner._setTimerActive = false
-  _runner._setTimerDone = false
-  document.getElementById('wr-set-timer-overlay')?.remove()
-}
-
-function renderStrengthSetTimer() {
-  document.getElementById('wr-set-timer-overlay')?.remove()
-  const secs = _runner._setTimerRemaining
-  const total = _runner._setTimerSecs
-  const circ = 2 * Math.PI * 54
-  const pct = secs / total
-  const ex = _runner.exercises[_runner.exIdx]
-  const setNum = ex.loggedSets.length + 1
-  const overlay = document.createElement('div')
-  overlay.id = 'wr-set-timer-overlay'
-  overlay.style.cssText = 'position:fixed;inset:0;background:var(--bg);z-index:350;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px'
-  overlay.innerHTML = `
-    <div style="font-size:var(--text-md, 12px);font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin-bottom:8px">${escapeHtml(ex.name)} — Set ${setNum}</div>
-    <div style="position:relative;display:inline-block;margin-bottom:24px">
-      <svg width="140" height="140" viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r="54" fill="none" stroke="var(--border)" stroke-width="6"/>
-        <circle id="wr-set-ring" cx="60" cy="60" r="54" fill="none" stroke="var(--accent)" stroke-width="6"
-          stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct)}"
-          stroke-linecap="round" transform="rotate(-90 60 60)"
-          style="transition:stroke-dashoffset .9s linear"/>
-      </svg>
-      <div id="wr-set-countdown" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:var(--legacy-text-40, 40px);font-weight:800;color:var(--accent)">${fmtRestCountdown(secs)}</div>
-    </div>
-    <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">SET IN PROGRESS</div>
-  `
-  mountModal(overlay)
 }
 
 function startCardioTimer() {

@@ -1,9 +1,10 @@
 ---
 id: 2026-08-17-dead-code-and-lost-affordances-after-the-wizard-deletion
-status: open
+status: closed
 priority: low
 reported: 2026-08-17
-status_detail: "Weekly full-file review. Zero production references confirmed by grep across js/, index.html and tests/. Two items are a PRODUCT question, not cleanup."
+status_detail: "Found by a review, not by Jake. CLOSED 2026-12-28: the Beat strip, the set timer and _METRIC_TABLE_TYPES are deleted (Jake approved); the cardio Edit was fixed 2026-08-29. Correction: Set N of M is NOT dead, cardio shows it. Left: window._weightAllLogs, which one test reads."
+closed_by: deletion; check-references.mjs refuses a call to a function that is gone
 ---
 
 # Dead code and two lost affordances left by the 2026-08-11 wizard deletion

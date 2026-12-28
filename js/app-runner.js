@@ -697,27 +697,9 @@ function _loadLastSessionAgain(exName, exerciseId) {
 
 function renderRunnerLastSession(exName) {
   const data = _runner?.lastSession?.[exName]
-  const el = document.getElementById('wr-last-session')
   // The panel under the table is redrawn on its own, so a read that failed can say so without a full redraw closing the keyboard.
   const slot = document.getElementById('wr-lasttime-slot'), shown = _runner?.exercises?.[_runner.exIdx]
   if (slot && shown?.name === exName) slot.innerHTML = _renderLastTimeCard(shown)
-  if (el) {
-    if (!data?.sets?.length) {
-      el.innerHTML = ''
-    } else {
-      const dateStr = _runnerShortDate(data.date)
-      el.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:var(--text-2xs, 9px);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--accent);white-space:nowrap">↑ Beat · ${escapeHtml(dateStr)}</span>
-          ${data.sets.map(s => `
-            <span style="font-size:var(--text-sm, 11px);font-weight:600;color:var(--text);white-space:nowrap">
-              <span style="color:var(--text-muted)">S${escapeHtml(s.set_number)}</span>
-              ${_hasNumVal(s.weight_kg) ? fmtWeight(Math.round(s.weight_kg * 10) / 10) : ''}${_hasNumVal(s.weight_kg) && s.reps_achieved ? ' × ' : ''}${escapeHtml(s.reps_achieved ? s.reps_achieved : '')}
-            </span>`).join('')}
-        </div>
-      `
-    }
-  }
   // Strength table view: previous-session data can arrive AFTER the table has already painted
   // (async fetch). It is now shown only as ghost text in the KG/REPS inputs, so this just needs to
   // repaint once the data lands — it must NOT write the values into tableRows, which would be
@@ -742,9 +724,6 @@ function renderRunnerLastSession(exName) {
 // PLATES/SIDE column in the strength table's target bar plus a live hint under the wizard's weight
 // input; in real use it was noise rather than help. Deliberately deleted outright rather than
 // hidden behind a flag — nothing else referenced _calcPlateBreakdown/_updatePlateBreakdown.
-
-// The metric_types the fast logging table handles. Cardio stays on the wizard.
-const _METRIC_TABLE_TYPES = new Set(['weight_reps','unilateral','timed_hold','jump_height','jump_distance'])
 
 // Resolve an exercise's metric_type with a safe fallback for older drafts/rows that predate ②a/②b:
 // derive from the legacy type/flags so nothing silently drops onto the wrong path.
@@ -991,7 +970,6 @@ async function removeRunnerExercise() {
   if (at === -1 || _runner.exercises.length < 2) return
   stopRunnerCountIn()
   stopIntervalTimer()
-  stopStrengthSetTimer()
   // A rest is tied to an exercise by its POSITION. Its own rest ends with it; a later exercise's rest moves down one place. A queued
   // move-on (a superset's "go to A2") names positions too, so it is dropped: the rest still counts, it just does not move the screen.
   if (_runner._restForExIdx === at) {
@@ -2080,9 +2058,6 @@ function renderRunner() {
             style="width:100%;margin-top:6px;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm, 8px);font-size:var(--text-base, 13px);color:var(--text);resize:none;box-sizing:border-box;font-family:inherit;line-height:1.5">${escapeHtml(ex.clientNotes||'')}</textarea>
         </div>
       </div>
-
-      <!-- Last session strip — persistent reference (table view shows this per-row instead) -->
-      ${!isTable && ex.type !== 'cardio' ? `<div id="wr-last-session" style="border-top:1px solid var(--border);padding:6px 12px;background:var(--bg);min-height:28px"></div>` : ''}
 
       <!-- Set counter — above stats bar (table view shows this per-row instead) -->
       ${!isTable && ex.targetSets ? `<div style="padding:6px 14px;border-top:1px solid var(--border);background:var(--bg);display:flex;align-items:center;gap:8px">

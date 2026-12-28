@@ -113,7 +113,7 @@ describe('the rest countdown makes tones, and says nothing', () => {
   })
 })
 
-// Every timer that used to speak still sounds its cue. The rest timer is driven above; the other four are pinned by their source, because driving them needs a clock
+// Every timer that used to speak still sounds its cue. The rest timer is driven above; the other two are pinned by their source, because driving them needs a clock
 // and a rendered runner: deleting a tick from any of them would otherwise leave that timer silent with every test still green.
 describe('every timer that used to speak still makes its tones', () => {
   const src = allCode()
@@ -125,7 +125,6 @@ describe('every timer that used to speak still makes its tones', () => {
   }
   const EXPECT = {
     _restTick: ['playTenSecondWarning()', 'playCountdownTick()'],
-    startStrengthSetTimer: ['playTenSecondWarning()', 'playCountdownTick()'],
     // Since 2026-12-01 GET READY and the cardio/interval clock count to end times; their per-second work (ticks included) lives in
     // their tick functions, which every start path runs (startIntervalTimer and startIntervalPhaseTimer both go through _intervalTick).
     _countInTick: ['playCountdownTick()'],
@@ -326,7 +325,7 @@ describe('the sound engine is replaced when it can no longer be trusted', () => 
     assert.ok(!/_unlockAudio\(\)/.test(body), '_restTick never calls the tap form')
   })
 
-  // A tap ANYWHERE counts: the count-in, the interval timer and the set-timer overlay have no button that calls _unlockAudio.
+  // A tap ANYWHERE counts: the count-in and the interval timer have no button that calls _unlockAudio.
   test('a tap anywhere rebuilds a stale engine, but only while the runner is open, and only once', () => {
     install('running'); tap()
     run('_noteAudioHidden()')
@@ -730,7 +729,7 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
     const src = allCode()
     const bare = src.split('\n').map((l, i) => [l, i + 1]).filter(([l]) => /playBeep\((1046|1318)\b/.test(l))
     assert.deepEqual(bare.map(([, n]) => n), [], 'a finish beep that bypasses the hold is lost on return')
-    assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 5, 'rest, set timer, GET READY, cardio and interval phase')
+    assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 4, 'rest, GET READY, cardio and interval phase')
   })
 
   test('workout finish and discard drop a held beep', () => {

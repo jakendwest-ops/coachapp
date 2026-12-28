@@ -46,6 +46,11 @@ describe('everything else is refused', () => {
     assert.equal(judge({ log: logOf([good(), good(), good(), skips(5)]) }).ok, true)
     refused({ log: logOf([good(), good(), skips(1), skips(5)]) }, /6 tests skipped/)
   })
+  test('more tests that needed a second try than are allowed, and they are named', () => {
+    const flaky = (n) => ['Running 10 tests using 1 worker', `  ${n} flaky`, ...Array.from({ length: n }, (_, i) => `    [chromium] › tests/x.spec.js:${i + 1}:1 › Shaky ${i} ────`), `  ${10 - n} passed (1m)`]
+    assert.equal(judge({ log: logOf([good(), good(), good(), flaky(2)]) }).ok, true)
+    refused({ log: logOf([good(), good(), flaky(1), flaky(2)]) }, /3 tests passed only on a second try.*x\.spec\.js — Shaky 1/)
+  })
   test('a missing or empty log', () => { refused({ log: '' }, /Part 1 of 4's result lines/); refused({ log: undefined }, /result lines/) })
   test('an unknown number of tests in the checkout', () => { refused({ expected: 0 }, /could not be read/); refused({ expected: undefined }, /could not be read/) })
   test('rubbish instead of a run', () => { for (const r of [null, undefined, {}, 'x', { jobs: 'x' }]) refused({ run: r }, /could not be read/) })
@@ -76,7 +81,7 @@ describe('release.mjs and the GitHub suite', () => {
     assert.equal(src.split('writeFileSync(RECEIPT').length - 1, 1)
     assert.equal(src.split('recordGreen(').length - 1, 2)
     assert.match(src, /if \(verdict\.ok\) recordGreen\(verdict\.summary\)/)
-    assert.match(src, /if \(code === 0\) recordGreen\(summariseSuite\(out\)\)/)
+    assert.match(src, /const summary = summariseSuite\(out\)\n\s*if \(code === 0 && !flakyProblem\(summary\)\) recordGreen\(summary\)/)
   })
   test('the suite starts only after checks.sh has had its chance to stop the release', () => {
     assert.ok(src.indexOf("fail('checks.sh failed'") < src.indexOf('startGithubSuite(head, layout)'))

@@ -206,10 +206,13 @@ function collectReferences (ast) {
 const parsed = new Map()
 for (const f of files) {
   const src = readFileSync(join(REPO, f), 'utf8').replace(/^﻿/, '')
-  const ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'script', locations: true })
+  const tokens = []
+  const ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'script', locations: true, onToken: tokens })
   const { refs, shielded } = collectReferences(ast)
   parsed.set(f, {
     ast,
+    src,
+    tokens,
     bindings: collectBindings(ast, new Set()),
     top: collectTopLevel(ast),
     windowed: collectWindowAssignments(ast, new Set()),
@@ -223,6 +226,21 @@ for (const { top, windowed } of parsed.values()) {
   top.funcs.forEach(n => globallyDeclared.add(n))
   top.lexical.forEach(n => globallyDeclared.add(n))
   windowed.forEach(n => globallyDeclared.add(n))
+}
+
+// The no-semicolon trap. This code has no semicolons, so a line that starts with ( [ or ` is read as a continuation of the line above:
+// `x = n` then `(window).y = 1` calls n. It broke saving the weekly target on 2026-12-28, minutes after it was written. The fix is `;(`.
+// Read from the tokens, not the text, so a bracket inside a comment does not count, and neither does a value wrapped over lines in its own brackets.
+const glued = []
+for (const f of files) {
+  const { ast, src, tokens } = parsed.get(f)
+  walk.full(ast, (n) => {
+    const [head, open] = n.type === 'CallExpression' || n.type === 'NewExpression' ? [n.callee, '('] : n.type === 'MemberExpression' && n.computed ? [n.object, '[']
+      : n.type === 'TaggedTemplateExpression' ? [n.tag, '`'] : []
+    if (!head || n.optional) return
+    const at = tokens.findIndex(t => t.start >= head.end && t.type.label === open)
+    if (at > 0 && tokens[at].start < n.end && src.slice(tokens[at - 1].end, tokens[at].start).includes('\n')) glued.push({ f, line: tokens[at].loc.start.line, open })
+  })
 }
 
 const undeclared = []
@@ -262,6 +280,13 @@ for (const b of backward) {
 }
 
 let failed = false
+
+for (const g of glued) console.log(`    ${g.f}:${g.line}  a line starting with ${g.open} is read as part of the line above`)
+if (glued.length) {
+  console.log('')
+  console.log('  There is no semicolon between the two lines, so the first one is CALLED or indexed. Start the second with `;`.')
+  failed = true
+}
 
 // An undeclared reference is ALWAYS a failure -- there are none today, so this can only ever fire on
 // a regression, which is the only kind of teeth worth having on a clean class.

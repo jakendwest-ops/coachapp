@@ -1,9 +1,10 @@
 ---
 id: 2026-08-12-dead-code-post-wizard-deletion-runner
-status: open
+status: closed
 priority: low
 reported: 2026-08-12
-status_detail: "found by the full-codebase architecture audit; leftover from the 2026-08-11 wizard deletion"
+status_detail: "Found by a review, not by Jake. CLOSED 2026-12-28: both are gone (addExtraStrengthSet on 2026-08-29, the set timer today)."
+closed_by: tests/weekly-review-2026-08-09.spec.js
 ---
 
 # 2 more dead functions left over from the 2026-08-11 runner-wizard deletion

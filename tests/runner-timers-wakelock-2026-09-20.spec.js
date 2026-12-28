@@ -24,9 +24,7 @@ const { loginAsClient, logTableSet } = require('./helpers')
 // Chromium has none and the test has to be able to make "the browser" drop the lock.
 //
 // Interval-phase and count-in timers are deliberately NOT changed by this commit (interval phases auto-log
-// a set on completion, so they need catch-up logic); the strength SET timer has no production caller
-// (bugs/2026-08-29-strength-set-timer-is-dead-code...) so there is nothing to change there. Named in the
-// ledger, not fixed.
+// a set on completion, so they need catch-up logic). Named in the ledger, not fixed.
 test.describe('runner wake lock and end-time rest timer', () => {
   let wk
   test.beforeEach(async ({ page, ownWorkout }) => {

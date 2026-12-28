@@ -1,9 +1,10 @@
 ---
 id: 2026-08-29-strength-set-timer-is-dead-code-and-its-test-proves-nothing
-status: open
+status: closed
 priority: medium
 reported: 2026-08-29
-status_detail: "startStrengthSetTimer + renderStrengthSetTimer (~70 lines) have zero production callers; the only invocation in the repo is a test calling it directly. Its prefill target #wr-duration-input exists nowhere. Two consequences: a green test asserting a teardown on a path no user can reach, and a silently lost affordance - timed_hold used to get a fullscreen countdown with voice cues and now gets a bare mm:ss text box while the prescription still shows."
+status_detail: "Found by a review, not by Jake. CLOSED 2026-12-28 by closing condition (b): Jake approved deleting the timer nothing could start; its test now drives the three timers a person can start."
+closed_by: tests/weekly-review-2026-08-09.spec.js
 ---
 
 # The strength set timer is dead code, and the only thing exercising it is a test
@@ -47,3 +48,8 @@ real user path, or (b) the functions and their now-pointless teardown are gone a
 suspend-proof. Still open; the decision this row asks for (delete it, or wire it back to a real path) is unchanged. The
 timers that ARE live and still count ticks are tracked in
 [2026-09-20-interval-and-count-in-timers-still-count-ticks](2026-09-20-interval-and-count-in-timers-still-count-ticks.md).
+
+## 2026-12-28: deleted (Jake approved the audit's background-jobs plan)
+
+What a person lost on 2026-08-11 stays lost until somebody builds it: a full-screen countdown for a timed hold, with tones at 10 seconds and 3-2-1. A "Start hold"
+button on the hold's row is an idea for the Personal side, to be planned as a feature. The old code is in git before this date.

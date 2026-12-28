@@ -65,7 +65,7 @@ const TESTS = join(REPO, 'tests')
 //
 // Lowered by 1 on 2026-12-11 (356 -> 355): from this date git-ignored probes are not counted (scripts/lib/test-files.mjs), and
 // the shipped specs measure 355. Pinned at the measurement.
-const BASELINE = readBaseline('SPEC_HYGIENE_BASELINE', 355)
+const BASELINE = readBaseline('SPEC_HYGIENE_BASELINE', 354)
 
 if (!existsSync(TESTS)) {
   console.log('  no tests/ directory — refusing to report a count against nothing.')

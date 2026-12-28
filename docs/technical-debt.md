@@ -38,7 +38,7 @@ so check `docs/bugs/` and `docs/releases/` first.
   of 731 names found none).
 - **Weekly check-in notification** always shows "Due" past 7 days with no dismiss until submitted (a UX gap). **Invite email** has no PT branding yet.
 - **Runner vs. competitor apps:** background rest-timer alerts need an installable app (the wake lock covers most gym use); the last-session
-  strip is strength-only. Rows start empty (2026-07-11); "Fill from last time" and copy-down fill them only on a tap (2026-11-14).
+  panel is strength-only. Rows start empty (2026-07-11); "Fill from last time" and copy-down fill them only on a tap (2026-11-14).
 
 **From the template-draft-save release (2026-09-17; deferred, detail in [releases/v2026.09.6.md](releases/v2026.09.6.md)):** `sudoAsClient`/`exitSudo`
 flip `currentProfile.role` before the dirty-draft check (the shape of the `switchView` bug that release fixed; narrower exposure; the fix mirrors
@@ -52,9 +52,9 @@ Jake's call); and stale backlog premises (3 of 20 ranked items rested on lines t
 
 **From the 2026-09-27 app-code audit** ([archive/app-code-audit-2026-09-27.md](archive/app-code-audit-2026-09-27.md); point-in-time), still open in its
 priority order:
-- **No transactions on the programme lifecycle, half done.** Assign, restart and clone are one `assign_program()` transaction (shape in
+- **No transactions on the programme lifecycle: done.** Assign, restart and clone are one `assign_program()` transaction (shape in
   [archive/decisions-2026-09-26-to-2026-10-04.md](archive/decisions-2026-09-26-to-2026-10-04.md), 2026-09-27), with the first fault-injection spec.
-  Removing, and adding weeks, too. Left: [here](superpowers/plans/2026-12-24-codebase-audit-phases.md).
+  Removing, adding weeks and taking a person off a plan, too.
 - **`dbq()` is barely used** (26 of 318 `db.from` calls): use it or delete it. Writes that ignore their `error` never reach the error card.
 - **History in comments:** 23% of `js/` lines are comments, 371 of them dated incident stories.
 

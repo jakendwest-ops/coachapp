@@ -447,7 +447,6 @@ function runnerJumpTo(i) {
   if (!_runner || i < 0 || i >= _runner.exercises.length) return
   stopRunnerCountIn()
   stopIntervalTimer()
-  stopStrengthSetTimer()
 
   const restActive = _runner.restRemaining != null
 
@@ -725,7 +724,6 @@ async function showRunnerFinish() {
   _runner._restPendingFire = false
   stopRunnerCountIn()
   stopIntervalTimer()
-  stopStrengthSetTimer()
   _stopRunnerDraftSafetyNet()
   // The workout is over: let the screen sleep again, and stop the visibilitychange listener re-taking the
   // lock while the finish screen (a form) is open. _wakeLockOff is per-runner, so a NEXT workout is unaffected.
@@ -1015,13 +1013,6 @@ function discardRunner() {
   clearInterval(_runner?._countInInterval)
   clearInterval(_runner?._intervalInterval)
   clearInterval(_runner?._restInterval)
-  // Found by the weekly full-file review, 2026-08-09: a timed-hold strength set's own countdown
-  // (started by startStrengthSetTimer, torn down by its sibling stopStrengthSetTimer) was never
-  // cleared here. Reachable via confirmEndRunner's bare-discardRunner branch (tapping End before any
-  // set anywhere is logged) while that countdown is running — left a stuck "SET IN PROGRESS" overlay
-  // and an orphaned interval that throws against the just-nulled _runner on its next tick, then
-  // silently resumes decrementing whatever the NEXT session's _runner._setTimerRemaining happens to be.
-  clearInterval(_runner?._setTimerInterval)
   _stopRunnerDraftSafetyNet()
   _clearRunnerDraft(_runner?.clientId)
   _runnerWakeLockOff()
@@ -1029,7 +1020,6 @@ function discardRunner() {
   document.getElementById('wr-countin-overlay')?.remove()
   document.getElementById('wr-interval-overlay')?.remove()
   document.getElementById('rest-timer-overlay')?.remove()
-  document.getElementById('wr-set-timer-overlay')?.remove()
   _audioReturnTimer = _cancelTimeout(_audioReturnTimer)
   _setAudioNeedsTap(false, true)
   _audioHeldBeep = null

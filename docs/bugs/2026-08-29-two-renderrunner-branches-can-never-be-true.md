@@ -1,9 +1,10 @@
 ---
 id: 2026-08-29-two-renderrunner-branches-can-never-be-true
-status: open
+status: closed
 priority: medium
 reported: 2026-08-29
-status_detail: "_isPlainStrengthExercise is 'return ex.type !== cardio', so isTable === (type !== cardio) and !isTable === (type === cardio). Line :872's condition is therefore (type === cardio && type !== cardio) - false for every exercise. #wr-last-session is never in the DOM, making half of renderRunnerLastSession dead. They read as live guards; the wizard deletion made them contradictory."
+status_detail: "Found by a review, not by Jake. CLOSED 2026-12-28: the Beat strip is deleted (Jake approved), not restored: the Last time panel under the table shows that session. The set counter stays, because cardio does show it."
+closed_by: deletion (there is no branch left to test)
 ---
 
 # Two `renderRunner` branches are provably always false, and read as live guards

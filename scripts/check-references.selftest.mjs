@@ -49,7 +49,23 @@ const CASES = [
     env: { REFS_BACKWARD_BASELINE: '' },
     files: { 'a.js': 'const EARLY = 1', 'b.js': 'function go(){ return EARLY }' } },
 
+  { want: 'BLOCK', why: 'the no-semicolon trap: the next line starts with ( and the line above is called',
+    files: { 'a.js': 'function go(n){ let x = n\n(window).y = x }' } },
+  { want: 'BLOCK', why: 'the same with [',
+    files: { 'a.js': 'function go(n){ let x = n\n[1, 2].forEach(String); return x }' } },
+  { want: 'BLOCK', why: 'the same with a template string',
+    files: { 'a.js': 'function go(n){ let x = n\n`a`.trim(); return x }' } },
+
+  { want: 'BLOCK', why: 'the trap behind a comment that holds the same bracket',
+    files: { 'a.js': 'function go(n){ let x = n // kg (rounded)\n(window).y = x }' } },
+  { want: 'BLOCK', why: 'the trap after `new Date` with no brackets',
+    files: { 'a.js': 'function go(){ let x = new Date\n(window).y = x }' } },
+
   // -- must PASS: the shapes this codebase legitimately writes -----------------
+  { want: 'PASS', why: 'the safe spelling, and calls and chains that only look like the trap',
+    files: { 'a.js': 'function go(n){ let x = n\n;(window).y = x\n;[1, 2]\n  .forEach(\n    String\n  )\n  const t = [\n    x\n  ]\n  return t\n    ?.[0]\n    ?.(1) }' } },
+  { want: 'PASS', why: 'a value wrapped over lines in its own brackets, then called or indexed on the line where they close',
+    files: { 'a.js': 'async function go(a, b){ const x = (\n  a || b\n)[0]; const y = (\n  () => 1\n)(); const z = (await a\n)[0]; return [x, y, z, new Date(\n  0\n)] }' } },
   { want: 'PASS', why: 'FORWARD read -- a later file reading an earlier const is the normal case',
     files: { 'a.js': 'const EARLY = 1', 'b.js': 'function go(){ return EARLY }' } },
   { want: 'PASS', why: 'backward read of a FUNCTION -- hoisted onto the global object, safe',

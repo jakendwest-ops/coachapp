@@ -124,8 +124,8 @@ let _runner = null
 // this must select `sets`. Until 2026-12-25 three of the four copies of this rule did not know that, and the plan, the calendar and the builder said "0 sets".
 /** @param {any} ex */
 function _exerciseLine(ex) {
-  const _exIsInterval = (ex.metric_type || ex.exercise_type) === 'interval'
-  const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: (ex.metric_type || ex.exercise_type) === 'cardio', isInterval: _exIsInterval, isUnilateral: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) === 'unilateral', metricType: _resolveMetricType(ex.metric_type, ex.exercise_type, ex.sets_json?.[0]) })
+  const kind = _exerciseKind(ex), _exIsInterval = kind === 'interval'
+  const presc = _fmtSetsCollapsed(ex.sets_json, { isCardio: kind === 'cardio', isInterval: _exIsInterval, isUnilateral: kind === 'unilateral', metricType: kind })
   const n = Number((Array.isArray(ex.sets_json) && ex.sets_json.length ? 0 : ex.sets) || _prescribedSetCount(ex.sets_json, _exIsInterval)) || 0
   return { sets: _setCountLabel(n, ex.sets_json), presc: presc || '' }
 }

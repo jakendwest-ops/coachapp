@@ -106,6 +106,7 @@ describe('review fixes, 2026-11-16: the set count is never cut by accident', () 
   test('an interval or legacy cardio row has no set count (it is one block): it neither sets nor follows', () => {
     assert.equal(count(R('a', 'A', { metric_type: 'interval', sets_json: [{ workSecs: 30 }] })), null)
     assert.equal(count(R('a', 'A', { metric_type: 'cardio' })), null)
+    assert.equal(count(R('a', 'A', { metric_type: 'weight_reps', exercise_type: 'cardio', sets_json: [{ duration: '20:00' }] })), null, 'cardio whose type was never written')
     assert.equal(count(R('a', 'A', { sets_json: [{ isTopSet: true }, {}, {}, {}] })), 4, 'a top set counts as a set')
   })
   test('resize keeps the top set, copies the last set for more, and leaves the input alone', () => {

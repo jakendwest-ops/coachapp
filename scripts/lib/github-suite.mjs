@@ -8,6 +8,12 @@ export const PARTS = 4
 /** Tests that skip themselves because the made-up data lacks what they need (counted 2026-12-23). Lower it when one is given its data; more means a
  *  part of the suite quietly stopped testing, and a release does not rest on that. */
 export const MAX_SKIPPED = 5
+/** Tests that failed, then passed on their second try. Two is the most any release of November and December 2026 had; more means something is unreliable, and
+ *  "green" is partly luck. Lower it as the suite settles, never raise it to get a release out: the refusal names the tests. */
+export const MAX_FLAKY = 2
+/** Why a finished run is not good enough, or ''. Output that shows no passed test could not be read: that is a no as well. */
+export const flakyProblem = (s) => !(s.passed > 0) ? 'no passed test could be read in the result' : s.flaky > MAX_FLAKY
+  ? `${s.flaky} tests passed only on a second try, more than the ${MAX_FLAKY} allowed${s.flakyTests.length ? ': ' + s.flakyTests.join('; ') : ''}` : ''
 
 /** The run id in what `gh workflow run` prints (the run's address), or null. */
 export const runIdFrom = (text) => /\/actions\/runs\/(\d+)/.exec(String(text || ''))?.[1] ?? null
@@ -66,6 +72,7 @@ export function judgeSuite ({ run, log, sha, expected, parts = PARTS }) {
   }
   if (running !== expected) return no(`the parts ran ${running} tests, but this checkout has ${expected}`)
   if (total.skipped > MAX_SKIPPED) return no(`${total.skipped} tests skipped themselves, more than the ${MAX_SKIPPED} that are known`)
+  if (flakyProblem(total)) return no(flakyProblem(total))
   const minutes = (new Date(run.updatedAt) - new Date(run.createdAt)) / 60000
   return { ok: true, summary: { ...total, duration: Number.isFinite(minutes) ? `${minutes.toFixed(1)}m on GitHub, ${parts} parts at once` : '?' } }
 }

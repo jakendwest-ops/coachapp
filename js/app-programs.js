@@ -2359,9 +2359,7 @@ async function savePeriodizationConfig() {
   const type = window._pzType || null
   let config = null
 
-  // Before the undulating branch's per-slot tier writes, which land before the phase update below.
-  if (!(await _verifyPhaseOwnership('savePeriodizationConfig', phaseId, programId))) { errEl.textContent = _refusal('Could not save — permission denied.'); return }
-
+  // Everything the person chose is read first: the check below waits, and a dialog closed meanwhile has no boxes left to read.
   const rpe = window._pzMethod === 'rpe'
   const RPE_MSG = 'Enter an RPE from 1 to 10 in half points (for example 7.5).'
   if (_pzW._pzMethod === 'kg') {
@@ -2413,6 +2411,9 @@ async function savePeriodizationConfig() {
       config.tiers[t] = { pct: parseFloat(document.getElementById(`pz-tier-${t}-pct`)?.value) || null }
     }
   }
+  // Before the undulating branch's per-slot tier writes, which land before the phase update below.
+  if (!(await _verifyPhaseOwnership('savePeriodizationConfig', phaseId, programId))) { errEl.textContent = _refusal('Could not save — permission denied.'); return }
+
   // The Week-1 sessions' tiers are saved for either method, before the phase row (the order this always had). Each write is CHECKED: an
   // unchecked refusal saved the phase as Undulating with that session still on its old tier, and showed nothing. `.select('id')` is what
   // makes a refusal visible - row-level security answers an UPDATE it refuses with 200 and an empty list, not an error. Tiers written

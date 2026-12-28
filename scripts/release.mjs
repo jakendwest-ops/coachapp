@@ -35,7 +35,7 @@
 import { execFileSync, execSync, spawn } from 'node:child_process'
 import { headFingerprint, readRecorded, REVIEW_PATHS as FINGERPRINT_PATHS } from './lib/review-fingerprint.mjs'
 import { waitForGreenCheck, mayPushTag } from './lib/ci-verdict.mjs'
-import { judgeSuite, listedTotal, runIdFrom, summariseSuite } from './lib/github-suite.mjs'
+import { judgeSuite, listedTotal, runIdFrom, flakyProblem, summariseSuite } from './lib/github-suite.mjs'
 import { whyChecksFailed } from './lib/why-checks-failed.mjs'
 import { currentLayout, layoutId } from './make-temp-db-load.mjs'
 import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs'
@@ -404,7 +404,9 @@ if (suiteOk || onLaptop) {
   if (checkHere() && !suiteOk) {
     console.log('  … running the full suite on this computer (about 1.6 hours)')
     const { code, out } = await runSuite()
-    if (code === 0) recordGreen(summariseSuite(out))
+    const summary = summariseSuite(out)
+    if (code === 0 && !flakyProblem(summary)) recordGreen(summary)
+    else if (code === 0) fail('no green full suite', `${flakyProblem(summary)}.`, 'npm test')
     else fail('full suite failed', 'a release does not ship over a red suite.', 'npm test')
   }
 } else {

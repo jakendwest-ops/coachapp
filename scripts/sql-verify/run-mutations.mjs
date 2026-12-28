@@ -11,6 +11,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { asked } from '../lib/share.mjs'
+import { verdict } from '../lib/mutation-verdict.mjs'
 import { MUTATIONS as SUMMARY } from './coach-client-summary.mutations.mjs'
 import { MUTATIONS as COACH_ID_GUARD } from './clients-coach-id-guard.mutations.mjs'
 import { MUTATIONS as ASSIGN_PROGRAM } from './assign-program.mutations.mjs'
@@ -120,10 +121,9 @@ for (const s of ACTIVE) {
   if (keys.length) console.log(`\n${s.name}`)
   for (const key of keys) {
     const r = results.find(x => x.verifier === s.verifier && x.key === key)
-    const failed = (r.out.match(/^  FAIL:/gm) || []).length
-    // exit 1 with no "FAIL:" line is a crash (a missing dependency, a syntax error), not a check that caught the breakage
-    if (r.code === 1 && failed >= 1) console.log(`  caught   ${key}  (${failed} check${failed === 1 ? '' : 's'} failed)  ${s.mutations[key].why}`)
-    else if (r.code === 0) { bad++; console.log(`  NOT CAUGHT ${key}  ${s.mutations[key].why}`) }
+    const { kind, failed } = verdict(r)
+    if (kind === 'caught') console.log(`  caught   ${key}  (${failed} check${failed === 1 ? '' : 's'} failed)  ${s.mutations[key].why}`)
+    else if (kind === 'missed') { bad++; console.log(`  NOT CAUGHT ${key}  ${s.mutations[key].why}`) }
     else { bad++; console.log(`  ERROR    ${key}  exit ${r.code}\n${r.out.split('\n').slice(-6).join('\n')}`) }
   }
 }

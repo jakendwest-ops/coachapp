@@ -8,7 +8,9 @@ import { test, describe, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { get, app } from './load-app.mjs'
+import source from '../scripts/lib/app-source.cjs'
 
+const { files, read } = source
 const ctx = app()
 const run = src => vm.runInContext(src, ctx)
 const lines = ex => [...get('_tplExerciseLines')(ex)]   // spread: an array made inside the app's vm context is not a host-realm Array, so deepEqual would refuse it
@@ -182,4 +184,36 @@ describe('Remove with Undo', () => {
     get('_toggleTemplateReorder')()
     assert.doesNotMatch(host.innerHTML, /data-move/); assert.equal(ctx.document.getElementById('tpl-reorder-btn').textContent, 'Reorder')
   })
+})
+
+// A row whose type was never written has the default, weight_reps, whatever it is (old rows, and the starter Plank): its first set says it is per side or timed.
+// Until 2026-12-28 the card, its lines and the workout preview read the type column alone, so an old per-side lift did not say "per side" and an old hold had no label.
+describe('an exercise whose type was never written', () => {
+  const old = (set, o = {}) => ({ _draftKey: 'k', exercise_name: 'Old', exercise_type: 'strength', metric_type: 'weight_reps', sets_json: [set, set], ...o })
+  const html = ex => card(ex, 0, 1, 'T', false)
+  test('a per-side lift says so on its card, like one saved today', () => {
+    const now = lines(old(S(), { metric_type: 'unilateral' }))
+    assert.match(now[0], /per side/)
+    assert.deepEqual(lines(old(S({ unilateral: true }))), now)
+  })
+  test('a hold is labelled as one, like one saved today', () => {
+    const set = { timed: true, duration: '0:45' }
+    assert.match(html(old(set)), /Timed hold/)
+    assert.equal(html(old(set)), html(old(set, { metric_type: 'timed_hold' })))
+  })
+  test('an old cardio exercise is cardio', () => {
+    const ex = old({ duration: '20:00' }, { exercise_type: 'cardio' })
+    assert.match(html(ex), /tpl-chip-cardio">Cardio</)
+    assert.match(get('_exerciseLine')(ex).presc, /20/)
+  })
+  test('CONTROL: a plain lift gains no label', () => {
+    assert.doesNotMatch(html(old(S({ unilateral: false, timed: false }))), /per side|Timed hold|Cardio/)
+  })
+})
+
+// Progress reads LOGGED rows, where a past session's own numbers decide: app-progress.js _diaryExMetrics falls back only when there is no type at all.
+test('what kind of exercise a workout row is comes from _resolveMetricType, never from the two columns side by side', () => {
+  const at = files().flatMap(f => read(f).split('\n').map((l, i) => [`${f}:${i + 1}`, l]))
+    .filter(([, l]) => !/^\s*(\/\/|\*)/.test(l) && /metric_type\s*(\|\||\?\?)\s*[\w?]+\.exercise_type/.test(l)).map(([w]) => w)
+  assert.deepEqual(at, [])
 })
