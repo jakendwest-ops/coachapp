@@ -1,4 +1,5 @@
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsClient, loginAsPT, acceptConfirm } = require('./helpers')
 
 // ─── Workout runner: exercise tabs, "Next exercise", header (Jake's 2026-09-28 walkthrough, items 1-6) ─────────
@@ -260,9 +261,8 @@ test.describe('Runner exercise tabs and Next exercise (2026-09-28)', () => {
     expect(html.toLowerCase()).not.toContain('beat it')
   })
 
-  test('every "which exercise is next" decision goes through _nextExerciseTarget — no positional look-ahead is left in the runner', async ({ page }) => {
-    await loginAsPT(page)
-    const src = await page.evaluate(async () => (await fetch('/js/app-runner.js')).text())
+  test('every "which exercise is next" decision goes through _nextExerciseTarget — no positional look-ahead is left in the app', () => {
+    const src = appSource.all()
     expect(src, 'the shared function exists').toContain('function _nextExerciseTarget(')
     expect(src, 'no "the first exercise after this index" lookup remains — those made the rest bar and the auto-advance disagree with the Next button').not.toMatch(/i\s*>\s*_runner\.exIdx\s*&&\s*e\.name/)
   })
@@ -281,14 +281,13 @@ test.describe('Program day labels (2026-09-28)', () => {
     expect(labels[5], 'a numeric string is treated as the number').toBe('TUESDAY')
   })
 
-  test('both places that list a program\'s days use it — none still prints the bare day number', async ({ page }) => {
-    await loginAsPT(page)
-    for (const file of ['app-workouts.js', 'app-programs.js']) {
-      const src = await page.evaluate(async (f) => (await fetch('/js/' + f)).text(), file)
+  test('both places that list a program\'s days use it — none still prints the bare day number', () => {
+    for (const fn of ['renderClientWorkoutsPage', '_dayHeadingLabel']) {
+      const file = appSource.fileOf(fn), src = appSource.read(file)
       // "${_dayHeadingLabel(" is the CALL inside a template — the function's own definition has no "${" before it,
       // so app-programs.js (which also defines it) cannot pass on the definition alone.
       expect(src, `${file} builds the day heading with _dayHeadingLabel`).toContain('${_dayHeadingLabel(')
-      expect(src, `${file} no longer prints "DAY \${day}" on its own`).not.toMatch(/>DAY \$\{day\}</)
     }
+    expect(appSource.all(), 'nothing prints "DAY ${day}" on its own').not.toMatch(/>DAY \$\{day\}</)
   })
 })

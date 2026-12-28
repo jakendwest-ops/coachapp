@@ -5,7 +5,10 @@
   "js/app-dashboard.js": 2,
   "js/app-programs.js": 10,
   "js/app-progress.js": 59,
-  "js/app-runner.js": 41,
+  "js/app-runner.js": 13,
+  "js/app-runner-timers.js": 5,
+  "js/app-runner-finish.js": 9,
+  "js/app-session-log.js": 13,
   "js/app-workouts.js": 9,
   "js/starter-content.js": 0,
   "css/main.css": 148

@@ -24,6 +24,7 @@
 // feature — but it needs its own signed-load model, not a boolean that inverts the meaning of an
 // existing column while sharing its storage. If it comes back, it comes back as that.
 const { test, expect } = require('@playwright/test')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 
 test.describe('assisted lift removed (2026-08-11)', () => {
@@ -47,23 +48,18 @@ test.describe('assisted lift removed (2026-08-11)', () => {
     expect(out.json.toLowerCase()).not.toContain('assist')
   })
 
-  test('no assist plumbing survives anywhere in the loaded app modules', async ({ page }) => {
+  test('no assist plumbing survives anywhere in the loaded app modules', () => {
     // The corruption lived in the runner, not the builder, so a builder-only assertion would miss it.
-    // Fetch the shipped module text and check it directly — cheaper and far more complete than trying
+    // Read the shipped module text and check it directly — cheaper and far more complete than trying
     // to drive an unreachable UI control.
-    const hits = await page.evaluate(async () => {
-      const files = ['js/app-workouts.js', 'js/app-runner.js', 'js/app-programs.js', 'js/app-progress.js']
-      const found = []
-      for (const f of files) {
-        const txt = await (await fetch(f + '?cachebust=' + Date.now())).text()
-        txt.split('\n').forEach((l, i) => {
-          if (!/assist/i.test(l)) return
-          if (l.trim().startsWith('//')) return   // the explanatory comment is meant to stay
-          found.push(f + ':' + (i + 1) + ' ' + l.trim().slice(0, 90))
-        })
-      }
-      return found
-    })
+    const hits = []
+    for (const f of appSource.files()) {
+      appSource.read(f).split('\n').forEach((l, i) => {
+        if (!/assist/i.test(l)) return
+        if (l.trim().startsWith('//')) return   // the explanatory comment is meant to stay
+        hits.push(f + ':' + (i + 1) + ' ' + l.trim().slice(0, 90))
+      })
+    }
     if (hits.length) console.log('unexpected assist references:\n  ' + hits.join('\n  '))
 
     expect(hits).toEqual([])

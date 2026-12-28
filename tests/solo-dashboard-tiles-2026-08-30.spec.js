@@ -1,4 +1,5 @@
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 const { installCappedApi, restoreCappedApi, cappedApiCalls } = require('./capped-api')
 
@@ -382,13 +383,8 @@ test.describe('solo dashboard cards', () => {
   })
 
   // ── 10. The chart-destroy CLASS, not just the one new instance ──────────────────────────────────────────────────
-  test('every chart entry point destroys managed charts first', async ({ page }) => {
-    const src = await page.evaluate(async () => {
-      const r = await fetch('/js/app-progress.js')
-      return r.ok ? r.text() : ''
-    })
-    expect(src.length, 'could not read app-progress.js').toBeGreaterThan(1000)
-    const lines = src.split(/\r?\n/)
+  test('every chart entry point destroys managed charts first', () => {
+    const lines = appSource.all().split('\n')
     const callers = []
 
     // EXEMPT, each with a reason checked against the code - not a convenience list.

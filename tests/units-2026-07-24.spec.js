@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT, loginAsClient } = require('./helpers')
 
 // Sub-project — account-wide, per-metric-type unit preference (weight kg/lb, jump height cm/in,
@@ -66,20 +67,14 @@ test.describe('Units toggle — weight/jump-height/cardio-distance preference (2
   // than by an unexplained allowlist. Excludes app-core.js itself (the helpers legitimately contain
   // 'kg'/'cm' in comments and the native-unit passthrough branches) and app-clients.js's body-height
   // field (out of scope — a client's own height, not a jump-height or weight value).
-  test('no leftover hardcoded kg/cm unit literals in the rewired display/entry files', async ({ page }) => {
-    await loginAsPT(page)
-    const hits = await page.evaluate(async () => {
-      const files = ['js/app-workouts.js', 'js/app-runner.js', 'js/app-progress.js', 'js/app-programs.js', 'js/app-dashboard.js']
-      const out = {}
-      for (const f of files) {
-        const src = await (await fetch('/' + f)).text()
-        const flagged = src.split('\n')
-          .map((line, i) => ({ line, num: i + 1 }))
-          .filter(({ line }) => /\+\s*'kg'|\+\s*' kg'|\+\s*'cm'|\+\s*' cm'/.test(line) && !line.includes('_unitPrefs'))
-        if (flagged.length) out[f] = flagged.map(f => `${f.num}: ${f.line.trim()}`)
-      }
-      return out
-    })
+  test('no leftover hardcoded kg/cm unit literals in the display/entry files', () => {
+    const hits = {}
+    for (const f of appSource.files().filter(f => !/app-(core|clients)\.js$/.test(f))) {
+      const flagged = appSource.read(f).split('\n')
+        .map((line, i) => ({ line, num: i + 1 }))
+        .filter(({ line }) => /\+\s*'kg'|\+\s*' kg'|\+\s*'cm'|\+\s*' cm'/.test(line) && !line.includes('_unitPrefs'))
+      if (flagged.length) hits[f] = flagged.map(f => `${f.num}: ${f.line.trim()}`)
+    }
     expect(hits, JSON.stringify(hits)).toEqual({})
   })
 

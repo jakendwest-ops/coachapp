@@ -16,6 +16,7 @@
 // Sites whose inputs are placeholder-only (1rm-weight, rorm-*, orm-est*) are deliberately untouched:
 // with no prefill there is no round trip to lose.
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 
 test.describe('Weight display round-trip must not corrupt the stored kg', () => {
@@ -116,16 +117,10 @@ test.describe('Weight display round-trip must not corrupt the stored kg', () => 
   // without them would silently rejoin the lossy path, which is this codebase's most-repeated
   // failure shape. This pins the inventory so a new prefilled weight input has to be a deliberate
   // decision rather than an oversight.
-  test('every prefilled weight input still stamps the attributes weightFromInput needs', async ({ page }) => {
-    await loginAsPT(page)
-    const srcs = await page.evaluate(async () => {
-      const names = ['js/app-progress.js', 'js/app-runner.js', 'js/app-workouts.js']
-      const out = {}
-      for (const n of names) out[n] = await (await fetch('/' + n)).text()
-      return out
-    })
+  test('every prefilled weight input still stamps the attributes weightFromInput needs', () => {
     const offenders = []
-    for (const [file, src] of Object.entries(srcs)) {
+    for (const file of appSource.files()) {
+      const src = appSource.read(file)
       // A weight input painted straight from weightToPref, with no weightInputAttrs alongside it.
       const re = /value="\$\{[^"]*weightToPref\([^"]*\}"/g
       let m

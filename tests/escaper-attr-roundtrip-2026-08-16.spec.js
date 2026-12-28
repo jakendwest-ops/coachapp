@@ -17,6 +17,7 @@
 // These tests own their fixtures rather than borrowing an existing exercise, and assert against the
 // DATABASE, not just the DOM — the whole point is what gets persisted.
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 
 // Every character escapeAttr mangles, in one name.
@@ -101,10 +102,7 @@ test.describe('escapeAttr → escapeHtml in plain attributes', () => {
     const { execFileSync } = require('child_process')
     let out = '', code = 0
     try {
-      out = execFileSync('node', ['scripts/check-escaping.mjs',
-        'js/app-core.js', 'js/app-dashboard.js', 'js/app-programs.js', 'js/app-clients.js',
-        'js/app-calendar-goals.js', 'js/app-workouts.js', 'js/app-runner.js', 'js/app-progress.js',
-        'js/starter-content.js'], { encoding: 'utf8' })
+      out = execFileSync('node', ['scripts/check-escaping.mjs', ...appSource.files()], { encoding: 'utf8' })
     } catch (e) { out = (e.stdout || '') + (e.stderr || ''); code = e.status }
     expect(out, 'check-escaping.mjs reported findings').toBe('')
     expect(code, 'check-escaping.mjs must exit 0').toBe(0)

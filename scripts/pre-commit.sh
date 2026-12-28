@@ -37,7 +37,7 @@ fi
 # failure mode is INFRASTRUCTURE (node missing, script threw), and aborting every commit over that
 # teaches --no-verify. These block only on a REAL FINDING: exit 1 means the checker ran and found a
 # defect. Any other non-zero means it could not run, which warns and continues, exactly like the bump.
-FILES="js/app-core.js js/app-dashboard.js js/app-programs.js js/app-clients.js js/app-calendar-goals.js js/app-workouts.js js/app-runner.js js/app-progress.js js/starter-content.js"
+FILES="js/app-core.js js/app-dashboard.js js/app-programs.js js/app-clients.js js/app-calendar-goals.js js/app-workouts.js js/app-runner-timers.js js/app-runner.js js/app-runner-finish.js js/app-session-log.js js/app-progress.js js/starter-content.js"
 
 # Only when a module is actually staged — no reason to police files this commit does not touch.
 if git diff --cached --name-only | grep -qE '^(js/|index\.html)'; then

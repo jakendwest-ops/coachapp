@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT, loginAsPT2, loginAsClient, clickVisible } = require('./helpers')
 
 // ─── Diary shows 0/0/0 tiles for real sessions with no logged sets (2026-07-19 finding) ───────────
@@ -497,15 +498,12 @@ test.describe('the runner wizard is gone (2026-08-11)', () => {
     expect(r.warns.join(' '), 'the dead path must announce itself, not return quietly').toContain('non-cardio')
   })
 
-  test('the wizard render markup is gone from the shipped module', async ({ page }) => {
-    await loginAsPT(page)
-    const hits = await page.evaluate(async () => {
-      const txt = await (await fetch('js/app-runner.js?cachebust=' + Date.now())).text()
-      // Input ids that existed ONLY in the wizard. Any of them reappearing means it grew back.
-      return ['wr-weight-input', 'wr-reps-input', 'wr-dist-input', 'wr-jump-measure-input',
-        'wr-jump-reps-input', 'wr-left-weight', 'wr-left-reps', 'wr-right-weight', 'wr-right-reps']
-        .filter(id => txt.includes(id))
-    })
+  test('the wizard render markup is gone from the shipped modules', () => {
+    const txt = appSource.all()
+    // Input ids that existed ONLY in the wizard. Any of them reappearing means it grew back.
+    const hits = ['wr-weight-input', 'wr-reps-input', 'wr-dist-input', 'wr-jump-measure-input',
+      'wr-jump-reps-input', 'wr-left-weight', 'wr-left-reps', 'wr-right-weight', 'wr-right-reps']
+      .filter(id => txt.includes(id))
     expect(hits, 'wizard-only input ids must not reappear').toEqual([])
   })
 })

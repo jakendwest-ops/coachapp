@@ -10,7 +10,9 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { get, scriptOrder, loadApp } from './load-app.mjs'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { get, scriptOrder, loadApp, REPO } from './load-app.mjs'
 
 // REALM GOTCHA, encoded so it is hit once rather than repeatedly. Objects and arrays returned from
 // the vm context are built from the SANDBOX realm's Object/Array prototypes, not Node's. So
@@ -21,13 +23,13 @@ const sameShape = (actual, expected, msg) =>
   assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg)
 
 describe('harness', () => {
-  test('all nine modules load and define their functions', () => {
+  test('every module loads and defines its functions', () => {
     const ctx = loadApp()
     // Non-zero denominator: a sandbox that loaded nothing would pass every "is it a function" check
     // below by vacuous absence. Assert the corpus is really there first.
     const fnCount = Object.keys(ctx).filter(k => typeof ctx[k] === 'function').length
     assert.ok(fnCount > 400, `expected 400+ functions in the sandbox, got ${fnCount}`)
-    assert.equal(scriptOrder().length, 9)
+    assert.deepEqual([...scriptOrder()].sort(), readdirSync(join(REPO, 'js')).filter(f => f.endsWith('.js')).map(f => 'js/' + f).sort(), 'index.html loads every file in js/, once')
     assert.equal(scriptOrder()[0], 'js/app-core.js', 'app-core must load first — everything reads db/log from it')
   })
 

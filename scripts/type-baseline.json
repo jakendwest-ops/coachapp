@@ -8,7 +8,10 @@
     "js/app-clients.js": 24,
     "js/app-calendar-goals.js": 51,
     "js/app-workouts.js": 220,
-    "js/app-runner.js": 106,
+    "js/app-runner.js": 22,
+    "js/app-runner-timers.js": 8,
+    "js/app-runner-finish.js": 37,
+    "js/app-session-log.js": 39,
     "js/app-progress.js": 192
   }
 }

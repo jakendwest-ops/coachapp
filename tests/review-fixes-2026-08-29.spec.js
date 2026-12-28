@@ -1,7 +1,6 @@
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
-const fs = require('fs')
-const path = require('path')
 
 // ─── Fixes from the 2026-08-29 weekly full-file review ──────────────────────────
 //
@@ -248,8 +247,8 @@ test.describe('review fixes 2026-08-29', () => {
   })
 
   // ── Finding A2 ────────────────────────────────────────────────────────────────
-  test('every client-scoped writer in app-runner calls _verifyClientAccess', async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app-runner.js'), 'utf8')
+  test('every client-scoped writer in the logger calls _verifyClientAccess', async () => {
+    const src = appSource.all()
 
     // The four writers that take a clientId and write rows attributed to that client. Before
     // 2026-08-29 only the two 1RM writers used the ownership helper; the two SAVE paths used a

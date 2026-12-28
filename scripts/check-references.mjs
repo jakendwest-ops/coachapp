@@ -270,14 +270,15 @@ if (undeclared.length) {
   failed = true
 }
 
-// Backward reads are a RATCHET, not a cleanup. Six exist today and Phase 5 of the refactor programme
-// hoists all six into app-core.js; blocking on them now would block every push until then, which is
-// how a gate gets bypassed rather than fixed. Pinned AT six, never above: a threshold set above
-// current is a permit. Adding a seventh is refused today.
+// Backward reads are a RATCHET, not a cleanup. Blocking on the ones that exist would block every push, which is
+// how a gate gets bypassed rather than fixed. Pinned AT the count, never above: a threshold set above
+// current is a permit. Adding one more is refused today.
 // readBaseline VALIDATES rather than just parsing. `Number(env ?? 6)` was the first version, and both
 // comparisons below are false against NaN, so neither the refusal nor the lower-the-baseline note
 // fired -- it printed "(baseline NaN)" and exited 0. See scripts/lib/baseline.mjs.
-const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 6)
+// 2026-12-28: 6 -> 8 when app-runner.js was split. The same reads were inside one file before, where this check does not look. None can run while the page
+// is still loading: tests-node/file-layout.test.mjs loads the files one by one and fires every listener after each.
+const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 8)
 if (backward.length > BACKWARD_BASELINE) {
   console.log('')
   console.log(`  ${backward.length} backward const/let reads, baseline is ${BACKWARD_BASELINE}. A backward read works only`)

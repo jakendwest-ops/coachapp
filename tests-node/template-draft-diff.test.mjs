@@ -26,7 +26,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
-import fs from 'node:fs'
+import appSource from '../scripts/lib/app-source.cjs'
 
 const sameShape = (actual, expected, msg) =>
   assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg)
@@ -34,7 +34,7 @@ const sameShape = (actual, expected, msg) =>
 const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {} }
 context.window = context
 vm.createContext(context)
-const src = fs.readFileSync(new URL('../js/app-workouts.js', import.meta.url), 'utf8')
+const src = appSource.sourceOf('_diffTemplateDraft')
 vm.runInContext(src, context)
 const _diffTemplateDraft = context._diffTemplateDraft
 

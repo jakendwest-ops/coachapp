@@ -9,12 +9,9 @@
 // assertion `valueRoundTrips === true` passed while asserting exactly the property that was broken.
 // A test that asserts a broken property and passes is worse than no test.
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 
-const MODULES = [
-  'js/app-core.js', 'js/app-dashboard.js', 'js/app-programs.js', 'js/app-clients.js',
-  'js/app-calendar-goals.js', 'js/app-workouts.js', 'js/app-runner.js', 'js/app-progress.js',
-  'js/starter-content.js',
-]
+const MODULES = appSource.files()
 
 test.describe('escaping sweep (2026-08-12)', () => {
   test('no unescaped free-text interpolation survives anywhere in the shipped modules', () => {

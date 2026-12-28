@@ -23,7 +23,10 @@
     "js/app-clients.js",
     "js/app-calendar-goals.js",
     "js/app-workouts.js",
+    "js/app-runner-timers.js",
     "js/app-runner.js",
+    "js/app-runner-finish.js",
+    "js/app-session-log.js",
     "js/app-progress.js"
   ]
 }

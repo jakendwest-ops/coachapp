@@ -19,6 +19,7 @@
 // saveExerciseToTemplate: its handler is assembled in a variable (js/app-workouts.js:1815-1817) and
 // only interpolated at :1876. An onclick-based test would have declared today's bug out of scope.
 const { test, expect } = require('./fixtures')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 
 // Every inserter NOT guarded, each with the reason it is safe to leave. This is a RATCHET, not a
@@ -151,7 +152,7 @@ test.describe('A double-pressed write must not insert twice', () => {
     await loginAsPT(page)
     const scan = await readModules(page)
     expect(scan.fatal, 'the scan must not pass over an unreadable source').toBeUndefined()
-    expect(scan.moduleCount, 'index.html must yield the real module list').toBeGreaterThanOrEqual(9)
+    expect(scan.moduleCount, 'index.html must yield the real module list').toBe(appSource.files().length)
 
     const found = scanInserters(scan.srcs)
     // "all 0 inserters are fine" is a switched-off checker. 36 exist today (addStep joined on 2026-10-14): 37 until 2026-09-27, when
@@ -196,7 +197,7 @@ test.describe('A double-pressed write must not insert twice', () => {
     await loginAsPT(page)
     const scan = await readModules(page)
     expect(scan.fatal).toBeUndefined()
-    const src = scan.srcs['js/app-programs.js']
+    const src = scan.srcs[appSource.fileOf('saveAssignProgram')]
     for (const name of ['saveAssignProgram', 'saveAssignProgramToClient']) {
       const start = src.search(new RegExp(`^async function ${name}\\s*\\(`, 'm'))
       expect(start, `${name} must still exist`).toBeGreaterThanOrEqual(0)
@@ -216,7 +217,7 @@ test.describe('A double-pressed write must not insert twice', () => {
     await loginAsPT(page)
     const scan = await readModules(page)
     expect(scan.fatal).toBeUndefined()
-    const src = scan.srcs['js/app-runner.js']
+    const src = Object.values(scan.srcs).join('\n')
     const bodyOf = (name) => {
       const start = src.search(new RegExp(`^async function ${name}\\s*\\(`, 'm'))
       expect(start, `${name} must still exist`).toBeGreaterThanOrEqual(0)

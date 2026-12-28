@@ -92,12 +92,13 @@ function _reportFrame (stack, skip) {
   const m = String(stack || '').split('\n').map(l => _REPORT_FRAME_RE.exec(l)).filter(Boolean)[skip]
   return m ? `js/${m[1]}?v=${m[2]}:${m[3]}`.slice(0, 160) : null      // 160 = the column's CHECK
 }
-// The module versions this page loaded ("core35 dashboard22 …"), so a report says WHICH code failed.
+// The module versions this page loaded ("core88 14 72 …"), so a report says WHICH code failed: one number per file, in the order
+// index.html loads them. Numbers only since 2026-12-28: with every name spelled out, the list no longer fitted the column's 120.
 function _reportBuildId () {
   if (_reportBuild === null) {
-    _reportBuild = [...document.querySelectorAll('script[src*="js/"]')]
-      .map(s => /js\/(?:app-)?([a-z-]+)\.js\?v=(\d+)/.exec(s.getAttribute('src') || ''))
-      .filter(Boolean).map(m => m[1] + m[2]).join(' ').slice(0, 120)
+    _reportBuild = 'core' + [...document.querySelectorAll('script[src*="js/"]')]
+      .map(s => /js\/[a-z-]+\.js\?v=(\d+)/.exec(s.getAttribute('src') || ''))
+      .filter(Boolean).map(m => m[1]).join(' ').slice(0, 116)
   }
   return _reportBuild
 }

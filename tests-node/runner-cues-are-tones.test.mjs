@@ -12,9 +12,11 @@ import { join } from 'node:path'
 import vm from 'node:vm'
 import { app, scriptOrder, REPO } from './load-app.mjs'
 import { blankComments } from '../scripts/lib/comments.mjs'
+import appSource from '../scripts/lib/app-source.cjs'
 
 const ctx = app()
 const run = src => vm.runInContext(src, ctx)
+const allCode = () => appSource.files().map(f => blankComments(appSource.read(f))).join('\n')      // file by file: a quote left open in one must not reach the next
 
 describe('no module reaches for speech', () => {
   test('no speechSynthesis / SpeechSynthesisUtterance outside a comment, in any module', () => {
@@ -114,7 +116,7 @@ describe('the rest countdown makes tones, and says nothing', () => {
 // Every timer that used to speak still sounds its cue. The rest timer is driven above; the other four are pinned by their source, because driving them needs a clock
 // and a rendered runner: deleting a tick from any of them would otherwise leave that timer silent with every test still green.
 describe('every timer that used to speak still makes its tones', () => {
-  const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+  const src = allCode()
   const body = (name) => {
     const i = src.indexOf('function ' + name + '(')
     assert.ok(i !== -1, name + ' exists')
@@ -280,7 +282,7 @@ describe('the sound engine is replaced when it can no longer be trusted', () => 
   })
 
   test('the visibilitychange listener marks the engine untrustworthy when the page is hidden', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = blankComments(appSource.sourceOf('_runnerWakeLockOff'))
     const i = src.indexOf("addEventListener('visibilitychange'")
     assert.ok(i !== -1, 'the listener exists')
     const body = src.slice(i, src.indexOf('\n})', i))
@@ -317,7 +319,7 @@ describe('the sound engine is replaced when it can no longer be trusted', () => 
   })
 
   test('the rest tick unlocks without a tap', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     const i = src.indexOf('function _restTick(')
     const body = src.slice(i, src.indexOf('\nfunction ', i + 1))
     assert.ok(body.includes('_unlockAudio(false)'), '_restTick calls the timer form')
@@ -343,7 +345,7 @@ describe('the sound engine is replaced when it can no longer be trusted', () => 
   })
 
   test('the page listens for touchend AND click, in the capture phase', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     assert.match(src, /for \(const ev of \['touchend', 'click'\]\) document\.addEventListener\(ev, _audioTapUnlock, true\)/)
   })
 })
@@ -526,7 +528,7 @@ describe('coming back to the page settles the sound engine without a tap', () =>
   })
 
   test('the visibilitychange listener runs the return check when the page comes back, and cancels it when it is hidden', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = blankComments(appSource.sourceOf('_runnerWakeLockOff'))
     const i = src.indexOf("addEventListener('visibilitychange'")
     const body = src.slice(i, src.indexOf('\n})', i))
     assert.match(body, /_audioOnReturn\(\)/)
@@ -534,7 +536,7 @@ describe('coming back to the page settles the sound engine without a tap', () =>
   })
 
   test('ending or discarding the workout takes the bar down', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     for (const fn of ['function discardRunner(', 'async function showRunnerFinish(']) {
       const i = src.indexOf(fn)
       assert.ok(i !== -1, fn)
@@ -725,14 +727,14 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
   })
 
   test('every timer finish goes through playFinishBeep (none fires a bare finish tone)', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     const bare = src.split('\n').map((l, i) => [l, i + 1]).filter(([l]) => /playBeep\((1046|1318)\b/.test(l))
     assert.deepEqual(bare.map(([, n]) => n), [], 'a finish beep that bypasses the hold is lost on return')
     assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 5, 'rest, set timer, GET READY, cardio and interval phase')
   })
 
   test('workout finish and discard drop a held beep', () => {
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     for (const fn of ['function discardRunner(', 'async function showRunnerFinish(']) {
       const i = src.indexOf(fn); const body = src.slice(i, src.indexOf('\n}', i))
       assert.ok(body.includes('_audioHeldBeep = null'), fn)
@@ -775,7 +777,7 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
     const list = logged()
     assert.equal(list.length, 30); assert.equal(list[0].lateSecs, 10); assert.equal(list[29].lateSecs, 39)
     const allowed = new Set(['at', 'event', 'timer', 'why', 'result', 'state', 'awaySecs', 'bar', 'lateSecs', 'how', 'err'])
-    const src = blankComments(readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8'))
+    const src = allCode()
     for (const m of src.matchAll(/_soundLog\('[a-z-]+'(?:, \{([^}]*)\})?\)/g)) {
       for (const k of (m[1] || '').split(',').map(s => s.split(':')[0].trim()).filter(Boolean)) assert.ok(allowed.has(k), 'unexpected log field ' + k)
     }

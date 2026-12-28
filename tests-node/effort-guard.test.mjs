@@ -11,9 +11,8 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { get, REPO } from './load-app.mjs'
+import appSource from '../scripts/lib/app-source.cjs'
+import { get } from './load-app.mjs'
 
 describe('_effortOrNull — the one definition of a storable effort value', () => {
   const f = () => get('_effortOrNull')
@@ -75,7 +74,7 @@ describe('_recomputeLiveE1RM — the estimate must not trust what the database w
 })
 
 describe('class pin — every writer of effort_value goes through the guard', () => {
-  const src = readFileSync(join(REPO, 'js', 'app-runner.js'), 'utf8')
+  const src = appSource.all()
   const writers = [...src.matchAll(/\.effort_value\s*=\s*([A-Za-z_$][\w$]*)/g)]
 
   test('there are at least two writers (a pin over nothing proves nothing)', () => {
@@ -88,8 +87,7 @@ describe('class pin — every writer of effort_value goes through the guard', ()
       const v = m[1]
       const before = src.slice(Math.max(0, m.index - 600), m.index)
       if (!new RegExp(`${v}\\s*=\\s*_effortOrNull\\(`).test(before)) {
-        const line = src.slice(0, m.index).split('\n').length
-        bad.push(`js/app-runner.js:${line}  effort_value = ${v}  (no \`${v} = _effortOrNull(…)\` in the 600 chars above)`)
+        bad.push(`${src.slice(src.lastIndexOf('\n', m.index) + 1, src.indexOf('\n', m.index)).trim()}  effort_value = ${v}  (no \`${v} = _effortOrNull(…)\` in the 600 chars above)`)
       }
     }
     assert.deepEqual(bad, [], `unguarded effort_value writer(s) — every set rides ONE batched insert, so an out-of-range value can cost the whole session:\n${bad.join('\n')}`)

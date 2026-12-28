@@ -1,11 +1,11 @@
-// Loads the nine js/ modules into a Node vm context so pure functions can be unit-tested.
+// Loads the js/ modules into a Node vm context so pure functions can be unit-tested.
 //
 // WHY THIS EXISTS. The app has ~65 strictly pure functions (formatters, date maths, the periodization
 // percentage, set normalisation) and the ONLY way to call any of them was to boot Chromium, log into
 // Supabase (~2.5s), and reach them through `page.evaluate`. tests/full-file-review-2026-08-01.spec.js
 // does exactly that to test `_buildTargetCols`. Here the same call is sub-millisecond.
 //
-// It changes NOTHING the browser runs. The nine files are loaded verbatim, in the order index.html
+// It changes NOTHING the browser runs. The files are loaded verbatim, in the order index.html
 // declares, as classic scripts sharing one global — the same shape the browser gives them.
 //
 // SCRIPT ORDER IS READ FROM index.html, never hardcoded. Order is load-bearing here: `_runner` is
@@ -82,9 +82,12 @@ function makeSupabase () {
 /**
  * Load every module and return the sandbox global.
  * Every top-level `function` declaration becomes a property on it, so tests call them by name.
+ * `afterEach(file, listeners, context)` runs after each file, with every document/window listener added so far (tests-node/file-layout.test.mjs).
  */
-export function loadApp () {
+export function loadApp ({ afterEach } = {}) {
   const files = scriptOrder()
+  const listeners = []
+  const addEventListener = (type, fn) => { listeners.push({ type, fn }) }
 
   const sandbox = {}
   const doc = {
@@ -92,7 +95,7 @@ export function loadApp () {
     querySelector: () => makeElement(),
     querySelectorAll: () => [],
     createElement: () => makeElement(),
-    addEventListener () {}, removeEventListener () {},
+    addEventListener, removeEventListener () {},
     body: makeElement(), documentElement: makeElement(),
     head: makeElement()
   }
@@ -103,6 +106,7 @@ export function loadApp () {
     document: doc,
     supabase: makeSupabase(),
     location: { hash: '', href: 'http://localhost:3001/', search: '', pathname: '/' },
+    history: { state: null, pushState () {}, replaceState () {}, back () {} },
     localStorage: {
       _v: {},
       getItem (k) { return Object.prototype.hasOwnProperty.call(this._v, k) ? this._v[k] : null },
@@ -117,7 +121,7 @@ export function loadApp () {
     fetch: async () => ({ ok: true, status: 200, text: async () => '', json: async () => ({}) }),
     alert () {}, confirm: () => true, prompt: () => null,
     // `location` is read as window.location at app-core.js:2.
-    addEventListener () {}, removeEventListener () {},
+    addEventListener, removeEventListener () {},
     URL, URLSearchParams, TextEncoder, TextDecoder, Intl, Math, JSON, Date
   })
   sandbox.window = sandbox
@@ -136,6 +140,7 @@ export function loadApp () {
       throw new Error(`load-app: ${rel} failed to load in the Node sandbox — a new top-level side ` +
         `effect probably needs a stub.\n  ${err.message}`)
     }
+    afterEach?.(rel, listeners, context)
   }
   return context
 }

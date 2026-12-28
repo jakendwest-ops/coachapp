@@ -8,7 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
-import fs from 'node:fs'
+import appSource from '../scripts/lib/app-source.cjs'
 
 const same = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), msg)
 
@@ -16,7 +16,7 @@ const same = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSO
 const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {}, _hasNumVal: (w) => w != null && w !== '' }
 context.window = context
 vm.createContext(context)
-vm.runInContext(fs.readFileSync(new URL('../js/app-workouts.js', import.meta.url), 'utf8'), context)
+vm.runInContext(appSource.sourceOf('_exerciseEdits', '_applyExerciseEdits', '_diffTemplateDraft', '_exerciseEditsLabel', '_rangeInOrder'), context)
 const { _exerciseEdits, _applyExerciseEdits, _diffTemplateDraft, _exerciseEditsLabel } = context
 
 const row = (o = {}) => ({

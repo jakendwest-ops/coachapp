@@ -12,6 +12,7 @@
 // saveRunnerSession documents the same rule verbatim: "MUST fail loud, not fall back to currentUser.id".
 
 const { test, expect } = require('@playwright/test')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
 
 test.describe('_effectiveCoachIdForClient fails loud (2026-09-04)', () => {
@@ -61,12 +62,11 @@ test.describe('_effectiveCoachIdForClient fails loud (2026-09-04)', () => {
     expect(r.cleanup, 'the fixture must be deleted, and the delete must be seen').toBe(1)
   })
 
-  test('the solo shape still resolves via user_id, which is a real answer and not a guess', async ({ page }) => {
-    await loginAsPT(page)
+  test('the solo shape still resolves via user_id, which is a real answer and not a guess', () => {
     // Solo's coach_id is legitimately NULL, so `|| user_id` is a genuine resolution — that clause STAYS.
     // Only the trailing `|| currentUser.id` was removed. Asserted against the source so the distinction
     // cannot be lost in a later cleanup that "simplifies" the chain.
-    const src = await page.evaluate(async () => (await fetch('js/app-workouts.js')).text())
+    const src = appSource.sourceOf('_effectiveCoachIdForClient')
     const fn = /async function _effectiveCoachIdForClient[\s\S]*?\n\}/.exec(src)
     expect(fn, 'the resolver must exist').toBeTruthy()
     const code = fn[0].split('\n').filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n')

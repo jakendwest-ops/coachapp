@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import vm from 'node:vm'
 import fs from 'node:fs'
+import appSource from '../scripts/lib/app-source.cjs'
 
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null))
 const src = (f) => fs.readFileSync(new URL('../js/' + f, import.meta.url), 'utf8')
@@ -22,7 +23,7 @@ function load() {
   ctx.showToast = (m, kind) => ctx.toasts.push(m)
   ctx.confirmDialog = async (m) => { ctx.asked.push(m); const a = ctx.answers.shift(); if (typeof a === 'function') return a(); if (a === undefined) throw new Error('asked more often than expected: ' + m); return a }
   vm.createContext(ctx)
-  vm.runInContext(fetchAllRows + src('app-workouts.js'), ctx)
+  vm.runInContext(fetchAllRows + appSource.sourceOf('_copyAfterChanges', '_updateCopies', '_assignedCopiesForSession', '_rangeInOrder'), ctx)
   return ctx
 }
 const app = load()

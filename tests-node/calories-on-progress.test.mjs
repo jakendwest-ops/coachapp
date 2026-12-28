@@ -12,6 +12,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import appSource from '../scripts/lib/app-source.cjs'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { get, loadApp, REPO } from './load-app.mjs'
@@ -453,14 +454,14 @@ describe('_renderBlockComparison: a cardio exercise', () => {
 
 describe('every read of workout_log_sets names `calories`, or is on the by-design list (a nested select is an allowlist)', () => {
   // The reads that deliberately do not: the runner's Last time panel (weights, reps, height, distance, effort), its PR baseline and a row
-  // count, and the session-detail's id-only embed. Listed EXACTLY (file and column list), so a NEW select without calories fails here until
+  // count, and the session-detail's id-only embed. Listed EXACTLY (the file of a named function, and the column list), so a NEW select without calories fails here until
   // someone argues for it, instead of passing because its file happens to be on a list. Found by the 2026-12-12 review: the first version
   // exempted whole files and missed `workout_log_sets!inner(` and `.from('workout_log_sets').select(...)`.
   const BY_DESIGN = new Set([
-    'js/app-runner.js|set_number, weight_kg, reps_achieved, height_cm, distance_m, effort_value, effort_type, phase',
-    'js/app-runner.js|weight_kg, workout_log_exercises!inner(workout_logs!inner(client_id, date))',
-    'js/app-runner.js|id',
-    'js/app-workouts.js|id',
+    appSource.fileOf('fetchRunnerLastSession') + '|set_number, weight_kg, reps_achieved, height_cm, distance_m, effort_value, effort_type, phase',
+    appSource.fileOf('_prBaseline') + '|weight_kg, workout_log_exercises!inner(workout_logs!inner(client_id, date))',
+    appSource.fileOf('_removePartialSave') + '|id',
+    appSource.fileOf('createWorkoutFromPastSession') + '|id',
   ])
   const norm = s => s.replace(/\s+/g, ' ').trim()
   const reads = () => {
@@ -473,7 +474,7 @@ describe('every read of workout_log_sets names `calories`, or is on the by-desig
     return out
   }
   test('every read names calories (or "*"), or is on the by-design list', () => {
-    // Not vacuous: the scan sees the 9 reads there are today (3 in app-progress.js, 5 in app-runner.js, 1 in app-workouts.js). A count that
+    // Not vacuous: the scan sees the 9 reads there are today (3 for Progress and the export, 5 in the logger, 1 when a past session becomes a workout). A count that
     // drops means a regex stopped matching; a count that rises means a new read, which the loop below then judges.
     assert.ok(reads().length >= 9, `the scan found ${reads().length} reads, expected at least 9`)
     for (const r of reads()) {
@@ -482,9 +483,10 @@ describe('every read of workout_log_sets names `calories`, or is on the by-desig
     }
   })
   test('the three that feed Progress and the export all name it', () => {
-    const progress = reads().filter(r => r.file === 'js/app-progress.js')
-    assert.ok(progress.length >= 3, `expected at least 3 reads in app-progress.js, found ${progress.length}`)
-    for (const r of progress) assert.ok(/\bcalories\b/.test(r.cols), `app-progress.js: (${r.cols})`)
+    const homes = new Set(['renderProgressPerSession', '_fetchExerciseSessions', '_buildMyDataBundle'].map(appSource.fileOf))
+    const progress = reads().filter(r => homes.has(r.file))
+    assert.ok(progress.length >= 3, `expected at least 3 reads in ${[...homes]}, found ${progress.length}`)
+    for (const r of progress) assert.ok(/\bcalories\b/.test(r.cols), `${r.file}: (${r.cols})`)
   })
   test('the by-design list has no stale entry (every line on it is still a real read)', () => {
     const seen = new Set(reads().map(r => `${r.file}|${r.cols}`))

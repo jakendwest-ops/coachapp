@@ -1,7 +1,6 @@
 const { test, expect } = require('@playwright/test')
+const appSource = require('../scripts/lib/app-source.cjs')
 const { loginAsPT } = require('./helpers')
-const fs = require('fs')
-const path = require('path')
 
 // GDPR Art. 15/20 — "Download my data" must actually contain the user's data.
 //
@@ -115,7 +114,7 @@ test.describe('GDPR data export', () => {
   // from "phase genuinely null" (every non-interval set has null phase), so this asserts on the actual
   // query text instead.
   test('the workout_log_exercises embed in the GDPR export selects workout_log_sets.phase', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'app-progress.js'), 'utf8')
+    const src = appSource.sourceOf('_buildMyDataBundle')
     const anchor = 'order_index, client_notes, workout_log_sets('
     const start = src.indexOf(anchor)
     expect(start, '_buildMyDataBundle\'s workout_logs select has changed shape — locate its workout_log_sets embed and update this anchor').toBeGreaterThan(-1)

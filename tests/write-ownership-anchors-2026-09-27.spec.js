@@ -1,6 +1,5 @@
 const { test, expect } = require('./fixtures')
-const fs = require('fs')
-const path = require('path')
+const appSource = require('../scripts/lib/app-source.cjs')
 
 // Ledger row 2026-07-30-6-more-unanchored-writes: six writes keyed only on a row id, with no ownership
 // column — toggleExerciseArchived / saveEditExercise / deleteExercise / _rememberExerciseMetricType
@@ -14,12 +13,12 @@ const path = require('path')
 //
 // Written 2026-09-27; neuter-proven the same day (removing any one anchor turns it red).
 const WRITES = [
-  { file: 'js/app-workouts.js', fn: 'toggleExerciseArchived', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
-  { file: 'js/app-workouts.js', fn: 'saveEditExercise', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
-  { file: 'js/app-workouts.js', fn: 'deleteExercise', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
-  { file: 'js/app-workouts.js', fn: '_rememberExerciseMetricType', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
-  { file: 'js/app-calendar-goals.js', fn: 'deleteEvent', table: 'events', anchor: "eq('created_by', currentUser.id)" },
-  { file: 'js/app-calendar-goals.js', fn: 'deleteGoal', table: 'goals', anchor: "eq('created_by', currentUser.id)" },
+  { fn: 'toggleExerciseArchived', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
+  { fn: 'saveEditExercise', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
+  { fn: 'deleteExercise', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
+  { fn: '_rememberExerciseMetricType', table: 'exercises', anchor: "eq('coach_id', currentUser.id)" },
+  { fn: 'deleteEvent', table: 'events', anchor: "eq('created_by', currentUser.id)" },
+  { fn: 'deleteGoal', table: 'goals', anchor: "eq('created_by', currentUser.id)" },
 ]
 
 // The body of a top-level `function name(` / `async function name(`, up to its closing brace at column 0.
@@ -34,9 +33,8 @@ function bodyOf (src, fn) {
 test('every one of the six writes carries its ownership anchor, not just the row id', () => {
   const missing = []
   for (const w of WRITES) {
-    const src = fs.readFileSync(path.join(__dirname, '..', w.file), 'utf8')
-    const body = bodyOf(src, w.fn)
-    if (!body) { missing.push(`${w.fn}: function not found in ${w.file}`); continue }
+    const body = bodyOf(appSource.sourceOf(w.fn), w.fn)   // throws if the function is gone
+    if (!body) { missing.push(`${w.fn}: could not read its body`); continue }
     // Every write to the table inside the function must carry the anchor in the same statement.
     const writes = body.split(`from('${w.table}')`).slice(1).filter(seg => /^\s*\.(update|delete)\(/.test(seg))
     if (!writes.length) { missing.push(`${w.fn}: no ${w.table} update/delete found (renamed? then update this list)`); continue }
