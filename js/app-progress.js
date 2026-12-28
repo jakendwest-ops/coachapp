@@ -1203,6 +1203,17 @@ function showResetRequestForm() { _showAuthForm('reset-request-form') }
 function showNewPasswordForm()  { _showAuthForm('new-password-form') }
 function showLoginForm()        { _showAuthForm('login-form') }
 
+// Opened from an invite or reset link, whose form is still waiting for a password. Not the same as "opened from one" (_initialHash), which stays true: once the
+// form had saved, a sign-out left the app on screen, and the library's next SIGNED_IN (it says so when the tab is looked at again) brought the password form back.
+let _linkFormOpen = /type=(invite|recovery)/.test(_initialHash)
+/** The link's form has saved. The app counts as started, or that SIGNED_IN would start it a second time. */
+function _linkFormSaved() {
+  _linkFormOpen = false
+  _appLoaded = true
+  history.replaceState(null, '', window.location.pathname)      // the link's token must not be used again from the history
+  showApp()
+}
+
 document.getElementById('invite-form').addEventListener('submit', async e => {
   e.preventDefault()
   const btn     = document.getElementById('invite-submit')
@@ -1294,9 +1305,7 @@ document.getElementById('invite-form').addEventListener('submit', async e => {
   //   select id, full_name, consented_at from public.profiles where consented_at is null;
 
   log.ok('inviteForm', 'account activated successfully')
-  // Clear the hash so the invite token isn't reused
-  history.replaceState(null, '', window.location.pathname)
-  showApp()
+  _linkFormSaved()
   } catch (err) {
     log.error('inviteForm', 'activation threw', err)
     errorEl.textContent = 'Something went wrong. Please reload the page and try again.'
@@ -1378,6 +1387,8 @@ document.getElementById('new-password-form')?.addEventListener('submit', async e
   // supabase-js has already exchanged the recovery hash for a session, exactly as it does for an
   // invite — so this is a plain updateUser, not a token exchange.
   const { error } = await db.auth.updateUser({ password })
+  btn.disabled = false
+  btn.textContent = 'Set password'
 
   if (error) {
     log.error('newPassword', 'updateUser failed', error)
@@ -1386,15 +1397,11 @@ document.getElementById('new-password-form')?.addEventListener('submit', async e
     errorEl.textContent = /session|token|expired|missing/i.test(error.message || '')
       ? 'That reset link has expired or was already used. Request a new one from the sign-in page.'
       : error.message
-    btn.disabled = false
-    btn.textContent = 'Set password'
     return
   }
 
   log.ok('newPassword', 'password set from recovery link')
-  // Clear the hash so the recovery token cannot be reused from history.
-  history.replaceState(null, '', window.location.pathname)
-  showApp()
+  _linkFormSaved()
 })
 
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
@@ -1409,6 +1416,7 @@ if (_initialHash.includes('type=invite')) {
 }
 
 let _appLoaded = false
+let _signedOutUid = null, _startingAfresh = false      // who signed out of this page; the next person is in, and the page is about to reload for them
 // With no signal there is no point in waiting for the sign-in library, which tries for about 26 seconds. With a bad one, eight seconds is enough.
 if (!/type=(invite|recovery)/.test(_initialHash)) {
   if (navigator.onLine === false) _openWithoutAccount()
@@ -1422,7 +1430,19 @@ db.auth.onAuthStateChange((event, session) => {
   log.info('auth', `state change: ${event}`, { userId: session?.user?.id ?? null })
   // Nobody, although this phone still holds a sign-in: it could not be renewed without signal. See _storedUser.
   if (event === 'INITIAL_SESSION' && !session && !/type=(invite|recovery)/.test(_initialHash) && _openWithoutAccount()) return
+  const before = currentUser?.id
   currentUser = session?.user ?? null
+
+  // Somebody signed out here and somebody else signs in: start the page afresh. What the last person left in it (an unsaved workout edit, their logo, which views they
+  // have, an answer still on its way) would otherwise be shown to, or saved as, the next one. Only after a sign-out: another tab signing somebody in, without one, also
+  // sends its event here, and a fresh start then could take an invite's form away before a password is set, or a workout off the screen.
+  if (!currentUser) { if (before) _signedOutUid = before }
+  else if (_signedOutUid && _signedOutUid !== currentUser.id) {
+    _startingAfresh = true
+    history.replaceState(null, '', window.location.pathname)      // the address was the last person's too: a page of theirs, or their link
+    location.reload()
+    return
+  } else _signedOutUid = null
 
   // A recovery link ESTABLISHES A SESSION, so without these two guards `currentUser` is set and the
   // app boots straight past the password form into the dashboard — the user never gets to set one.
@@ -1432,8 +1452,7 @@ db.auth.onAuthStateChange((event, session) => {
   // consent first). USER_UPDATED, fired by the form's own updateUser, used to start it here as well, so the app
   // booted twice and the starter seed inserted every exercise twice (live, 2026-12-01; tests/seed-once-2026-12-01).
   if (event === 'PASSWORD_RECOVERY') { showNewPasswordForm(); return }
-  if (_initialHash.includes('type=recovery')) { if (event !== 'USER_UPDATED') showNewPasswordForm(); return }
-  if (_initialHash.includes('type=invite')) return
+  if (_linkFormOpen) { if (_initialHash.includes('type=recovery') && event !== 'USER_UPDATED') showNewPasswordForm(); return }
 
   if (currentUser) {
     // Only bootstrap once — SIGNED_IN fires on every token refresh, not just genuine logins

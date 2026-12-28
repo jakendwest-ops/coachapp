@@ -1265,8 +1265,7 @@ function showAuth() {
   // has a button that opens a workout).
   const main = document.getElementById('main-content')
   if (main) main.innerHTML = '<div class="loading-state">Loading...</div>'
-  document.getElementById('auth-screen').style.display = 'flex'
-  document.getElementById('app-shell').style.display   = 'none'
+  showLoginForm()      // not only the screen: after an invite or a reset link the form left in it is that link's
 }
 
 // ─── UK GDPR CONSENT GATE (read-side, 2026-08-24) ─────────────────────────────
@@ -1498,6 +1497,8 @@ async function _showApp() {
   // below can outlive a sign-out, and a boot for user A must never switch capture on for user B.
   const _bootUid = currentUser?.id ?? null
   _errorReportingUid = null
+  // Every way back to the sign-in form that does not reload shows it as it was left: empty it while its person is in.
+  document.getElementById('auth-screen').querySelectorAll('form').forEach(f => f.reset())
   document.getElementById('login-error').textContent = ''      // "This account has been deleted." was for the last person
   document.getElementById('auth-screen').style.display = 'none'
   document.getElementById('app-shell').style.display   = 'flex'
@@ -1939,16 +1940,18 @@ document.getElementById('login-form').addEventListener('submit', async e => {
 
   const email = document.getElementById('login-email').value
   log.info('login', 'attempting sign in')
+  // The library throws what is not its own error (the phone's storage is full): the button must come back then too.
   const { error } = await db.auth.signInWithPassword({
     email,
     password: document.getElementById('login-password').value
-  })
+  }).catch(e => ({ error: e }))
 
+  if (_startingAfresh) return      // somebody else than before: the page is about to reload for them, and stays on "Signing in…" until then
+  btn.disabled    = false      // also after success: signing out from the menu or More brings this form back without a reload
+  btn.textContent = 'Sign in'
   if (error) {
     log.error('login', 'sign in failed', error)
     errorEl.textContent = error.message
-    btn.disabled    = false
-    btn.textContent = 'Sign in'
   } else {
     log.ok('login', 'sign in successful')
   }

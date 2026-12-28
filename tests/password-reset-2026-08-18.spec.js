@@ -129,6 +129,7 @@ test.describe('Password reset', () => {
 
   test('the invite form JS refuses a short password even with minlength stripped', async ({ page }) => {
     await gotoApp(page)
+    await expect(page.locator('#login-form')).toBeVisible()      // until the app has decided nobody is signed in, that would still put the sign-in form back
     await page.evaluate(() => {
       showInviteForm()
       window.__updateCalled = false

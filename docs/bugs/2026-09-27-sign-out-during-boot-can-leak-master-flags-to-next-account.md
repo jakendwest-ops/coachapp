@@ -1,9 +1,10 @@
 ---
 id: 2026-09-27-sign-out-during-boot-can-leak-master-flags-to-next-account
-status: open
+status: closed
 priority: low
 reported: 2026-09-27
-status_detail: "Found by the multi-agent review of the 2026-09-27 audit quick fixes (read from code, not reproduced). Pre-existing since the 2026-07-24 reset was added; the new .mvs-on line follows the same shape. Narrow timing window."
+closed_by: tests/sign-in-form-after-sign-out-2026-12-28.spec.js
+status_detail: "CLOSED 2026-12-28 under rule (b): reproduced (the late answer reached the next person), red without the fix and green with it. A page somebody has signed out of now starts afresh when somebody else signs in. Reaches phones with the next release."
 ---
 
 # A sign-out while the app is still loading can hand the master-account flags to the next person
