@@ -276,19 +276,21 @@ function _isExerciseComplete(ex) {
 // Every place that decides "the next exercise" asks this — the button, the "Next:" lines, the rest bar and
 // the wizard auto-advance — so they cannot disagree with each other.
 function _nextExerciseTarget() {
-  const { exercises, exIdx } = _runner
-  const todo = exercises.map((e, i) => i).filter(i => i !== exIdx && exercises[i].name && !_isExerciseComplete(exercises[i]))
+  const { exercises } = _runner, here = _rnOnScreen()   // a superset is one screen (2026-12-28): Next leaves all of it, never for another of its exercises
+  const todo = exercises.map((e, i) => i).filter(i => !here.includes(i) && exercises[i].name && !_isExerciseComplete(exercises[i]))
   if (!todo.length) return -1
-  if (_isExerciseComplete(exercises[exIdx])) return todo[0]
-  return todo.find(i => i > exIdx) ?? -1
+  if (here.every(i => _isExerciseComplete(exercises[i]))) return todo[0]
+  // By where each one's SCREEN starts, which is not its own place when a superset's members are apart (A1, B, A2, C): comparing places went A, B, A, B for ever.
+  const start = i => _rnSsMembers(exercises, i)[0] ?? i
+  return todo.find(i => start(i) > here[0]) ?? -1
 }
 
-// ─── SUPERSETS IN THE LOGGER (Step D, docs/superpowers/plans/2026-11-15-workout-builder-speed.md; Jake's option 1) ───────────────────────
-// One exercise at a time: tick A1 -> A1's rest -> the screen moves to A2 by itself -> tick -> A2's rest -> A3, or back to A1, every round.
+// ─── SUPERSETS IN THE LOGGER (Step D, docs/superpowers/plans/2026-11-15-workout-builder-speed.md; one screen since 2026-12-28) ────────────
+// Every member's table is on one screen (_rnOnScreen, app-runner.js). Tick A1 -> the highlight is on A2 -> tick -> A3, or back to A1, every round.
 // A superset is the exercises carrying the same letter (2+ of them, the builder's own rule: a letter on one exercise is not a superset).
 // Only exercises logged in the set table take part; an interval or cardio member is done on its own. Pure helpers first
-// (tests-node/superset-runner.test.mjs). The "Next exercise" button is NOT superset-aware on purpose: it is the way out of a superset,
-// and the tabs still go anywhere. Everything here is worked out from ticked sets, so moving by hand never breaks the round count.
+// (tests-node/superset-runner.test.mjs). The "Next exercise" button is the way out of a superset, and the tabs still
+// go anywhere. Everything here is worked out from ticked sets, so moving by hand never breaks the round count.
 const _rnSsKey = ex => (ex?.supersetGroup == null ? '' : String(ex.supersetGroup).trim().toUpperCase())
 // Indices of i's superset in list order, or [] when i is not in one.
 function _rnSsMembers(exercises, i) {
@@ -297,7 +299,7 @@ function _rnSsMembers(exercises, i) {
   const m = exercises.map((e, x) => x).filter(x => _rnSsKey(exercises[x]) === k && _isPlainStrengthExercise(exercises[x]) && exercises[x].name)
   return m.length >= 2 ? m : []
 }
-// Where the screen goes after a tick on i: the next member round the circle that still has a set to do, or -1 (no other member has one).
+// Where the highlight goes after a tick on i: the next member round the circle that still has a set to do, or -1 (no other member has one).
 function _rnSsNext(exercises, i) {
   const m = _rnSsMembers(exercises, i)
   const at = m.indexOf(i)
@@ -347,7 +349,7 @@ function _rnSsRest(ex) {
 // a set to do is at or before this one, or there is none) - rests the round rest, which is the LAST member's whether or not it is done.
 // Any other tick rests this exercise's own (between) rest. So an exercise left alone at the end of uneven rounds still rests the round
 // rest, not its own 0:00. Not in a superset: the exercise's own rest, as ever.
-function _rnSsRestFor(exercises, i, ahead = 0) {   // ahead = 1 when asked BEFORE the tick (the REST cell, "After this set")
+function _rnSsRestFor(exercises, i, ahead = 0) {   // ahead = 1 when asked BEFORE the tick (the REST cell)
   const m = _rnSsMembers(exercises, i)
   if (!m.length) return _rnSsRest(exercises[i])
   const next = _rnSsNext(exercises, i)
@@ -391,10 +393,11 @@ function _restThen(secs, after) {
   if (after) Promise.resolve().then(() => { if (_runner) after() })
 }
 
-// Sets still to do on an exercise that has been STARTED in the set table (0 for one not started: its button says Skip, and means it).
-function _setsLeftOnStarted(ex) {
-  if (!_isPlainStrengthExercise(ex) || !ex?.tableRows?.some(r => r.done || _heldRow(r))) return 0   // a hold stopped and not ticked has been started
-  return ex.tableRows.filter((r, i) => !r.done && (!_rowOptional(ex, i) || _heldRow(r))).length
+// Sets still to do on what is on screen (one exercise, or all of a superset), once any of it has been STARTED in the set table: a set ticked, or a
+// hold stopped and not ticked. 0 when not started: its button says Skip, and means it. An optional set counts only when a hold was timed on it.
+function _setsLeftOnStarted(...exs) {
+  if (!exs.some(ex => _isPlainStrengthExercise(ex) && ex?.tableRows?.some(r => r.done || _heldRow(r)))) return 0
+  return exs.reduce((n, ex) => n + (ex.tableRows || []).filter((r, i) => !r.done && (!_rowOptional(ex, i) || _heldRow(r))).length, 0)
 }
 // Sets as a range (phase B, APPROVED 2026-12-07): the builder marks the sets past "from" optional. A set table row is optional when its
 // planned set is; a row added in the session has no planned set and is not. Left undone, an optional set is never "left" or "missed".
@@ -412,13 +415,15 @@ async function skipToNextExercise() {
   // Awaited: both are guarded, and the button's disabled state must be released in the order it was taken, or Finish stays greyed out.
   if (next === -1) { await confirmEndRunner(); return }
   // "Next exercise" with sets still to do asks first (2026-12-05 audit A8: it moved on with 3 of 4 sets undone and said nothing).
-  const ex = _runner.exercises[_runner.exIdx], left = _setsLeftOnStarted(ex)
+  const ex = _runner.exercises[_runner.exIdx], here = _rnOnScreen().map(x => _runner.exercises[x])
+  const left = _setsLeftOnStarted(...here)
+  const what = here.length > 1 ? `Superset ${_rnSsKey(ex)}` : ex.name
   if (left) {
     if (_rnAskingNext) return
     _rnAskingNext = true
     let ok = false
     try {
-      ok = await confirmDialog(`${left} ${left === 1 ? 'set' : 'sets'} of ${ex.name} not done yet. They stay on the list if you come back.`,
+      ok = await confirmDialog(`${left} ${left === 1 ? 'set' : 'sets'} of ${what} not done yet. They stay on the list if you come back.`,
         { title: `${left} ${left === 1 ? 'set' : 'sets'} left`, confirmLabel: 'Move on', cancelLabel: 'Stay' })
     } finally { _rnAskingNext = false }
     if (!ok || !_runner) return
@@ -439,7 +444,8 @@ let _rnAskingNext = false
 // The "About this workout" link and the description's ✕ (Jake, 2026-12-07).
 function toggleRunnerDesc() {
   if (!_runner) return
-  _runner._descOpenAt = _runner._descOpenAt === _runner.exIdx ? null : _runner.exIdx
+  const at = _rnOnScreen()[0]
+  _runner._descOpenAt = _runner._descOpenAt === at ? null : at
   renderRunner()
 }
 
@@ -447,6 +453,7 @@ function runnerJumpTo(i) {
   if (!_runner || i < 0 || i >= _runner.exercises.length) return
   stopRunnerCountIn()
   stopIntervalTimer()
+  _rnRestFollows(i)
 
   const restActive = _runner.restRemaining != null
 
@@ -581,7 +588,8 @@ async function _confirmRunnerExerciseFromModal(mode) {
     // untouched — swapping doesn't affect it. Neither "⇄ Swap exercise" nor "+ Add exercise" is
     // gated off during a rest, so this bypasses runnerJumpTo entirely; found by multi-agent review,
     // 2026-07-29.
-    if (_runner.restRemaining != null && _runner._restForExIdx === _runner.exIdx) {
+    // In a superset the rest is the round's, not this exercise's: it runs on.
+    if (_runner.restRemaining != null && _runner._restForExIdx === _runner.exIdx && _rnOnScreen().length < 2) {
       _runner._restInterval = clearTimer(_runner._restInterval)
       _runner.restRemaining = null
       _runner._restForExIdx = null
@@ -1211,13 +1219,14 @@ async function saveRunnerSession() {
 
       // Unilateral: the wizard captures both sides in ONE loggedSet. Persist as two rows sharing the
       // set_number, tagged by `side` — the L/R model progress imbalance charts read. Drop a side with
-      // no reps. (base has 3 keys once `side` is added, so >3 means the row carries real data.)
+      // no reps: a weight alone is not a set.
       const isUnilateral = s.leftReps != null || s.rightReps != null || s.leftWeight != null || s.rightWeight != null
       if (isUnilateral) {
         for (const sd of [
           { side: 'left',  reps: s.leftReps,  weight: s.leftWeight },
           { side: 'right', reps: s.rightReps, weight: s.rightWeight }
         ]) {
+          if (!sd.reps) continue
           const row = { workout_log_exercise_id: logExId, set_number: setNumber, side: sd.side }
           if (sd.reps) row.reps_achieved = parseInt(sd.reps)
           if (sd.weight !== 'BW' && _hasNumVal(sd.weight)) row.weight_kg = parseFloat(sd.weight)

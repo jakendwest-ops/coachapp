@@ -79,7 +79,7 @@ test('the description shows on the first screen only, then behind About this wor
   await expect(page.locator('#wr-desc-link')).toBeVisible()
 })
 
-test('a superset: the strip names both members and goes to them, the squares are framed A1/A2, the next line says no rest', async ({ page }) => {
+test('a superset: both members are named on the screen and a tap on a name goes to it, the squares are framed A1/A2', async ({ page }) => {
   await startRunner(page)
   await page.click('#wr-tabs button >> nth=1')
   await expect(page.locator('#wr-ss-round')).toHaveText('Superset A · round 1 of 3')
@@ -88,15 +88,14 @@ test('a superset: the strip names both members and goes to them, the squares are
   await expect(page.locator('#wr-ss-pill-1')).toHaveAttribute('aria-current', 'step')
   await expect(page.locator('#wr-tab-grp-A button')).toHaveText(['A1', 'A2'])
   await expect(page.locator('#wr-tabs button >> nth=0')).toHaveText('1')
-  await expect(page.locator('#wr-ss-next')).toContainText('A2 · Row · no rest')
   await page.click('#wr-ss-pill-2')
-  await expect(page.locator('#wr-title')).toHaveText('Row')
-  await expect(page.locator('#wr-ss-next')).toContainText('A1 · Bench · after 1:30 rest')
+  await expect(page.locator('#wr-ss-now')).toHaveText('Now: A2 Row')
+  await expect(page.locator('#wr-rx')).toContainText('1:30')
   await page.click('#wr-tabs button >> nth=0')
   await expect(page.locator('#wr-ss')).toHaveCount(0)
 })
 
-test('390 px: the strip, the framed squares and the description fit; every pill is a full tap target', async ({ page }) => {
+test('390 px: the superset, the framed squares and the description fit; every name is a full tap target', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await startRunner(page)
   await page.click('#wr-tabs button >> nth=1')

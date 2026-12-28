@@ -23,7 +23,7 @@ function load() {
   ctx.showToast = (m, kind) => ctx.toasts.push(m)
   ctx.confirmDialog = async (m) => { ctx.asked.push(m); const a = ctx.answers.shift(); if (typeof a === 'function') return a(); if (a === undefined) throw new Error('asked more often than expected: ' + m); return a }
   vm.createContext(ctx)
-  vm.runInContext(fetchAllRows + appSource.sourceOf('_copyAfterChanges', '_updateCopies', '_assignedCopiesForSession', '_rangeInOrder', 'parseRest'), ctx)
+  vm.runInContext(fetchAllRows + appSource.sourceOf('_copyAfterChanges', '_fitSupersets', '_ssKey', '_ssSize', '_ssNextLetter', '_updateCopies', '_assignedCopiesForSession', '_rangeInOrder', 'parseRest'), ctx)
   return ctx
 }
 const app = load()
@@ -324,4 +324,30 @@ test('any of the four look-ups failing is said, never read as "nobody has it"', 
 test('a workout with more than 200 assigned copies: every one is found', async () => {
   const w = world({ ...assigned(), client_program_workouts: Array.from({ length: 450 }, (_, i) => ({ id: 'W' + i, program_phase_workout_id: 'S1', workout_template_id: 'C' + i, client_program_id: 'A1' })) })
   assert.equal((await w._assignedCopiesForSession(['M'], 'coach')).realClientIds.length, 450)
+})
+
+// ─── A superset made in the edited workout, carried to a copy that is not the same (review, 2026-12-28) ─────────────────────────────────
+const RS = (n, rest) => Array.from({ length: n }, () => ({ repsMin: 5, restMin: rest, restMax: rest }))
+const joinChanges = () => {
+  const b0 = ex('9', 'Bench', 0, { sets: 3, sets_json: RS(3, '2:00') }), r0 = ex('8', 'Row', 1, { sets: 3, sets_json: RS(3, '2:00') })
+  const b1 = { ...b0, superset_group: 'A', sets_json: RS(3, '0:00') }, r1 = { ...r0, superset_group: 'A' }
+  return [{ op: 'update', matchName: 'Bench', row: b1, edits: app._exerciseEdits(b0, b1) }, { op: 'update', matchName: 'Row', row: r1, edits: app._exerciseEdits(r0, r1) }]
+}
+const groups = (rows, changes) => { const c = after(rows, changes); const m = new Map(rows.map(r => [r.id, r])); for (const r of c?.exercises || []) m.set(r.id, r); return plain([...m.values()].map(r => [r.exercise_name, r.superset_group, r.sets_json?.[0].restMin ?? null])) }
+
+test('a join reaches a copy that has both exercises', () => {
+  assert.deepEqual(groups([ex('1', 'Bench', 0, { sets_json: RS(3, '2:00') }), ex('2', 'Row', 1, { sets_json: RS(3, '2:00') })], joinChanges()), [['Bench', 'A', '0:00'], ['Row', 'A', '2:00']])
+})
+test('a copy without one of the two keeps the other as it was: no superset of one, and its rest is not lost', () => {
+  assert.deepEqual(groups([ex('1', 'Bench', 0, { sets_json: RS(3, '2:00') }), ex('2', 'Cable Row', 1, { sets_json: RS(3, '2:00') })], joinChanges()), [['Bench', null, '2:00'], ['Cable Row', null, '2:00']])
+})
+test('a copy that already has its own superset A gets the new pair as B, never four in one', () => {
+  const own = { superset_group: 'A', sets_json: RS(3, '1:00') }
+  assert.deepEqual(groups([ex('1', 'Bench', 0, { sets_json: RS(3, '2:00') }), ex('2', 'Row', 1, { sets_json: RS(3, '2:00') }), ex('3', 'Curl', 2, own), ex('4', 'Pushdown', 3, own)], joinChanges()),
+    [['Bench', 'B', '0:00'], ['Row', 'B', '2:00'], ['Curl', 'A', '1:00'], ['Pushdown', 'A', '1:00']])
+})
+test('one that cannot fit a superset of three already in the copy stays out of it', () => {
+  const own = { superset_group: 'A', sets_json: RS(3, '1:00') }, row = ex('8', 'Row', 1, { sets_json: RS(3, '2:00') })
+  const change = [{ op: 'update', matchName: 'Row', row: { ...row, superset_group: 'A' }, edits: app._exerciseEdits(row, { ...row, superset_group: 'A' }) }]
+  assert.deepEqual(groups([ex('2', 'Row', 0, { sets_json: RS(3, '2:00') }), ex('3', 'Curl', 1, own), ex('4', 'Pushdown', 2, own), ex('5', 'Fly', 3, own)], change)[0], ['Row', null, '2:00'])
 })

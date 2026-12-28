@@ -214,6 +214,11 @@ test.describe('Start hold', () => {
       { exercise_name: 'Own Press-up', exercise_type: 'strength', metric_type: 'weight_reps', order_index: 1, sets_json: [S('8', '60', { bodyweight: true }), S('8', '80', { bodyweight: true })] }])
     for (const i of [0, 1]) { await page.fill(`#set-${i}-leftReps`, '8'); await page.fill(`#set-${i}-rightReps`, '7'); await page.locator(`#set-${i}-done`).click() }
     expect(await page.evaluate(() => _runner.exercises[0].tableRows.map(r => [r.leftWeight, r.rightWeight, r.done]))).toEqual([[60, 60, true], [80, 80, true]])
+    await page.evaluate(() => addTableRow())
+    await page.fill('#set-2-leftReps', '8')
+    await page.evaluate(() => { _runner.exercises[0].sets_json.push({ repsMin: '8', weight: '16', restMin: '0:00' }) })
+    await page.locator('#set-2-done').click()
+    expect(await page.evaluate(() => { const r = _runner.exercises[0].tableRows[2]; return [r.leftWeight, r.rightWeight || null, r.done] }), 'a side not done takes no weight').toEqual([16, null, true])
     await page.evaluate(() => runnerJumpTo(1))
     await page.fill('#set-0-reps', '11')
     await page.locator('#set-0-done').click()

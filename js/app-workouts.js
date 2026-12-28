@@ -2117,6 +2117,8 @@ function _ssRestBoxTyped(el) {
   el._ssFrom?.rows.forEach(([row, sets]) => { row.sets_json = sets })
   if (!el._ssFrom || parseRest(el.value) !== el._ssFrom.secs) _ssSetRest(d.exercises, k, el.dataset.ssWhich, el.value)
   _ssRedrawCards(d, k)
+  const joined = window._tplRemoved?.join
+  if (joined && !_tplJoinIntact(joined)) document.querySelector('.tpl-undo')?.remove()
   _renderSaveWorkoutButton()
 }
 // Leaving the box only shows the time as it was kept (90 reads back as 1:30).
@@ -2194,11 +2196,12 @@ function _toggleTemplateReorder() {
 
 // The Undo bar after a removal. The removal is only staged (nothing is written until Save workout), so undoing is putting the row back where it was.
 // A join's bar sits under the superset it made (`letter`), and goes once one of its exercises has been edited: undoing would lose that edit.
+// Nothing about the joined exercises has changed since: Undo puts both back exactly, so after an edit it would undo the edit too.
+const _tplJoinIntact = j => j.was.every((w, x) => _ssKey(w.row) === j.letter && w.row.sets_json === j.now[x] && window._templateDraft?.exercises.includes(w.row))
 function _tplUndoHtml(letter = '') {
   const r = window._tplRemoved
   if (r?.join) {
-    const intact = r.join.was.every((w, x) => _ssKey(w.row) === r.join.letter && w.row.sets_json === r.join.now[x] && window._templateDraft?.exercises.includes(w.row))
-    return letter && letter === r.join.letter && intact ? `<div class="tpl-undo" role="status"><span>${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
+    return letter && letter === r.join.letter && _tplJoinIntact(r.join) ? `<div class="tpl-undo" role="status"><span>${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
   }
   return r && !letter ? `<div class="tpl-undo" role="status"><span>Removed ${escapeHtml(r.name)}</span><button type="button" id="tpl-undo-btn" onclick="_undoRemoveExercise()">Undo</button></div>` : ''
 }

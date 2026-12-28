@@ -114,7 +114,9 @@ for (const [f, code] of sources) {
   const lineOf = (o) => code.slice(0, o).split('\n').length
   for (const m of code.matchAll(HANDLER_ATTR)) {
     attrCount++
-    const body = m[3]
+    // `${go}` / `${_rnGo(at)}` put a whole statement ("_rnFor(2);" or nothing) in front of the call, so the name after it is a name like any other and is checked.
+    // Without this the mark sat against the name and the name was skipped, uncounted (review, 2026-12-28).
+    const body = m[3].replace(/\$\{(?:go|_rnGo\([^()]*\))\}/g, ';')
     // Collapse `${...}` (one level of nesting, which covers every case here) so an interpolated
     // ARGUMENT -- onclick="openThing('${id}')" -- is never mistaken for an interpolated HANDLER NAME.
     const stripped = body.replace(/\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, MARK)

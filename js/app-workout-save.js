@@ -840,6 +840,28 @@ const _COPY_FIELDS = ['id', 'order_index', ...TEMPLATE_EXERCISE_FIELDS]
 //             source A B C, copy B(0) X(1) A(2)  ->  shared positions 0 and 2, wanted A then B  ->  A(0) X(1) B(2)
 //   rename: the copy keeps its own week marker ("— W2").
 //   whole:  an exact copy of the edited workout (its explicit, warned choice in the dialogue).
+// A superset made in the edited workout, fitted to THIS copy (review, 2026-12-28), which may lack one of the two or already use the letter for a pair of its own.
+// `was`: the copy's rows before. The rows that have just taken a letter are the ones looked at; a superset the copy already had is never touched.
+function _fitSupersets(rows, was) {
+  const isNew = r => _ssKey(r) && _ssKey(r) !== _ssKey(was.get(r.id))
+  for (const k of new Set(rows.filter(isNew).map(_ssKey))) {
+    const fresh = rows.filter(r => _ssKey(r) === k && isNew(r)), own = _ssSize(rows, k) - fresh.length
+    if (own >= 2 && fresh.length >= 2) {   // the copy's own pair has this letter: two pairs, so two letters
+      const letter = _ssNextLetter(rows)
+      rows = rows.map(r => fresh.includes(r) ? { ...r, superset_group: letter } : r)
+    } else if (own + fresh.length < 2 || own + fresh.length > 3) {   // no partner here (or no room): not in a superset, and it rests as it did
+      rows = rows.map(r => {
+        if (!fresh.includes(r)) return r
+        const before = was.get(r.id), sets = before?.sets_json
+        const rested = Array.isArray(sets) && sets.length && Array.isArray(r.sets_json)
+          ? r.sets_json.map((s, i) => { const b = sets[i] || sets[sets.length - 1]; return { ...s, restMin: b.restMin, restMax: b.restMax } }) : r.sets_json
+        return { ...r, superset_group: before?.superset_group ?? null, sets_json: rested }
+      })
+    }
+  }
+  return rows
+}
+
 function _copyAfterChanges(copy, changes) {
   const before = [...(copy.workout_template_exercises || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
   const was = new Map(before.map(r => [r.id, r]))
@@ -872,6 +894,7 @@ function _copyAfterChanges(copy, changes) {
       rename(c)
     }
   }
+  rows = _fitSupersets(rows, was)
   const kept = new Set(rows.map(r => r.id))
   const out = {
     template_id: copy.id,

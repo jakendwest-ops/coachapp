@@ -446,11 +446,11 @@ function _holdRowIdx(ex) {
   return rows[at] && !rows[at].done ? at : rows.findIndex(r => !r.done)
 }
 
-function _holdStartHtml(ex) {
+function _holdStartHtml(ex, at = _runner.exIdx) {
   const i = _holdRowIdx(ex)
   if (i === -1) return ''
   const held = _heldRow(ex.tableRows[i])   // stopped and not ticked: the ✓ is what to press next, so this steps back
-  return `<button type="button" id="wr-hold-start" class="${held ? 'btn-secondary' : 'btn-primary'} wr-hold-start" onclick="startHold()"><span>${held ? '↻ Hold again' : '▶ Start hold'}</span><span>${_holdStartFor(ex, i)}</span></button>`
+  return `<button type="button" id="${_rnPre(at)}wr-hold-start" class="${held ? 'btn-secondary' : 'btn-primary'} wr-hold-start" onclick="${_rnGo(at)}startHold()"><span>${held ? '↻ Hold again' : '▶ Start hold'}</span><span>${_holdStartFor(ex, i)}</span></button>`
 }
 function _holdStartFor(ex, i) {
   const row = ex.tableRows[i]
@@ -459,9 +459,11 @@ function _holdStartFor(ex, i) {
   return `Set ${i + 1}${secs ? ' · ' + fmtClock(secs) : ''}`
 }
 // Typing in a time box does not redraw the table (it would take the box away mid-word), so the button is redrawn alone.
-function _paintHoldStart() {
-  const el = document.getElementById('wr-hold-start'), ex = _runner?.exercises[_runner.exIdx]
-  if (el && ex) el.outerHTML = _holdStartHtml(ex)
+function _paintHoldStart(at) {
+  const el = document.getElementById(_rnPre(at) + 'wr-hold-start'), ex = _runner?.exercises[at]
+  // An emptied box is a new start: what is typed next is a target, not a correction of what was held.
+  ex?.tableRows?.forEach(r => { if (!r.done && _boxEmpty(r.duration, 'duration')) { r._held = false; r._durAuto = null } })
+  if (el && ex) el.outerHTML = _holdStartHtml(ex, at)
 }
 
 function startHold() {
@@ -1107,7 +1109,7 @@ function _restTick() {
       document.getElementById('rest-timer-overlay')?.remove()
       const cb = _runner._afterRest
       if (cb) { _runner._afterRest = null; cb(endedAt) }   // the end time lets an interval block's next phase start where this one ended
-      else renderRunner() // turns the strip's live REST cell back into the planned rest (table mode) / clears a stale "Resting…" state
+      else _renderRunnerKeepingFocus() // turns the strip's live REST cell back into the planned rest (table mode) / clears a stale "Resting…" state
     } else {
       // Elapsed while the athlete was viewing a different exercise. Leave _afterRest queued and
       // restForExIdx pointing at the owning exercise — runnerJumpTo consumes it the moment they
@@ -1227,7 +1229,7 @@ const _RT_ICON_BTN = 'width:40px;height:40px;padding:0;border:none;border-radius
 
 // ─── PAUSE / RESUME / RESET THE REST (Jake, 2026-12-01; docs/bugs/2026-12-01-runner-timers-need-pause-resume-and-reset.md) ───────
 // A paused rest KEEPS its interval: "is a rest running" is read as _runner._restInterval in 17 places (LOG blocked, the "Resting"
-// placeholder, a superset's move on, the chip), and a paused rest is still a rest for every one of them. Only the countdown stops:
+// placeholder, the chip), and a paused rest is still a rest for every one of them. Only the countdown stops:
 // _restTick returns while _restPausedLeft is set, so no tick, warning or finish fires. Resume re-anchors the end time to now + what was
 // left; Reset puts the full rest back and counts. Skip still works, paused or not. startRestTimer clears the pause for every new rest.
 function _restIsPaused() { return !!(_runner && _runner._restInterval && _runner._restPausedLeft != null) }

@@ -538,19 +538,19 @@ async function startRunner(page, { rests = ['0:00', '2:00'], sets = [2, 2], lett
   await expect(page.locator('#wr-menu-btn')).toBeVisible()
 }
 const tick = async (page, i) => { await page.fill(`#set-${i}-weight`, '40'); await page.fill(`#set-${i}-reps`, '8'); await page.click(`#set-${i}-done`) }
-const title = page => page.locator('#wr-title')
+const title = page => page.locator('#wr-ss-name, #wr-title:not(:has(#wr-ss-round))')   // whose set is next; on a superset's screen the big title is the round
 const skipRest = page => page.locator('button[onclick="skipRestTimer()"]').first().click()
 const state = page => page.evaluate(() => [_runner.exIdx, _runner.restRemaining])
 
 test('logger: A1 has no rest and goes straight to A2; A2 ends the round and rests the round rest, then the screen comes back to A1', async ({ page }) => {
   await startRunner(page)
-  await expect(page.locator('#wr-ss-next'), 'the line under A1 says what follows and that there is no rest').toContainText('no rest')
+  await expect(page.locator('#wr-rx'), 'the strip says there is no rest after A1').toContainText(/None\s*REST/i)
   await tick(page, 0)
   await expect(title(page), 'between rest 0:00: straight on').toHaveText('Row')
   expect(await state(page)).toEqual([1, null])
-  await expect(page.locator('#wr-ss-next'), 'after A2 the round rest').toContainText('after 2:00 rest')
+  await expect(page.locator('#wr-rx'), 'after A2 the round rest').toContainText('2:00')
   await tick(page, 0)
-  expect(await state(page), 'the round rest, still on A2').toEqual([1, 120])
+  expect(await state(page), 'the round rest, and A1 is next').toEqual([0, 120])
   await page.evaluate(() => { _runner.restRemaining = 1 })
   await expect(title(page), 'the rest runs out and round 2 starts at A1').toHaveText('Press', { timeout: 5000 })
 })
@@ -558,11 +558,11 @@ test('logger: A1 has no rest and goes straight to A2; A2 ends the round and rest
 test('logger: a between rest that is more than none still moves on after it, and the round rest is the last one\'s own', async ({ page }) => {
   await startRunner(page, { rests: ['0:30', '1:30'] })
   await tick(page, 0)
-  expect(await state(page)).toEqual([0, 30])
+  expect(await state(page)).toEqual([1, 30])
   await skipRest(page)
   await expect(title(page)).toHaveText('Row')
   await tick(page, 0)
-  expect(await state(page)).toEqual([1, 90])
+  expect(await state(page)).toEqual([0, 90])
 })
 
 test('logger: uneven sets - A1 on its own at the end still ends a round, so it rests the round rest, not its own 0:00', async ({ page }) => {
@@ -583,15 +583,15 @@ test('logger: three members, the last already done: a tick on the MIDDLE one tha
   await tick(page, 0); await skipRest(page)              // Row set 1 -> (0:15) -> Curl
   await expect(title(page)).toHaveText('Curl')
   await tick(page, 0)                                    // Curl's only set ends round 1 -> the round rest
-  expect(await state(page)).toEqual([2, 120])
+  expect(await state(page)).toEqual([0, 120])
   await skipRest(page)
   await expect(title(page)).toHaveText('Press')
   await tick(page, 1); await skipRest(page)              // Press set 2 -> (0:15) -> Row
   await expect(title(page)).toHaveText('Row')
   // Curl is done, Press still has a set: from Row the screen goes back to Press, so this tick ends the round.
-  await expect(page.locator('#wr-ss-next'), 'the line names the rest this tick will start').toContainText('after 2:00 rest')
+  await expect(page.locator('#wr-rx'), 'the strip names the rest this tick will start').toContainText('2:00')
   await tick(page, 1)
-  expect(await state(page)).toEqual([1, 120])
+  expect(await state(page)).toEqual([0, 120])
 })
 
 test('review: a legacy typed superset letter is text in the logger\'s tab strip, never markup', async ({ page }) => {

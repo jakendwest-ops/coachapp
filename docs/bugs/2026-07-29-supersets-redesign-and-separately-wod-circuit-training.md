@@ -3,7 +3,7 @@ id: 2026-07-29-supersets-redesign-and-separately-wod-circuit-training
 status: open
 priority: medium
 reported: 2026-07-29
-status_detail: "SUPERSETS: piece 1 (rest) released in v2026.12.8, waiting on Jake's phone check. Piece 2 (join) built 2026-12-28, not released, waiting on his check. WOD/circuits still unscoped."
+status_detail: "SUPERSETS: piece 1 (rest) released in v2026.12.8, waiting on Jake's phone check. Pieces 2 (join) and 3 (one screen in the logger) built 2026-12-28, not released, waiting on his check. WOD/circuits still unscoped."
 ---
 
 # supersets redesign, and separately, WOD/circuit training
@@ -70,3 +70,16 @@ Decisions, built in this order, each released on its own:
   for 8 seconds. It goes once either is edited, and it replaces a removal's Undo (both at once could bring back a superset of four).
 - **Tests:** `tests-node/superset-join.test.mjs`, `tests/superset-join-2026-12-28.spec.js` (Personal view). No database change.
 - **Closes piece 2 when:** Jake joins two exercises on his phone and the superset is what he wanted.
+
+## Piece 3 (one screen in the logger), built 2026-12-28 on Jake's overnight go-ahead, not released
+
+- **Every exercise of a superset has its set table on one screen**, in order. The next set of the round is highlighted; ✓ moves the highlight at once and the rest,
+  if any, runs before that next set (it used to hold the screen on the exercise just done). Any set can be ticked in any order; a tap on a name goes to it.
+- Next leaves the whole superset and asks when any of its sets are not done. The title is the round; a line under it names whose set is next.
+- **How:** `_runner.exIdx` is still one exercise, the highlighted one, with the plain ids; the others' ids start `m<place>-` and their taps go through `_rnFor`
+  (`js/app-runner.js`, "ONE SCREEN FOR A SUPERSET").
+- **Tests:** `tests/superset-one-screen-2026-12-28.spec.js`; the older superset specs were changed where they pinned the wait. Coached clients share the logger, so they get it too.
+- **Reviewed 2026-12-28 (three angles), all fixed with a test each:** Next went round for ever when members are not neighbours; a finished superset still named a
+  "next" set; typing was cut off when last time's numbers arrived; removing one of three left the superset; a join sent to a copy without the partner, or with its
+  own superset A, is now fitted to that copy (`_fitSupersets`).
+- **Closes piece 3 when:** Jake trains a superset on his phone and can see both exercises.
