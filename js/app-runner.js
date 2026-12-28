@@ -159,6 +159,7 @@ document.addEventListener('visibilitychange', () => {
   _restTick()
   _intervalTick()   // the cardio/interval clock and GET READY count to end times too (2026-12-01): show the truth now
   _countInTick()
+  _holdTick()
   _audioOnReturn()   // settle the sound engine without waiting for a tap (see _audioOnReturn)
 })
 
@@ -1101,7 +1102,8 @@ function _rnAskFor(rowIdx, field) {
   el.focus()
 }
 
-function toggleTableSet(rowIdx) {
+/** @param {number} rowIdx  @param {{ tap?: boolean }} [opts] tap: false when a timer ticks it (Start hold), which must not pass for the tap that unlocks sound */
+function toggleTableSet(rowIdx, { tap = true } = {}) {
   const ex = _runner.exercises[_runner.exIdx]
   const row = ex.tableRows?.[rowIdx]
   if (!row) return
@@ -1129,7 +1131,7 @@ function toggleTableSet(rowIdx) {
       else showToast(missing, 'warn')
       return
     }
-    _unlockAudio()
+    _unlockAudio(tap)
     row.done = true
     row._dropped = false   // ticked again on purpose: no longer "left out"
     _copyDownFrom(ex, rowIdx)
@@ -1144,12 +1146,7 @@ function toggleTableSet(rowIdx) {
         // This tick replaces any rest still running - and the move it had queued - before going straight on. Without this an
         // older member's rest, still counting or already done, fired its own "move on" on arrival or later and bounced the screen to
         // the wrong member (multi-agent review, 2026-11-16).
-        _runner._restInterval = clearTimer(_runner._restInterval)
-        _runner.restRemaining = null
-        _runner._restForExIdx = null
-        _runner._restPendingFire = false
-        _runner._afterRest = null
-        document.getElementById('rest-timer-overlay')?.remove()
+        _endRestQuietly()
         runnerJumpTo(ssNext)
         return
       }
@@ -1257,7 +1254,12 @@ function _copyDownFrom(ex, i) {
   if (b && keys.some(k => String(a[k] ?? '') !== String(b[k] ?? ''))) return
   const fields = _copyFields(ex)
   if (!fields.every(f => _boxEmpty(next[f], f))) return
-  fields.forEach(f => { if (!_boxEmpty(row[f], f)) next[f] = row[f] })
+  fields.forEach(f => {
+    if (_boxEmpty(row[f], f)) return
+    // A hold with a planned time keeps it (the grey number); with none, the time copied is marked as the app's, so Start hold does not aim at it.
+    if (f === 'duration') { if (_plannedHoldSecs(b)) return; next._durAuto = row[f] }
+    next[f] = row[f]
+  })
 }
 
 // The placeholder a blank workout ("Train now") opens with: the logger needs one exercise to stand on (launchRunner), so it
@@ -1324,6 +1326,11 @@ function _fillValues(ex, i, opts = {}) {
     if (tgtWins) { if (_hasNumVal(t)) out[f] = mt === 'jump_height' ? Number(t) : String(t) }
     else if (_hasNumVal(prev?.[f])) out[f] = mt === 'jump_height' ? Number(prev[f]) : String(prev[f])
     fillReps()
+  } else if (mt === 'timed_hold' && opts.tick) {
+    // The ✓ takes the planned time and weight the boxes show (2026-12-28; a hold used to refuse it). Not Fill: a hold's boxes never show last time.
+    const secs = _plannedHoldSecs(tgt)
+    if (secs) out.duration = fmtClock(secs)
+    if (!isBw && _plannedKg(tgt) != null) out.weight = _plannedKg(tgt)
   }
   return out
 }
@@ -1427,9 +1434,8 @@ function deleteTableRow(rowIdx) {
 function _buildTargetCols(tgt, ex) {
   const cols = []
   if (tgt.timed) {
-    const secs = _hasTimeTarget(tgt.duration) ? (parseRest(tgt.duration)||0) : (tgt.repsMin ? parseInt(tgt.repsMin) : null)
-    const durDisplay = secs != null ? fmtClock(secs) : null
-    if (durDisplay) cols.push({ val: durDisplay, label: 'DURATION', accent: true })
+    const secs = _plannedHoldSecs(tgt)
+    if (secs) cols.push({ val: fmtClock(secs), label: 'DURATION', accent: true })
   }
   // Jump targets (2026-07-22). Until now there was no jump branch at all, so jump_height/jump_distance
   // rendered a target bar with nothing to aim at — capture and charting worked, but the coach could
@@ -1733,9 +1739,10 @@ function renderStrengthTable(ex) {
     }
 
     if (mt === 'timed_hold') {
-      return `${cardOpen}<div style="display:flex;align-items:center;gap:6px">
+      const secs = _plannedHoldSecs(rowTgt0)
+      return `${cardOpen}<div oninput="_paintHoldStart()" style="display:flex;align-items:center;gap:6px">
         ${inSetNum(i, isCurrent)}
-        ${inCell(i, row, 'duration', { mode:'numeric', ph:'0:00', fmt:true })}
+        ${inCell(i, row, 'duration', { mode:'numeric', ph: secs ? fmtClock(secs) : '0:00', fmt:true })}
         ${ex.bodyweight ? `<div style="flex:1;text-align:center;font-size:var(--legacy-text-15, 15px);font-weight:700;color:var(--text)">BW</div>` : inCell(i, row, 'weight', { mode:'decimal', step:'0.5', ph: plannedPh || window._unitPrefs.weight, unit:'weight' })}
         ${inDone(i, row, isCurrent)}
       </div></div>`
@@ -1897,7 +1904,8 @@ function renderStrengthTable(ex) {
   // One line saying what the grey numbers are (Jake, 2026-12-07: a grey 5 read as a value already filled in). Only while an unticked row
   // still shows a planned rep count, and it names a range when there is one, since a range is the one the ✓ will not take.
   const legendRange = mt === 'weight_reps' && ex.tableRows.map((r, i) => !r.done && _repsIsRange(ex.sets_json?.[i]) ? _repsHint(ex.sets_json[i]) : '').find(Boolean)
-  const showLegend = (mt === 'weight_reps' || mt === 'jump_height' || mt === 'jump_distance') && ex.tableRows.some((r, i) => !r.done && _repsHint(ex.sets_json?.[i]))
+  const showLegend = (mt === 'weight_reps' || mt === 'jump_height' || mt === 'jump_distance') ? ex.tableRows.some((r, i) => !r.done && _repsHint(ex.sets_json?.[i]))
+    : mt === 'timed_hold' && ex.tableRows.some((r, i) => !r.done && _plannedHoldSecs(ex.sets_json?.[i]))
   const legend = !showLegend ? '' : `<p id="wr-hint-legend" style="margin:0 0 8px;font-size:var(--text-sm, 12px);color:var(--text-muted)">${legendRange
     ? `Grey numbers are your targets. Reps are a range (${escapeHtml(legendRange)}): type what you did, then ✓.`
     : 'Grey numbers are your targets. ✓ logs them as they are.'}</p>`
@@ -1907,6 +1915,7 @@ function renderStrengthTable(ex) {
     ${legend}
     ${header}
     ${rows}
+    ${mt === 'timed_hold' ? _holdStartHtml(ex) : ''}
     <button onclick="addTableRow()" style="width:100%;margin-top:8px;padding:8px;border:1px dashed var(--border);border-radius:var(--radius-sm, 8px);background:transparent;font-size:var(--text-md, 12px);font-weight:600;cursor:pointer;color:var(--text-muted)">+ Add set</button>
   `
 }

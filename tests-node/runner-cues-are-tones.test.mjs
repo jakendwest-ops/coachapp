@@ -729,7 +729,7 @@ describe('interruptions on screen, held finish beeps and the sound log', () => {
     const src = allCode()
     const bare = src.split('\n').map((l, i) => [l, i + 1]).filter(([l]) => /playBeep\((1046|1318)\b/.test(l))
     assert.deepEqual(bare.map(([, n]) => n), [], 'a finish beep that bypasses the hold is lost on return')
-    assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 4, 'rest, GET READY, cardio and interval phase')
+    assert.equal((src.match(/playFinishBeep\((1046|1318)\b/g) || []).length, 6, 'rest, GET READY, cardio and interval phase, and a timed hold (its GET READY and its end)')
   })
 
   test('workout finish and discard drop a held beep', () => {

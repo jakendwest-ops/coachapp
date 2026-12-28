@@ -53,3 +53,5 @@ timers that ARE live and still count ticks are tracked in
 
 What a person lost on 2026-08-11 stays lost until somebody builds it: a full-screen countdown for a timed hold, with tones at 10 seconds and 3-2-1. A "Start hold"
 button on the hold's row is an idea for the Personal side, to be planned as a feature. The old code is in git before this date.
+
+Built the same day as [Start hold](2026-12-28-a-timed-hold-has-nothing-to-time-it.md).

@@ -1011,6 +1011,7 @@ async function confirmDiscardRunner() {
 function discardRunner() {
   clearInterval(_runner?._timerInterval)
   clearInterval(_runner?._countInInterval)
+  _dropHold()
   clearInterval(_runner?._intervalInterval)
   clearInterval(_runner?._restInterval)
   _stopRunnerDraftSafetyNet()
