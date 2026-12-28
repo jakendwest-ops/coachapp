@@ -23,7 +23,7 @@ function load() {
   ctx.showToast = (m, kind) => ctx.toasts.push(m)
   ctx.confirmDialog = async (m) => { ctx.asked.push(m); const a = ctx.answers.shift(); if (typeof a === 'function') return a(); if (a === undefined) throw new Error('asked more often than expected: ' + m); return a }
   vm.createContext(ctx)
-  vm.runInContext(fetchAllRows + appSource.sourceOf('_copyAfterChanges', '_updateCopies', '_assignedCopiesForSession', '_rangeInOrder'), ctx)
+  vm.runInContext(fetchAllRows + appSource.sourceOf('_copyAfterChanges', '_updateCopies', '_assignedCopiesForSession', '_rangeInOrder', 'parseRest'), ctx)
   return ctx
 }
 const app = load()

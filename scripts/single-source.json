@@ -36,25 +36,25 @@
     "An exercise as its copy": {
       "pattern": "superset_group: *\\w+\\.superset_group (\\|\\||\\?\\?) null",
       "scope": "js",
-      "file": "js/app-workouts.js",
+      "file": "js/app-workout-save.js",
       "why": "The columns a copied exercise carries (_exerciseCopyRow). Three lists of them each lost metric_type, one at a time, and a SkiErg interval ran as a plain lift. Use _insertWorkoutCopy."
     },
     "Which rows are the library": {
       "pattern": "\\.is\\('client_id', null\\).*\\.is\\('program_id', null\\)|\\.is\\('program_id', null\\)\\.is\\('generated_from_phase_id', null\\)|^\\s*\\.is\\('program_id', null\\)",
       "scope": "js",
-      "file": "js/app-workouts.js",
+      "file": "js/app-workout-save.js",
       "why": "The library filter (_libraryOnly). A query missing one part of it offered clients the coach's personal workouts and every periodised week's copy."
     },
     "An exercise's set count and prescription": {
       "pattern": "_fmtSetsCollapsed\\(ex\\.",
       "scope": "js",
-      "file": "js/app-workouts.js",
+      "file": "js/app-your-workouts.js",
       "why": "The line under an exercise (_exerciseLine). Three of four copies said \"0 sets\" for a workout saved from a past session."
     },
     "The week marker in a workout name": {
       "pattern": "replace\\(/ — W\\\\d",
       "scope": "js",
-      "file": "js/app-workouts.js",
+      "file": "js/app-your-workouts.js",
       "why": "Hiding \"— W2\" (_wkWeekless). The Today card once read \"Upper Body — W2\" while Up next read \"Upper Body\"."
     },
     "Which logged sessions count": {

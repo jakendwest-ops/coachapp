@@ -28,7 +28,7 @@ CHECKED_SHA=$(node scripts/already-checked.mjs --begin 2>/dev/null)
 
 if [ "${CI}" = "true" ] || [ "${CHECKS_FULL}" = "1" ]; then FULL=1; else FULL=0; fi
 
-FILES="js/app-core.js js/app-dashboard.js js/app-programs.js js/app-clients.js js/app-calendar-goals.js js/app-workouts.js js/app-runner-timers.js js/app-runner.js js/app-runner-finish.js js/app-session-log.js js/app-progress.js js/starter-content.js"
+FILES="js/app-core.js js/app-dashboard.js js/app-programs.js js/app-clients.js js/app-calendar-goals.js js/app-your-workouts.js js/app-workouts.js js/app-workout-save.js js/app-exercise-sheet.js js/app-runner-timers.js js/app-runner.js js/app-runner-finish.js js/app-session-log.js js/app-progress.js js/starter-content.js"
 ERRORS=0
 
 fail() {

@@ -276,9 +276,9 @@ if (undeclared.length) {
 // readBaseline VALIDATES rather than just parsing. `Number(env ?? 6)` was the first version, and both
 // comparisons below are false against NaN, so neither the refusal nor the lower-the-baseline note
 // fired -- it printed "(baseline NaN)" and exited 0. See scripts/lib/baseline.mjs.
-// 2026-12-28: 6 -> 8 when app-runner.js was split. The same reads were inside one file before, where this check does not look. None can run while the page
+// 2026-12-28: 6 -> 9 when app-runner.js and app-workouts.js were split. The same reads were inside one file before, where this check does not look. None can run while the page
 // is still loading: tests-node/file-layout.test.mjs loads the files one by one and fires every listener after each.
-const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 8)
+const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 9)
 if (backward.length > BACKWARD_BASELINE) {
   console.log('')
   console.log(`  ${backward.length} backward const/let reads, baseline is ${BACKWARD_BASELINE}. A backward read works only`)

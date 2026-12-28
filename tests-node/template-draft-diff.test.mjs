@@ -34,7 +34,7 @@ const sameShape = (actual, expected, msg) =>
 const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {} }
 context.window = context
 vm.createContext(context)
-const src = appSource.sourceOf('_diffTemplateDraft')
+const src = appSource.sourceOf('_diffTemplateDraft', '_RANGE_PAIRS', 'parseRest')
 vm.runInContext(src, context)
 const _diffTemplateDraft = context._diffTemplateDraft
 

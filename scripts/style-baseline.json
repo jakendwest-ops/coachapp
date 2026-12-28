@@ -9,7 +9,10 @@
   "js/app-runner-timers.js": 5,
   "js/app-runner-finish.js": 9,
   "js/app-session-log.js": 13,
-  "js/app-workouts.js": 9,
+  "js/app-workouts.js": 2,
+  "js/app-exercise-sheet.js": 6,
+  "js/app-workout-save.js": 0,
+  "js/app-your-workouts.js": 1,
   "js/starter-content.js": 0,
   "css/main.css": 148
 }

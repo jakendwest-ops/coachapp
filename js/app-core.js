@@ -649,7 +649,8 @@ const _ATTENTION_WEIGHT = { high: 3, medium: 2, low: 1 }
 // ─── ONE RULE, ONE PLACE (audit Phase 3 step 3, approved by Jake 2026-12-25) ─────────────────────────────────────────────────────────────
 // Rules more than one screen asks. Each used to be written out again wherever it was needed (the session rule in seven places, the block length in ten),
 // and some copies gave different answers. scripts/single-source.json refuses a second copy; tests-node/one-rule-one-place.test.mjs pins the answers.
-// The rest of the set lives beside its subject in app-workouts.js: _exerciseLine, _exerciseCopyRow, _libraryOnly, _okToLeaveWorkout, _wkWeekless.
+// The rest of the set lives beside its subject: _exerciseLine and _wkWeekless (app-your-workouts.js), _exerciseCopyRow and _libraryOnly (app-workout-save.js),
+// _okToLeaveWorkout (app-workouts.js).
 
 // A calendar day (YYYY-MM-DD, or a timestamp's date part) as a whole number, for counting and charting days; NaN if unreadable. From the date's
 // own parts, never the clock, so a clock change cannot move a day.

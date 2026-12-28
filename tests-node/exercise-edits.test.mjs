@@ -16,7 +16,7 @@ const same = (actual, expected, msg) => assert.equal(JSON.stringify(actual), JSO
 const context = { window: {}, console, escapeHtml: (s) => s, guardReentry: () => {}, _hasNumVal: (w) => w != null && w !== '' }
 context.window = context
 vm.createContext(context)
-vm.runInContext(appSource.sourceOf('_exerciseEdits', '_applyExerciseEdits', '_diffTemplateDraft', '_exerciseEditsLabel', '_rangeInOrder'), context)
+vm.runInContext(appSource.sourceOf('_exerciseEdits', '_applyExerciseEdits', '_diffTemplateDraft', '_exerciseEditsLabel', '_rangeInOrder', 'parseRest'), context)
 const { _exerciseEdits, _applyExerciseEdits, _diffTemplateDraft, _exerciseEditsLabel } = context
 
 const row = (o = {}) => ({
