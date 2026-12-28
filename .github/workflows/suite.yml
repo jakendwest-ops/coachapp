@@ -84,7 +84,8 @@ jobs:
           WANT: ${{ inputs.layout }}
         run: |
           if [ -z "$TEST_DB_LAYOUT" ]; then echo "::error::The TEST_DB_LAYOUT secret is not set."; exit 1; fi
-          printf '%s' "$TEST_DB_LAYOUT" | base64 -d | gunzip > "$RUNNER_TEMP/load.sql"
+          node -e 'process.stdout.write(require("zlib").brotliDecompressSync(Buffer.from(process.env.TEST_DB_LAYOUT, "base64")))' > "$RUNNER_TEMP/load.sql" 2> /dev/null || {
+            echo "::error::The stored database layout (TEST_DB_LAYOUT) cannot be unpacked. Update it: scripts/make-temp-db-load.mjs."; exit 1; }
           if [ -n "$WANT" ] && [ "$(sha256sum "$RUNNER_TEMP/load.sql" | cut -c1-16)" != "$WANT" ]; then
             echo "::error::The stored database layout (TEST_DB_LAYOUT) is out of date. Update it: scripts/make-temp-db-load.mjs."; exit 1
           fi

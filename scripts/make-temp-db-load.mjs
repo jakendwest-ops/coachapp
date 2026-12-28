@@ -5,7 +5,7 @@
 //   node scripts/make-temp-db-load.mjs [--also scripts/<not live yet>.sql ...] [--pack | --id]
 //
 //   writes supabase/temp-db-load.sql (git-ignored): the blueprint plus AFTER_BLUEPRINT below. --also adds SQL that is not live yet.
-//   --pack prints it zipped and base64-encoded INSTEAD of writing it: the value of the TEST_DB_LAYOUT secret on GitHub. To update the secret:
+//   --pack prints it packed (brotli) and base64-encoded INSTEAD of writing it: the value of the TEST_DB_LAYOUT secret on GitHub. To update the secret:
 //     node scripts/make-temp-db-load.mjs --pack | gh secret set TEST_DB_LAYOUT
 //   Do that after every change to the live database's structure. A release refuses a stored copy that differs from what THIS checkout builds (--id).
 //   What it cannot know: a change made on the live database by hand, or an older script run or edited later. Only a new capture sees those.
@@ -123,6 +123,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const newer = args.flatMap((a, i) => (a === '--also' ? [args[i + 1]] : []))
   const text = await currentLayout(newer).catch(e => { console.error(e.message); process.exit(1) })
   if (args.includes('--id')) console.log(layoutId(text))
-  else if (args.includes('--pack')) process.stdout.write(zlib.gzipSync(text, { level: 9 }).toString('base64'))
-  else { fs.writeFileSync(path.join(ROOT, 'supabase', 'temp-db-load.sql'), text); console.log(`wrote supabase/temp-db-load.sql (${text.length} chars)`) }
+  else if (args.includes('--pack')) {
+    // GitHub refuses a secret of about 48,000 characters (gzip got there on 2026-12-28). A new capture, which empties AFTER_BLUEPRINT, makes it smaller again.
+    const packed = zlib.brotliCompressSync(text).toString('base64')
+    if (packed.length > 46000) { console.error(`${packed.length} characters: too large for a GitHub secret. Capture the blueprint again, or split the secret.`); process.exit(1) }
+    process.stdout.write(packed)
+  } else { fs.writeFileSync(path.join(ROOT, 'supabase', 'temp-db-load.sql'), text); console.log(`wrote supabase/temp-db-load.sql (${text.length} chars)`) }
 }
