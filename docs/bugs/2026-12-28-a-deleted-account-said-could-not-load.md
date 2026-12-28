@@ -17,4 +17,4 @@ Found by Claude while reviewing "Delete my account", not reported by Jake. A sig
 such user" counts: then it signs out, takes that person's workouts off the phone, leaves anybody else's, and says "This account has been deleted." After any
 other answer, or none within eight seconds, the workouts on the phone stay.
 
-**Tests:** `tests/delete-account-2026-12-28.spec.js`: a really deleted account, and four cases of an account that is alive.
+**Tests:** `tests/delete-account-2026-12-28.spec.js`: a really deleted account, and five cases of an account that is alive.

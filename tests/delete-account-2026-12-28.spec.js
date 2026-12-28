@@ -3,7 +3,7 @@
 // case is checked by scripts/sql-verify/delete-current-user.verify.mjs. The rest here is what the person is told, with the database's answer made up.
 const { test, expect } = require('./fixtures')
 const { loginAsPT, cutTheConnection } = require('./helpers')
-const { targetIsTest } = require('../scripts/lib/supabase-target.cjs')
+const { targetIsTest, account } = require('../scripts/lib/supabase-target.cjs')
 
 const COACH = { code: 'PT409', message: 'delete_current_user: tied to a coach or a client' }
 
@@ -202,6 +202,8 @@ test.describe('an account that cannot be read is not called deleted', () => {
   for (const [label, answer] of Object.entries(cases)) {
     test(label, async ({ page }) => {
       await loginAsPT(page)
+      // A sign-in of its own: an earlier test may have ended the shared one on the server, and the answer would then be the one in the last test here.
+      if (!answer) expect(await page.evaluate(async a => (await db.auth.signInWithPassword(a)).error?.message ?? null, (({ email, password }) => ({ email, password }))(account('PT')))).toBeNull()
       let asked = 0
       await page.route(u => u.pathname.endsWith('/rest/v1/profiles') && u.searchParams.get('select')?.includes('starter_seeded'), r => r.request().method() === 'OPTIONS' ? r.continue()
         : r.fulfill({ status: 406, headers: cors, json: { code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'Cannot coerce the result to a single JSON object' } }))
@@ -215,4 +217,18 @@ test.describe('an account that cannot be read is not called deleted', () => {
       await page.evaluate(() => localStorage.removeItem('_runnerDraft_mine'))
     })
   }
+
+  test('the sign-in was ended on another device: the sign-in form, not a word about deleted, and the workout is kept', async ({ page }) => {
+    await loginAsPT(page)
+    await page.route(u => u.pathname.endsWith('/rest/v1/profiles') && u.searchParams.get('select')?.includes('starter_seeded'), r => r.request().method() === 'OPTIONS' ? r.continue()
+      : r.fulfill({ status: 406, headers: cors, json: { code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'Cannot coerce the result to a single JSON object' } }))
+    await page.route(u => u.pathname.endsWith('/auth/v1/user'), r => r.request().method() === 'OPTIONS' ? r.continue()
+      : r.fulfill({ status: 403, headers: cors, json: { code: 403, error_code: 'session_not_found', msg: 'Session from session_id claim in JWT does not exist' } }))
+    await page.evaluate(() => localStorage.setItem('_runnerDraft_mine', JSON.stringify({ userId: currentUser.id, name: 'Mine', savedAt: Date.now(), exercises: [] })))
+    await page.reload()
+    await expect(page.locator('#login-form')).toBeVisible({ timeout: 20000 })
+    await expect.poll(() => page.evaluate(() => localStorage.getItem(db.auth.storageKey)), { timeout: 15000 }).toBeNull()
+    await expect(page.locator('#login-error')).toHaveText('')
+    expect(await page.evaluate(() => !!localStorage.getItem('_runnerDraft_mine')), 'the workout is kept').toBe(true)
+  })
 })
