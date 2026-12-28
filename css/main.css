@@ -1432,6 +1432,8 @@ body:has(.modal-overlay:not([style*="display:none"]):not([style*="display: none"
 .dash-block-note { font-size: var(--text-md); opacity: .9; }
 .dash-block-links { display: flex; justify-content: space-between; gap: 8px; }
 .dash-block-link { min-height: 44px; padding: 0 4px; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.try-again { min-height: 44px; padding: 0 18px; font-weight: 700; }
+.wr-lt-failed { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: var(--text-base); color: var(--text-muted); }
 .dash-blockhint { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--accent); background: var(--accent-light); font-size: var(--text-base); }
 .dash-btn { min-height: 46px; padding: 0 16px; border-radius: var(--radius); border: 0; font-family: inherit; font-size: var(--text-xl); font-weight: 800; cursor: pointer; }
 .dash-btn-primary { background: var(--on-accent); color: var(--accent); }

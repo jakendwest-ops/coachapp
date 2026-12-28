@@ -427,7 +427,7 @@ test.describe('A goal\'s page (2026-10-14)', () => {
   test('a goal that cannot be read says so and offers the way back', async ({ page }) => {
     await soloView(page)
     await setup(page, { render: 'g-squat', fail: { 'goals.select': true } })
-    await expect(tab(page)).toContainText('Could not load this goal')
+    await expect(tab(page)).toContainText("Couldn't load this goal")
     await expect(tab(page).locator('.back-btn', { hasText: 'All goals' })).toBeVisible()
   })
 })

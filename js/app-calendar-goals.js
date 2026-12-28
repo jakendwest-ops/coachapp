@@ -124,7 +124,8 @@ async function _scheduleWorkout(templateId, ds) {
   if (!clientId) { showToast(_refusal('Could not find your record')); return false }
   // The same rule as the database guard: one of your own Personal-library workouts (not a client's copy, not a plan's session).
   const { data: t, error: tErr } = await _libraryOnly(db.from('workout_templates').select('id, name').eq('id', templateId).eq('coach_id', currentUser.id), true).maybeSingle()
-  if (tErr || !t) { log.error('_scheduleWorkout', 'workout not found among your own', tErr); showToast('That workout could not be found'); return false }
+  if (tErr) { log.error('_scheduleWorkout', 'workout read failed', tErr); showToast('Could not load that workout. Check your connection and try again.'); return false }
+  if (!t) { log.error('_scheduleWorkout', 'workout not found among your own'); showToast('That workout could not be found'); return false }
   // `any`: the type checker's copy of the events columns predates template_id (scripts/add-event-workout-link-2026-11-16.sql).
   const row = /** @type {any} */ ({ client_id: clientId, created_by: currentUser.id, title: t.name, type: 'session', date: ds, is_pt_assigned: false, template_id: t.id })
   const { data: added, error } = await db.from('events').insert(row).select('id')
@@ -240,13 +241,13 @@ async function renderCalendar(el) {
   // Own calendar only. logsByDate stays null when the sessions could not be read, and then no day is marked: "missed" must never be claimed without the data.
   let logsByDate = null, plannedFromStart = {}
   // An empty month is a claim ("you have nothing on"), so it is never drawn from a read that failed.
-  const failedPage = `<div class="page-header"><h1 class="page-title">Calendar</h1></div>${_couldntLoadHtml('your calendar')}`
-  const couldNotLoad = (what, error) => { log.error('renderCalendar', `${what} read failed`, error); el.innerHTML = failedPage }
+  const failedPage = () => `<div class="page-header"><h1 class="page-title">Calendar</h1></div>${_couldntLoadHtml('your calendar', () => renderCalendar(el))}`
+  const couldNotLoad = (what, error) => { log.error('renderCalendar', `${what} read failed`, error); el.innerHTML = failedPage() }
 
   if (isClient) {
     // Step 1: get clients.id — solo uses personal record, coached client uses coached record
     const resolvedId = await _getCurrentClientId()
-    if (!resolvedId && _checkFailed) { el.innerHTML = failedPage; return }      // the record could not be read: not "nothing on"
+    if (!resolvedId && _checkFailed) { el.innerHTML = failedPage(); return }      // the record could not be read: not "nothing on"
     window._calClientId = resolvedId
     const clientsId = resolvedId
 
@@ -453,7 +454,7 @@ function calNav(dir) {
   calendarMonth += dir
   if (calendarMonth > 11) { calendarMonth = 0; calendarYear++ }
   if (calendarMonth < 0)  { calendarMonth = 11; calendarYear-- }
-  renderCalendar(document.getElementById('main-content'))
+  renderCalendar(_pageScopedContainer(document.getElementById('main-content'), 'calendar'))      // a month still loading must not paint over the page tapped next
 }
 
 function showDayEvents(dateStr) {
@@ -1036,7 +1037,7 @@ async function renderClientGoals(clientId, el) {
     .order('priority')
     .order('created_at')
 
-  if (error) { log.error('renderClientGoals', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message)}</div>`; return }
+  if (error) { log.error('renderClientGoals', 'fetch failed', error); el.innerHTML = _couldntLoadHtml('the goals', () => renderClientGoals(clientId, el)); return }
   log.ok('renderClientGoals', `loaded ${goals.length} goals`)
 
   await _goalsApplyLive(goals, clientId)
@@ -1308,7 +1309,7 @@ async function openGoal(goalId, clientId) {
     .select('*, goal_milestones(*), goal_check_ins(*)')
     .eq('id', goalId)
     .single()
-  if (error || !g) { log.error('openGoal', 'fetch failed', error); el.innerHTML = `${back}<div class="loading-state">Could not load this goal. Check your connection and try again.</div>`; return }
+  if (error || !g) { log.error('openGoal', 'fetch failed', error); el.innerHTML = back + _couldntOpenHtml('goal', error, () => openGoal(goalId, clientId)); return }
   await _goalsApplyLive([g], g.client_id)   // the goal's own client, whatever the caller passed
   window._goalOpen = { id: goalId, clientId, goal: g }     // the Update progress sheet starts from this goal's number
 

@@ -522,8 +522,8 @@ test.describe('the owner card and the feedback card', () => {
       await expect(line).toHaveCount(0)
       expect(await fill(3, { sudo: true }), 'viewing as a client: not asked').toBe(0)
       await fill(0); await expect(line, 'nothing recorded, no line').toHaveCount(0)
-      await fill(3, { fail: true }); await expect(line, 'a failed count shows nothing').toHaveCount(0)
-      await fill(1); await expect(line).toContainText('1 problem recorded.')
+      await fill(3, { fail: true }); await expect(line, 'a failed count claims no number').toHaveCount(0); await expect(page.locator('[data-owner-problems-failed]'), 'and says so').toHaveCount(1)
+      await fill(1); await expect(line).toContainText('1 problem recorded.'); await expect(page.locator('[data-owner-problems-failed]')).toHaveCount(0)
       await fill(3); await expect(line).toContainText('3 problems recorded.')
       expect(await page.evaluate(() => [renderDashboard, _dashRenderOwn].every(f => /_dashFillOwnerProblems\(root\)/.test(f.toString()))), 'both Home pages ask for it').toBe(true)
 

@@ -687,9 +687,20 @@ function _retryLastSessions() {
   if (ex && names.has(ex.name) && !document.activeElement?.closest?.('#workout-runner input, #workout-runner textarea')) fetchRunnerLastSession(ex.name, ex.exerciseId)
 }
 
+// Try again on the line above: this one exercise only, whatever has the keyboard (the person asked).
+function _loadLastSessionAgain(exName, exerciseId) {
+  if (!_runner) return
+  _runner.lastSessionFailed?.delete(exName)
+  delete _runner.lastSession?.[exName]; delete _runner.lastSessionDone?.[exName]
+  return fetchRunnerLastSession(exName, exerciseId)
+}
+
 function renderRunnerLastSession(exName) {
   const data = _runner?.lastSession?.[exName]
   const el = document.getElementById('wr-last-session')
+  // The panel under the table is redrawn on its own, so a read that failed can say so without a full redraw closing the keyboard.
+  const slot = document.getElementById('wr-lasttime-slot'), shown = _runner?.exercises?.[_runner.exIdx]
+  if (slot && shown?.name === exName) slot.innerHTML = _renderLastTimeCard(shown)
   if (el) {
     if (!data?.sets?.length) {
       el.innerHTML = ''
@@ -821,7 +832,8 @@ function _topSetVsLast(todayKg, last) {
 function _renderLastTimeCard(ex) {
   const last = _runnerLastTime(ex)
   const sum = last && _lastTimeSummary(last.sets)
-  if (!sum) return ''
+  if (!sum) return !_runner?.lastSession?.[ex.name] && _runner?.lastSessionFailed?.has(ex.name)
+    ? `<div class="wr-lt-failed" data-lt-failed><span>Couldn't load last time's numbers.</span>${_tryAgainBtnHtml(() => _loadLastSessionAgain(ex.name, ex.exerciseId))}</div>` : ''
   const dateStr = _runnerShortDate(last.date)
   const count = `${sum.count} ${sum.count === 1 ? 'set' : 'sets'}`
   return `<button id="wr-lasttime" type="button" onclick="openRunnerStats()" aria-haspopup="dialog" aria-label="View stats for ${escapeHtml(ex.name)}. Last time ${escapeHtml(dateStr)}, ${count}, top set ${escapeHtml(sum.top)}" style="display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;margin-top:14px;padding:10px 10px 10px 14px;background:var(--accent-light);border:1px solid rgba(99,102,241,.3);border-radius:var(--radius, 10px);text-align:left;cursor:pointer">
@@ -2025,7 +2037,7 @@ function renderRunner() {
             <div style="font-size:var(--text-base, 13px);color:var(--text-muted)">Add the first exercise to start logging.</div>
             <button id="wr-blank-add" type="button" class="btn-primary" style="min-height:52px;width:100%;max-width:320px;font-size:var(--text-xl, 16px);display:flex;align-items:center;justify-content:center;text-align:center" onclick="showExercisePicker('add')">+ Add exercise</button>
           </div>`
-        : isTable ? renderStrengthTable(ex) + _renderLastTimeCard(ex) : !ex.loggedSets.length
+        : isTable ? renderStrengthTable(ex) + `<div id="wr-lasttime-slot">${_renderLastTimeCard(ex)}</div>` : !ex.loggedSets.length
           ? `<p style="color:var(--text-muted);font-size:var(--text-base, 13px);margin:0 0 8px">No sets logged yet.</p>`
           : `<div style="margin-bottom:8px">${ex.loggedSets.map((s,i) => `
             <div style="display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);gap:10px">
@@ -5325,6 +5337,11 @@ async function saveWorkoutSession(clientId) {
   blocks.forEach(b => { const k = b.name.trim().toLowerCase(); if (!nameByKey.has(k)) nameByKey.set(k, b.name.trim()) })
   const uniqueKeys = [...nameByKey.keys()]
   const resolvedIds = await Promise.all(uniqueKeys.map(k => _resolveExerciseIdForSave(nameByKey.get(k), coachId)))
+  if (resolvedIds.includes(_EX_NOT_CHECKED)) {
+    // This press sent nothing, and the form stays as it is. After an earlier failed Save, part of it may be on the server, so "not saved" would be a guess.
+    errorEl.textContent = _logSaveFailed ? "Couldn't check your exercise list. Tap Save again when you have signal. The exercises and date are locked until it saves." : _EX_NOT_CHECKED_TEXT
+    return
+  }
   const idByKey = new Map(uniqueKeys.map((k, i) => [k, resolvedIds[i]]))
 
   const exerciseRows = blocks.map((block, bi) => ({
@@ -5488,6 +5505,7 @@ function _sessionVsPlan(logExercises, plan, session) {
   }
 }
 
+const _sessionDateText = d => _dateOnly(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 async function openWorkoutLog(logId, clientId) {
   // This screen is reachable by a CLIENT from their own session history (app-workouts.js), and it had
   // no role check at all: it rendered the coach's Delete button and an editable "Coach notes" box to
@@ -5501,6 +5519,10 @@ async function openWorkoutLog(logId, clientId) {
   if (keyed && _subViewEnter(subKey, { clientId })) return
   const el = document.getElementById('tab-content') || document.getElementById('main-content')
   el.innerHTML = '<div class="loading-state">Loading…</div>'
+  const back = () => `<a class="back-btn page-back" href="#" onclick="backToClientWorkouts('${escapeAttr(clientId || (keyed && /** @type {any} */ (window)._soloClientId) || '')}');return false">${_PAGE_BACK_IC}All sessions</a>`
+  const again = () => openWorkoutLog(logId, clientId)
+  // Another page was opened, or Back was pressed, while this loaded: whatever that drew owns the screen now.
+  const pageAtOpen = currentPage, left = () => currentPage !== pageAtOpen || (keyed && !_subViewIsCurrent(subKey))
 
   // Fetch log + exercises. workout_log_sets lacks an FK to workout_log_exercises in the schema,
   // so we fetch sets separately and merge rather than using nested PostgREST join.
@@ -5509,7 +5531,7 @@ async function openWorkoutLog(logId, clientId) {
     .select('*, workout_log_exercises(*)')
     .eq('id', logId)
     .single()
-  if (logErr) { log.error('openWorkoutLog', 'fetch failed', logErr); if (keyed && !_subViewIsCurrent(subKey)) return; el.innerHTML = `<div class="empty-state"><div class="empty-text">Error loading session: ${escapeHtml(logErr.message || '')}</div></div>`; return }
+  if (logErr) { log.error('openWorkoutLog', 'fetch failed', logErr); if (left()) return; el.innerHTML = back() + _couldntOpenHtml('session', logErr, again); return }
 
   // The two ids must agree. Added 2026-08-29 by the weekly full-file review: this function takes
   // logId AND clientId independently and never compared them, yet `clientId` drives the "Last time"
@@ -5535,13 +5557,25 @@ async function openWorkoutLog(logId, clientId) {
   const { data: allSets, error: setsErr } = exIds.length
     ? await db.from('workout_log_sets').select('*').in('workout_log_exercise_id', exIds).order('set_number')
     : { data: [], error: null }
-  if (setsErr) log.error('openWorkoutLog', 'sets fetch failed', setsErr)
+  // Without its sets the page would say "No sets recorded", count none and call every exercise not done. So it names the session and its exercises, and stops there.
+  if (setsErr) {
+    log.error('openWorkoutLog', 'sets fetch failed', setsErr)
+    if (left()) return
+    const names = [...logRow.workout_log_exercises].sort((a, b) => a.order_index - b.order_index)
+    el.innerHTML = `${back()}
+      <h2 style="font-size:var(--text-3xl, 20px);font-weight:700;margin-bottom:4px">${escapeHtml(logRow.name)}</h2>
+      <p style="color:var(--text-muted)">${_sessionDateText(logRow.date)}</p>
+      ${_couldntLoadHtml('the sets', again)}
+      <div class="card"><div class="card-body" data-sets-failed>${names.map(ex => `<div style="padding:6px 0;font-weight:600">${escapeHtml(ex.exercise_name)}${ex.client_notes ? `<div style="font-weight:400;color:var(--text-muted)">${escapeHtml(ex.client_notes)}</div>` : ''}</div>`).join('')}</div></div>
+      ${logRow.notes ? `<div class="card" style="margin-top:8px"><div class="card-body" style="white-space:pre-wrap">${escapeHtml(logRow.notes)}</div></div>` : ''}`
+    return
+  }
 
   // Merge sets back onto exercises — rename to `session` to avoid shadowing the log utility
   const session = { ...logRow, workout_log_exercises: (logRow?.workout_log_exercises || []).map(ex => ({ ...ex, workout_log_sets: (allSets || []).filter(s => s.workout_log_exercise_id === ex.id) })) }
 
   const exercises = (session.workout_log_exercises || []).sort((a, b) => a.order_index - b.order_index)
-  const dateStr = _dateOnly(session.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const dateStr = _sessionDateText(session.date)
 
   // Session review: the plan workout this session came from, as it is today (_sessionVsPlan). A failed or thrown read never hides what was done.
   let plan = null, planFailed = false
@@ -5599,12 +5633,9 @@ async function openWorkoutLog(logId, clientId) {
 
   const thStyle = `text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);padding:0 12px 8px 0`
 
-  if (keyed && !_subViewIsCurrent(subKey)) return   // Back was pressed while it loaded: History is already drawn
+  if (left()) return
   el.innerHTML = `
-    <a class="back-btn page-back" href="#" onclick="backToClientWorkouts('${escapeAttr(clientId)}');return false">
-      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
-      All sessions
-    </a>
+    ${back()}
 
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap">
       <div>

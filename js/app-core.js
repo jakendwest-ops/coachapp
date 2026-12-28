@@ -882,16 +882,24 @@ async function _saveUnitPrefs(weight, jumpHeight, cardioDistance) {
 // The weekly session target behind the dashboard's Streak tile when no plan governs the week (2026-10-13): a whole number of sessions from 1 to 14 on the
 // person's own profile row, next to the unit preferences, or null until they set one (the tile reads null as 3).
 // Read on its OWN, not in loadUserInfo's select: the column is added by a SQL step, and a select that names a column the table does not have fails the whole profile
-// read (role, units and all). So a failed read here - the column not added yet, or a blip - is the default, never an error the person sees.
+// read (role, units and all). A failed read gives the default, and _weeklyTargetFailed makes the two places that show the number say so.
 async function _loadWeeklyTarget() {
+  const w = /** @type {any} */ (window)
   try {
     const { data, error } = await db.from('profiles').select('weekly_session_target').eq('id', currentUser.id).maybeSingle()
+    w._weeklyTargetFailed = !!error
     if (error) { log.warn('loadUserInfo', 'weekly target unreadable - using the default', { code: error.code }); return null }
     return data?.weekly_session_target ?? null
   } catch (e) {
+    w._weeklyTargetFailed = true
     log.warn('loadUserInfo', 'weekly target lookup threw - using the default', { name: e?.name })
     return null
   }
+}
+// It is read once, at login. If that failed, the pages that show it ask again before they draw; otherwise this does nothing.
+async function _weeklyTargetAgain() {
+  const w = /** @type {any} */ (window)
+  if (w._weeklyTargetFailed) w._weeklyTarget = await _loadWeeklyTarget()
 }
 
 // Saves the target and, on success only, updates the in-memory copy the dashboard reads. Returns an error object (or null), like _saveUnitPrefs above.
@@ -902,6 +910,7 @@ async function _saveWeeklyTarget(n) {
   if (error) return error
   if (!data?.length) return { code: 'NO_ROW', message: 'no profile row was updated' }
   window._weeklyTarget = n
+  /** @type {any} */ (window)._weeklyTargetFailed = false
   return null
 }
 
@@ -2277,9 +2286,33 @@ function _couldNotCheck(fnName, error) {
 /** What to tell someone whose write was refused by a check: `text`, unless the check itself could not be made. */
 function _refusal(text) { return _checkFailed ? 'Could not check this. Check your connection and try again. Nothing was changed.' : text }
 /** What a page shows without a client record: `html`, unless the record could not be read. */
-function _noClientHtml(html) { return _checkFailed ? _couldntLoadHtml('your record') : html }
-// A failed read, which must never pass for an empty list. `what` is fixed text from the caller. (In app-progress.js until 2026-12-24.)
-const _couldntLoadHtml = what => _emptyState(`Couldn't load ${what}`, 'Check your connection and try again.')
+function _noClientHtml(html) { return _checkFailed ? _couldntLoadHtml('your record', () => navigate(currentPage, 'replace')) : html }
+// A failed read, which must never pass for an empty list. `what` is fixed text from the caller. `again` draws the same thing once more: given, there is a Try again button.
+const _couldntLoadHtml = (what, again = null) => _emptyState(`Couldn't load ${what}`, 'Check your connection and try again.', again ? _tryAgainBtnHtml(again) : '')
+/** For ONE thing opened by its id: a read that found no such row is not a bad connection. `what` is one fixed word.  @param {string} what  @param {any} error  @param {() => any} again */
+const _couldntOpenHtml = (what, error, again) => error?.code === 'PGRST116'
+  ? _emptyState(`This ${what} isn't here any more`, 'It may have been deleted.')
+  : _couldntLoadHtml(`this ${what}`, again)
+// What each Try again button on the page does. A handler in HTML is only text, so the button carries a number and the function waits here under it.
+/** @type {Map<number, () => any>} */ const _agains = new Map()
+let _againNo = 0
+/** @param {() => any} again */
+function _tryAgainBtnHtml(again) {
+  _agains.set(++_againNo, again)
+  // A page redrawn many times (the logger) leaves functions behind whose button has gone. The newest few may not be on the page yet.
+  if (_agains.size > 40) for (const n of _agains.keys()) if (n < _againNo - 10 && !document.querySelector(`[onclick="_tryAgain(this, ${n})"]`)) _agains.delete(n)
+  return `<button type="button" class="btn-secondary try-again" data-try-again onclick="_tryAgain(this, ${Number(_againNo)})">Try again</button>`
+}
+async function _tryAgain(btn, no) {
+  const again = _agains.get(no)
+  if (!again || btn.disabled) return
+  btn.disabled = true; btn.textContent = 'Trying…'
+  try { await again() } catch (e) { log.error('_tryAgain', 'the second try threw', { name: e?.name }) }
+  if (!btn.isConnected) { _agains.delete(no); return }      // redrawn: a new failure brought its own button
+  btn.disabled = false; btn.textContent = 'Try again'
+}
+// The arrow in a page's "‹ All …" link.
+const _PAGE_BACK_IC = '<span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>'
 /** The middle-of-the-page message. title and text are fixed words from the caller; more is HTML the caller has already made safe. */
 function _emptyState(title, text, more = '') { return `<div class="empty-state"><div class="empty-title">${title}</div><div class="empty-text">${text}</div>${more}</div>` }
 

@@ -68,8 +68,6 @@ function _pbDestroyCharts() {
 }
 // The "Log a PB / performance record" section sits under the 1RM list on the client / solo page. A lift's page is a page of its own: it is hidden while one is open (and so cannot tear down the lift's charts).
 const _pbShowPerformance = show => { const p = document.getElementById('pb-performance-section'); if (p) p.hidden = !show }
-// The one error panel for both pages (a failed read must never look like an empty list).
-const _pbError = (title, lead = '') => `${lead}<div class="empty-state"><div class="empty-title">${title}</div><div class="empty-text">Check your connection and try again.</div></div>`
 
 async function renderClient1RMs(clientId, el) {
   window._pbOpenLift = null
@@ -81,7 +79,7 @@ async function renderClient1RMs(clientId, el) {
   const { data: rows, error } = await _fetchAllRows(() => db.from('client_1rms').select('*', { count: 'exact' }).eq('client_id', clientId).order('recorded_at', { ascending: false }).order('created_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }))      // created_at: two entries on one day, the one saved later is the latest, as the runner reads it (_oneRMLookup); id (a random uuid) is only the paging tie-break
   if (!el.isConnected || window._pbOpenLift) return    // superseded by a newer tab, or by opening a lift
   if (error) {
-    el.innerHTML = _pbError("Couldn't load your 1RMs")
+    el.innerHTML = _couldntLoadHtml('the 1RMs', () => renderClient1RMs(clientId, el))
     return
   }
 
@@ -219,7 +217,7 @@ async function renderLiftPage() {
   const back = `<button type="button" class="pb-back page-back" onclick="closeLiftPage('${escapeAttr(clientId)}')"><span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>Personal Bests</button>`
   if (bestsR.error) {
     log.error('renderLiftPage', 'best history fetch failed', bestsR.error)
-    el.innerHTML = _pbError("Couldn't load this lift", back)
+    el.innerHTML = back + _couldntLoadHtml('this lift', renderLiftPage)
     return
   }
   if (hist.error) log.error('renderLiftPage', 'logged sessions fetch failed', hist.error)
@@ -378,7 +376,9 @@ async function save1RM(clientId, existingId = null) {
   if (!exerciseId && BIG_5_EXERCISES.includes(picked.name)) {
     const coachId = await _effectiveCoachIdForClient(clientId)
     if (!coachId) { errEl.textContent = 'Could not verify this client — please refresh and try again.'; return }
-    exerciseId = await _resolveExerciseIdForSave(picked.name, coachId)
+    const linked = await _resolveExerciseIdForSave(picked.name, coachId)
+    if (linked === _EX_NOT_CHECKED) { if (errEl) errEl.textContent = _EX_NOT_CHECKED_TEXT; return }
+    exerciseId = linked
   }
   const row = { client_id: clientId, exercise_id: exerciseId, exercise_name: picked.name, one_rm_kg: weight, recorded_at: date }
   let error
@@ -2120,7 +2120,7 @@ async function renderProgressPerSession(clientId, el) {
   }
   if (myToken !== _perfSessionToken) return
   // A failed read must not pass for an empty history.
-  if (!all) { el.innerHTML = _couldntLoadHtml('the sessions'); return }
+  if (!all) { el.innerHTML = _couldntLoadHtml('the sessions', () => renderProgressPerSession(clientId, el)); return }
   if (!all.length) { el.innerHTML = '<div class="empty-state"><p>No sessions logged yet. Recent workouts will show here.</p></div>'; return }
 
   // Chronological per-lift history (keyed as the comparison matches, _sessionLiftKey) so any occurrence can find its own immediately-prior one.
@@ -3088,7 +3088,8 @@ async function renderProgressPerProgram(clientId, el) {
   _blockReviewPending = null
 
   if (blocks === null || exercises === null) {   // a failed exercise read must not draw the comparison with no exercises in it
-    el.innerHTML = _couldntLoadHtml('your plans')
+    // The block being reviewed was used up above: Try again needs it back, or it opens the ordinary comparison instead.
+    el.innerHTML = _couldntLoadHtml('your plans', () => { _blockReviewPending = pending; return renderProgressPerProgram(clientId, el) })
     return
   }
   if (!exercises.length) {
@@ -3449,7 +3450,7 @@ async function renderProgressStrength(el) {
   if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><p>No data yet.</p></div>'); return }
   const exercises = await _buildExerciseSeries(clientId)
   if (myToken !== _perfExerciseToken) return
-  if (exercises === null) { el.innerHTML = '<div class="loading-state">Couldn\'t load your exercise history — check your connection and try again.</div>'; return }
+  if (exercises === null) { el.innerHTML = _couldntLoadHtml('your exercise history', () => renderProgressStrength(el)); return }
   if (!exercises.length) { el.innerHTML = '<div class="empty-state"><p>No sessions logged yet.</p></div>'; return }
   window._trendCache = exercises
   window._trendState = window._trendState || { range: 'All', metricByEx: {} }
@@ -4533,7 +4534,8 @@ async function renderSettings(el) {
     isCoach ? db.from('coach_branding').select('business_name, logo_path').eq('coach_id', currentUser.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     isOwner
       ? db.from('app_errors').select('id, created_at, user_id, kind, tag, detail, code, frame, build, page, role, env').order('created_at', { ascending: false }).limit(200)
-      : Promise.resolve({ data: null, error: null })
+      : Promise.resolve({ data: null, error: null }),
+    isCoach ? null : _weeklyTargetAgain(),
   ])
   if (profileErr) log.error('renderSettings', 'profile read failed', profileErr)
   if (brandingErr) log.error('renderSettings', 'branding read failed', brandingErr)
@@ -4634,6 +4636,7 @@ async function renderSettings(el) {
             <select class="field-input" id="settings-weekly-target">
               ${Array.from({ length: _DASH_TARGET_MAX }, (_, i) => i + _DASH_TARGET_MIN).map(n => `<option value="${n}"${n === targetNow ? ' selected' : ''}>${n}</option>`).join('')}
             </select>
+            ${/** @type {any} */ (window)._weeklyTargetFailed ? `<p class="modal-error" data-target-failed>Couldn't load your weekly target, so this shows ${Number(targetNow)}. Open Settings again to see yours.</p>` : ''}
           </div>
           <div>
             <button class="btn-primary" style="font-size:var(--text-lg, 14px)" onclick="saveSettingsTarget()">Save target</button>
@@ -5022,6 +5025,7 @@ async function saveSettingsTarget() {
     return
   }
   if (msg) { msg.style.color = 'var(--success-fg)'; msg.textContent = 'Saved ✓'; setTimeout(() => { if (msg) msg.textContent = '' }, 3000) }
+  document.querySelector('[data-target-failed]')?.remove()
 }
 
 async function saveSettingsPassword() {

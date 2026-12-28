@@ -417,13 +417,16 @@ function _dashBlockSetup(d, program, clientId, todayStr) {
 
 // The owner's nudge (2026-12-24): errors were captured but only seen by opening Settings. One line on the coach or Personal Home while any
 // reports are waiting; it goes when they are cleared. Filled after the page is drawn, so Home never waits for it. Nothing for anyone else (RLS would
-// return only their own rows anyway), nothing in "View as", and a failed read just shows no line. The count is the only thing read.
+// return only their own rows anyway), nothing in "View as", and a failed read says so. The count is the only thing read.
 async function _dashFillOwnerProblems(root) {
   if (!root || !_isOwnerAccount() || /** @type {any} */ (window)._sudoClientId) return
   const { count, error } = await db.from('app_errors').select('id', { count: 'exact', head: true })
-  if (error) { log.warn('_dashFillOwnerProblems', 'count failed', { code: error.code }); return }
-  if (!count || !root.isConnected || root.querySelector('[data-owner-problems]')) return
-  root.querySelector('.dash-head')?.insertAdjacentHTML('afterend',
+  if (error) log.warn('_dashFillOwnerProblems', 'count failed', { code: error.code })
+  if ((!count && !error) || !root.isConnected || root.querySelector('[data-owner-problems]')) return
+  const head = root.querySelector('.dash-head')
+  root.querySelector('[data-owner-problems-failed]')?.remove()
+  if (error) { head?.insertAdjacentHTML('afterend', `<div class="dash-blockhint" data-owner-problems-failed><span>Couldn't check for recorded problems.</span></div>`); return }
+  head?.insertAdjacentHTML('afterend',
     `<div class="dash-blockhint" data-owner-problems><span><b>${_dashPlural(count, 'problem', 'problems')} recorded.</b></span>` +
     `<button type="button" class="dash-block-link" onclick="_dashOpenProblems()">See what ›</button></div>`)
 }
@@ -462,14 +465,14 @@ function _dashBlockCardHtml(b, v = { phase: 'loading' }) {
     `</section>`
 }
 
-// The first weigh-in near the start of the block and the last near its end, as one line, or '' when either is missing, they are the same day, or a read failed.
+// The first weigh-in near the start of the block and the last near its end, as one line, or '' when either is missing, or they are the same day. A failed read says so.
 async function _dashBlockWeights(b) {
   const from = _dashMonday(b.planStart)
   const [first, last] = await Promise.all([
     db.from('weight_logs').select('date, weight_kg').eq('client_id', b.clientId).gte('date', from).lte('date', _dashAddDays(from, 13)).order('date', { ascending: true }).limit(1),
     db.from('weight_logs').select('date, weight_kg').eq('client_id', b.clientId).gte('date', _dashAddDays(b.endSunday, -13)).lte('date', b.endSunday).order('date', { ascending: false }).limit(1),
   ])
-  if (first.error || last.error) return ''
+  if (first.error || last.error) return "Couldn't load your body weight for this block."
   const a = first.data && first.data[0], z = last.data && last.data[0]
   if (!a || !z || a.date === z.date) return ''
   return `Body weight ${fmtWeight(a.weight_kg, { spaced: true })} → ${fmtWeight(z.weight_kg, { spaced: true })}`
@@ -661,6 +664,7 @@ function _dashStreakTileHtml(m, link = true) {
   return `<section class="dash-card${link ? ' dash-tap' : ''}" id="dash-streak" data-mode="target"${link ? ` onclick="navigate('settings')"` : ''}><div class="dash-ico">${flame}Streak</div>` +
     `<div class="dash-big">${w}${m.capped && w ? '+' : ''} <small>${w === 1 && !m.capped ? 'week' : 'weeks'} in a row</small></div>` +
     `<div class="dash-sub">${w ? 'at' : 'Aim for'} ${m.target} a week · this week ${m.weekDone} of ${m.target}</div>` +
+    (m.targetFailed ? `<div class="dash-sub" data-target-failed>Couldn't load your weekly target, so this uses ${Number(m.target)}.</div>` : '') +
     `<div class="dash-meter"><i style="width:${Math.round(m.weekDone / m.target * 100)}%"></i></div></section>`
 }
 
@@ -1302,13 +1306,14 @@ async function _dashRenderOwn(el, role) {
   // LOCAL date, not toISOString(): the programmed-day map is keyed by _ymdLocal, so a UTC "today" would disagree with it by one day
   // for anyone west of UTC, and for a UK user during BST between midnight and 01:00 - when an early riser opens this page.
   const todayStr = _ymdLocal(new Date())
-  const d = await _dashLoadOwn(clientId, todayStr, { checkIn: isClient })
+  const [d] = await Promise.all([_dashLoadOwn(clientId, todayStr, { checkIn: isClient }), isSudo ? null : _weeklyTargetAgain()])
 
   const days = _dashWeekDays(todayStr, d.progByDate, d.logs)
   const counts = _dashWeekCounts(days, d.cp0?.start_date || null)
   const program = _dashProgramInfo(d.cp0, todayStr)
   // The sudo view (an owner looking at a client's page) has no way to read that client's own weekly target, so it shows the default rather than the owner's.
   const streak = _dashStreakModel(d.currentByDate, d.logs.map(l => l.date), todayStr, { planStart: d.cp0?.start_date || null, totalWeeks: program?.totalWeeks || 0, target: isSudo ? null : window._weeklyTarget })
+  if (!isSudo && /** @type {any} */ (window)._weeklyTargetFailed) streak.targetFailed = true
   const next = d.upcoming.find(u => u.kind === 'session' && u.date > todayStr) || null
   const ctx = { role, clientId, todayStr, days, hasProgram: !!d.cp0, program, next, planStart: d.cp0?.start_date || null }
   // The end of a block (Personal view only; docs/superpowers/specs/2026-11-07-end-of-block-review-design.md): a hint in the last week, a card once it has ended.

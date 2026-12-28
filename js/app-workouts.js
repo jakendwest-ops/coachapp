@@ -585,7 +585,7 @@ function _cleanTemplateSets(sets, derived, metricType) {
 // ─── SESSION DETAIL SLIDE-IN ──────────────────────────────────────────────────
 async function openSessionDetail(templateId, name, ctx = {}) {
   const existing = document.getElementById('session-detail-panel')
-  if (existing) existing.remove()
+  const wasOpen = existing && !existing.dataset.closing
   window._sessionDetailCtx = ctx
 
   const { data: exercises, error: exErr } = await db
@@ -595,12 +595,15 @@ async function openSessionDetail(templateId, name, ctx = {}) {
     .order('order_index')
 
   if (exErr) log.error('openSessionDetail', 'exercises read failed', exErr)
+  // An open preview (Try again) stays up while this loads. Closed meanwhile, it stays closed.
+  if (wasOpen && (!existing.isConnected || existing.dataset.closing)) return
+  document.getElementById('session-detail-panel')?.remove()
 
   const panel = document.createElement('div')
   panel.id = 'session-detail-panel'
   panel.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:1000'
 
-  const exHtml = exErr ? _couldntLoadHtml('this workout')
+  const exHtml = exErr ? _couldntLoadHtml('this workout', () => openSessionDetail(templateId, name, ctx))
     : !exercises?.length
     ? '<div class="empty-state"><div class="empty-title">No exercises added yet</div></div>'
     : exercises.map((ex, i) => {
@@ -677,7 +680,8 @@ function closeSessionDetail() {
   const drawer = document.getElementById('session-detail-drawer')
   if (!drawer) return
   drawer.style.transform = 'translateX(100%)'
-  setTimeout(() => { const p = document.getElementById('session-detail-panel'); if (p) p.remove() }, 300)
+  const panel = document.getElementById('session-detail-panel')
+  if (panel) { panel.dataset.closing = '1'; setTimeout(() => panel.remove(), 300) }
 }
 
 // ─── WORKOUTS PAGE ────────────────────────────────────────────────────────────
@@ -834,7 +838,7 @@ async function renderClientWorkoutsPage(el) {
   const couldNotLoad = (what, error) => {
     log.error('renderClientWorkoutsPage', `${what} read failed`, error || { clientId })
     if (isOwn && wantHistory && !_subViewIsCurrent('train:history')) return      // Back during the reads: leave what Back drew
-    el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_couldntLoadHtml(isOwn && wantHistory ? 'your sessions' : 'your workouts')}`
+    el.innerHTML = `${isOwn ? _trainSwitchHtml(wantHistory ? 'history' : 'workouts') : ''}<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_couldntLoadHtml(isOwn && wantHistory ? 'your sessions' : 'your workouts', () => { w._trainTab = wantHistory ? 'history' : null; return renderClientWorkoutsPage(el) })}`
   }
   const [{ data: logs, error: logsErr }, { data: cpAssignments, error: cpErr }] = await Promise.all([
     db.from('workout_logs').select('id, name, date, workout_log_exercises(id)').eq('client_id', clientId).order('date', { ascending: false }).limit(20),
@@ -1139,7 +1143,7 @@ async function renderWorkoutTemplates(el) {
     .eq('coach_id', currentUser.id)
     .order('updated_at', { ascending: false }).limit(100))
 
-  if (error) { log.error('renderWorkoutTemplates', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  if (error) { log.error('renderWorkoutTemplates', 'fetch failed', error); el.innerHTML = _couldntLoadHtml('your workouts', () => renderWorkoutTemplates(el)); return }
   log.ok('renderWorkoutTemplates', `loaded ${templates.length} templates`)
 
   if (!templates.length) {
@@ -1221,7 +1225,7 @@ async function renderExerciseLibrary(el) {
   const { data: exercises, error } = await _fetchAllRows(() => db.from('exercises').select('*', { count: 'exact' })
     .eq('coach_id', owner).eq('is_personal', personal).order('name').order('id'))
 
-  if (error) { log.error('renderExerciseLibrary', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  if (error) { log.error('renderExerciseLibrary', 'fetch failed', error); el.innerHTML = _couldntLoadHtml('your exercises', () => renderExerciseLibrary(el)); return }
   _keepExerciseLib(owner, personal, exercises, gen)   // same rows the picker reads: refresh its copy
 
   const active = exercises.filter(e => !e.is_archived)
@@ -1748,10 +1752,14 @@ async function openTemplate(id, ctx = {}) {
     return
   }
 
-  if (error) { log.error('openTemplate', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  const _ctx = window._templateCtx
+  if (error) {
+    log.error('openTemplate', 'fetch failed', error)
+    el.innerHTML = `<a class="back-btn page-back" href="#" onclick="_templateGoBack();return false">${_PAGE_BACK_IC}${escapeHtml(_ctx.backLabel)}</a>${_couldntOpenHtml('workout', error, () => openTemplate(id, ctx))}`
+    return
+  }
 
   const exercises = (t.workout_template_exercises || []).sort((a, b) => a.order_index - b.order_index)
-  const _ctx = window._templateCtx
 
   window._templateDraft = {
     templateId: id,
@@ -1766,7 +1774,7 @@ async function openTemplate(id, ctx = {}) {
 
   el.innerHTML = `
     <a class="back-btn page-back" href="#" onclick="_templateGoBack();return false">
-      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
+      ${_PAGE_BACK_IC}
       ${/* escapeHtml, NOT raw. These ctx values arrive through an onclick JS-string literal escaped with
          escapeAttr at the source (app-programs.js:41/:102, :2983) — and that round-trips CLEANLY, so the
          runtime value here is the ORIGINAL client name, verified empirically 2026-08-19. Rendering it
@@ -4214,15 +4222,19 @@ async function _findExerciseByName(coachId, isPersonal, name) {
   return { row: (data || []).find(r => (r.name || '').trim().toLowerCase() === want) || null, error: null }
 }
 
+// The library id to link a saved exercise to; null when there is none to link, or the server REFUSED to add it (trying again would be refused again, so the save goes on);
+// _EX_NOT_CHECKED when the list could not be asked, for any other reason. Then the caller must stop: saved without its link, the exercise drops out of its own history.
+const _EX_NOT_CHECKED = Symbol('exercise list not checked')
+const _EX_NOT_CHECKED_TEXT = "Couldn't check your exercise list, so this was not saved. Check your connection and try again."
 async function _resolveExerciseIdForSave(name, coachId) {
   const trimmed = (name || '').trim()
   if (!trimmed || !coachId) return null
   const isPersonal = currentProfile?.role === 'solo'
   const { row: existing, error: lookupErr } = await _findExerciseByName(coachId, isPersonal, trimmed)
-  if (lookupErr) return null   // cannot tell whether it exists, so do not guess by inserting
+  if (lookupErr) return _EX_NOT_CHECKED   // cannot tell whether it exists, so do not guess by inserting
   if (existing) return existing.id
   const { data: created, error } = await db.from('exercises').insert({ coach_id: coachId, is_personal: isPersonal, name: trimmed }).select('id').single()
-  if (error) { log.error('_resolveExerciseIdForSave', 'auto-create failed', error); return null }
+  if (error) { log.error('_resolveExerciseIdForSave', 'auto-create failed', error); return /^(42501|23\d{3})$/.test(error.code || '') ? null : _EX_NOT_CHECKED }
   _dropExerciseLibCache()
   return created.id
 }
@@ -6273,7 +6285,7 @@ function _yourWorkoutsHtml(data, { clientId, activeIds, programId, planName }) {
   window._ywCtx = { clientId, programId, planName }
   const uid = currentUser?.id || null
   if (uid !== _ywUid) { _ywUid = uid; _ywQ = '' }
-  if (data.error) return `${head}<p class="wk-sub" data-yw-error>Could not load your workouts. Check your connection and try again.</p>`
+  if (data.error) return `${head}<p class="wk-sub" data-yw-error>Could not load your workouts. Check your connection and try again.</p>${_tryAgainBtnHtml(() => navigate('workouts', 'replace'))}`
   const rows = _wkRows(data.mine, data.others, data.used, activeIds)
   window._ywRows = rows
   _ywShown = _WK_PAGE

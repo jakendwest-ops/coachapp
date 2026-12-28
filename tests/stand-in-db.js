@@ -4,6 +4,7 @@
 // connection does, and every db.from write is recorded instead of sent. So a red run cannot change real data that way, and a test needs no fixtures. A db.rpc call is recorded as a
 // write too (`rpc.name`) and answers { deleted: 1 }, or `rpcError` when that is given; `during` is run first. db.storage is NOT replaced: a case that reaches it must stub it.
 //
+// `readError` is the error a failed read gets, in place of a dropped connection.
 // A write in `failWrite` fails (with `writeError`, or as a dropped connection); one in `noRows` is refused the way a database rule refuses it: no error, and no row changed.
 //
 // A read is named `table:method.column,...`, its filters in call order; `a@2` is the second read of that name. A read the world does not hold answers "no rows".
@@ -13,7 +14,7 @@
 //   r.said     all the text the person was shown: messages, the page host and any open dialog
 //   r.ret, r.threw, r.opened (ids of the dialogs left open), r.runner (the open workout, or null), r.signedOutOfProfile
 async function standIn(page, spec) {
-  return page.evaluate(async ({ call, world = {}, fail = [], failWrite = [], writeError = null, noRows = [], stubs = {}, win = {}, role = null, profile = null, html = '', rpcError = null, during = '' }) => {
+  return page.evaluate(async ({ call, world = {}, fail = [], failWrite = [], writeError = null, noRows = [], stubs = {}, win = {}, role = null, profile = null, html = '', rpcError = null, during = '', readError = null }) => {
     const fails = [].concat(fail), failWrites = [].concat(failWrite)
     const out = { writes: [], sent: {}, where: {}, reads: [], toasts: [], failed: false, ret: undefined, threw: null }
     const seen = {}
@@ -39,7 +40,7 @@ async function standIn(page, spec) {
         }
         const base = `${table}:${filters.join(',')}`, n = seen[base] = (seen[base] || 0) + 1
         out.reads.push(base)
-        if (fails.some(f => f === base || f === `${base}@${n}`)) { out.failed = true; return answer(null, error) }
+        if (fails.some(f => f === base || f === `${base}@${n}`)) { out.failed = true; return answer(null, readError || error) }
         const rows = world[base] || []
         return answer(single ? rows[0] ?? null : rows.slice(start, start + 200), null, rows.length)
       }
@@ -69,7 +70,7 @@ async function standIn(page, spec) {
       out.said = [...out.toasts, host.textContent, ...open.map(m => m.textContent)].join(' | ').replace(/\s+/g, ' ')
       out.runner = _runner ? { name: _runner.name, exercises: _runner.exercises.map(e => e.name), oneRM: _runner.exercises[0]?.oneRM ?? null } : null
       if (_runner) { clearInterval(_runner._timerInterval); _stopRunnerDraftSafetyNet(); localStorage.removeItem('_runnerDraft_' + _runner.clientId); _runner = null }
-      open.forEach(m => m.remove()); host.remove(); document.getElementById('runner-overlay')?.remove()
+      open.forEach(m => m.remove()); host.remove(); document.getElementById('runner-overlay')?.remove(); document.getElementById('workout-runner')?.remove()
       for (const k in was) window[k] = was[k]
     }
     return out

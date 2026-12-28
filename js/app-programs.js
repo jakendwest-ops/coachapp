@@ -687,13 +687,13 @@ async function _saveMissingOneRMEntries(clientId) {
 // docs/bugs/2026-10-12-programs-page-has-no-add-to-my-plan-or-remove-from-my-plan.md). Remove goes through the same helper every other removal uses
 // (_takeOffPlan). Logged sessions are never touched.
 
-// Which programs the account is on: { program_id: start_date ('' when none) }, one read scoped by the solo client id. Not the Personal view, no solo record or a
-// failed read all give {}: the list then shows no chip rather than a wrong "On my plan".
+// Which programs the account is on: { program_id: start_date ('' when none) }, one read scoped by the solo client id. Not the Personal view and no solo record
+// give {}; a failed read gives null, and the list says it could not check.
 async function _myPlanStarts(personalView) {
   const out = {}
   if (!personalView || !window._soloClientId) return out
   const { data, error } = await db.from('client_programs').select('program_id, start_date').eq('client_id', window._soloClientId)
-  if (error) { log.error('_myPlanStarts', 'lookup failed', error); return out }
+  if (error) { log.error('_myPlanStarts', 'lookup failed', error); return null }
   for (const r of data || []) out[r.program_id] = r.start_date || ''
   return out
 }
@@ -921,10 +921,15 @@ async function renderPrograms(el) {
     .eq('is_personal', personalView)
     .order('created_at', { ascending: false })
 
-  if (error) { log.error('renderPrograms', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  if (error) {
+    log.error('renderPrograms', 'fetch failed', error)
+    el.innerHTML = `${personalView ? _trainSwitchHtml('programs') : ''}<div class="page-header"><h1 class="page-title">Plans</h1></div>${_couldntLoadHtml('your plans', () => renderPrograms(el))}`
+    return
+  }
 
   log.ok('renderPrograms', 'loaded', { count: programs?.length })
-  const planStarts = await planStartsRead      // program_id -> start date, only for the Personal view; {} otherwise, so no chip is ever wrong
+  const planStartsRes = await planStartsRead      // program_id -> start date, only for the Personal view; {} otherwise, so no chip is ever wrong; null = could not check
+  const planStarts = planStartsRes || {}
 
   el.innerHTML = `
     ${_isPersonalView() ? _trainSwitchHtml('programs') : ''}
@@ -943,6 +948,7 @@ async function renderPrograms(el) {
         <button class="btn-primary" onclick="showCreateProgramModal()">+ Create plan</button>
       </div>
     ` : `
+      ${planStartsRes ? '' : `<p class="row-meta" data-onplan-failed style="margin-bottom:10px">Couldn't check which plan you're on.</p>`}
       <div class="list">
         ${programs.map(p => `
           <div class="list-row" onclick="openProgram('${escapeAttr(p.id)}')">
@@ -1145,12 +1151,13 @@ async function openProgram(programId) {
   // Where the viewer's OWN plan is today (null: no solo record to follow a plan with, or the lookup failed), read in the SAME round trip as the
   // program: one await, so nothing yields between setting the globals below and painting the page - a second await there would let a quick
   // second visit set them under this one's paint.
-  const mineP = window._soloClientId ? _existingAssignment(window._soloClientId, programId).catch(() => null) : null
+  const mineP = window._soloClientId ? _existingAssignment(window._soloClientId, programId).catch(() => ({ error: true })) : null
   const [{ data: program, error }, mine] = await Promise.all([db.from('programs').select('id, name, description, created_at, is_personal, program_phases(id, name, duration_weeks, order_index, periodization_type, periodization_config)').eq('id', programId).single(), mineP])
 
   // Back (or a nav tab) pressed while the plan loaded: whatever it drew owns the page now.
   if (!_subViewIsCurrent('plan:' + programId)) { log.warn('openProgram', 'stale paint refused — the app moved on while this was loading', { programId }); return }
-  if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = `<div class="loading-state">${escapeHtml(error.message || "")}</div>`; return }
+  const back = `<a href="#" class="pgm-back page-back" onclick="navigate('programs');return false">${_PAGE_BACK_IC}All plans</a>`
+  if (error) { log.error('openProgram', 'fetch failed', error); el.innerHTML = back + _couldntOpenHtml('plan', error, () => openProgram(programId)); return }
 
   const phases = (program.program_phases || []).sort((a, b) => a.order_index - b.order_index)
   const totalWeeks = _planWeeks(phases)
@@ -1177,15 +1184,13 @@ async function openProgram(programId) {
   const anyMethod = phases.some(ph => _pgmPhaseMethod(ph) !== 'none')
   el.innerHTML = `
     <div class="pgm">
-    <a href="#" class="pgm-back page-back" onclick="navigate('programs');return false">
-      <span class="page-back-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></span>
-      All plans
-    </a>
+    ${back}
     <div class="pgm-titlerow">
       <h1 class="page-title pgm-title">${escapeHtml(program.name)}</h1>
       <button type="button" class="pgm-manage" aria-label="Plan actions" onclick="document.getElementById('program-manage-modal').style.display='flex'">⋯</button>
     </div>
     <p class="pgm-facts"><b>${phases.length} block${phases.length !== 1 ? 's' : ''}</b> · <b>${escapeHtml(totalWeeks)} week${totalWeeks !== 1 ? 's' : ''}</b><span id="pgm-facts-sess"></span>${onPlan ? ' · <span class="badge badge-active" data-onplan>On my plan</span>' : ''}</p>
+    ${mine && 'error' in mine && _inPersonalView() ? `<p class="pgm-facts" data-onplan-failed>Couldn't check if you're on this plan.</p>` : ''}
     ${program.description ? `<p class="pgm-desc is-clamped" id="pgm-desc">${escapeHtml(program.description)}</p><button type="button" class="pgm-more" id="pgm-more" hidden onclick="togglePgmDesc()">Show more</button>` : ''}
     ${cta ? `<div class="pgm-cta">${cta}</div>` : ''}
     ${phases.length ? `<div class="pgm-tl" id="pgm-tl" role="group" aria-label="The blocks of this plan, as wide as their weeks">${phases.map((ph, i) => _pgmSegHtml(ph, i, openState[ph.id])).join('')}</div>
