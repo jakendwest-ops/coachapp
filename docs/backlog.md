@@ -31,7 +31,6 @@ GDPR consent capture (deferred by Jake, 2026-08-19) — `docs/bugs/2026-08-11-gd
 **Important correction found during the 2026-09-15 Vault migration:** this row's status is
 misleading. Per the Vault's `roadmap.md`, 5 of the underlying work's 6 steps shipped 2026-08-25 —
 privacy policy, hosting, linking, consent checkbox, and a read-side enforcement gate are all live.
-`delete_current_user()` exists in the live database (blueprint of 2026-12-21); that it works on a real account
-is untested, because the test destroys the account. The row stays `deferred` here because only Jake or a
+The row stays `deferred` here because only Jake or a
 red→green test may close it per this project's own rule — but "GDPR consent capture is unresolved"
 is no longer an accurate reading of this row. Full detail: [roadmap.md](roadmap.md).

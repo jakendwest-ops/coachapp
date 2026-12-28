@@ -1,0 +1,42 @@
+// Deliberate breakages of scripts/fix-delete-current-user-2026-12-28.sql. run-mutations.mjs applies each one and requires the verifier to FAIL — proof the
+// checks can fail, so a green run means something.
+const swap = (why, from, to) => ({ why, pairs: [[from, to]] })
+const gone = (why, line) => swap(why, line, '')
+const list = [
+  swap('no signed-in check', "raise exception 'delete_current_user: not signed in' using errcode = '42501';", 'null;'),
+  swap('the login is not locked', 'from auth.users u where u.id = v_uid for update;', 'from auth.users u where u.id = v_uid;'),
+  gone('the profile is not locked', '  perform 1 from public.profiles p where p.id = v_uid for update;\n'),
+  swap('a coach who is their own client is refused', ' and (c.coach_id is null or c.coach_id = v_uid);', ' and c.coach_id is null;'),
+  swap('somebody with a coach is accepted, and the coach loses them', ' and (c.coach_id is null or c.coach_id = v_uid);', ';'),
+  swap('a coach with clients is accepted, and the clients\' records go', '(c.user_id = v_uid or c.coach_id = v_uid) and c.id', 'c.user_id = v_uid and c.id'),
+  ...[['workout_logs l where l.coach_id = v_uid', 'a session on somebody else\'s record'], ['workout_templates t where t.coach_id = v_uid', 'a workout on somebody else\'s record'],
+    ['goals g where g.created_by = v_uid', 'a goal on somebody else\'s record'], ['client_check_ins i where i.reviewed_by = v_uid', 'an answer to somebody else\'s check-in'], ['performance_logs l where l.logged_by = v_uid', 'a result on somebody else\'s record'],
+    ['events e where e.created_by = v_uid', 'a calendar entry on somebody else\'s record']].map(([from, what]) => swap(`${what} is not noticed`, `from public.${from}`, `from public.${from} and false`)),
+  swap('a coach with no record of their own is refused over their own workouts', 't.client_id is not null and ', ''),
+  swap('and over a calendar entry on nobody\'s record', 'e.client_id is not null and ', ''),
+  swap('a check-in on somebody else\'s goal is not noticed', 'where i.created_by = v_uid', 'where false and i.created_by = v_uid'),
+  swap('somebody else\'s calendar entry goes with the workout', 'where t.coach_id = v_uid and e.created_by <> v_uid', 'where false and e.created_by <> v_uid'),
+  swap('one on nobody\'s record goes with the workout', '(e.client_id is null or e.client_id <> all (v_own))', 'e.client_id <> all (v_own)'),
+  swap('somebody else is taken off the plan', 'where p.coach_id = v_uid and cp.client_id', 'where false and cp.client_id'),
+  swap('somebody else\'s plan session goes with the workout', 'where t.coach_id = v_uid and cp.client_id', 'where false and cp.client_id'),
+  swap('files are left behind', "raise exception 'delete_current_user: files first' using errcode = 'PT409', detail = v_files::text;", 'null;'),
+  swap('the files are not named', ', detail = v_files::text', ''),
+  swap('photos are not looked for', 'any (array_append(v_own, v_uid)::text[])', 'any (array[v_uid]::text[])'),
+  swap('everybody\'s files are named', "\n    from storage.objects o where split_part(o.name, '/', 1) = any (array_append(v_own, v_uid)::text[]);", '\n    from storage.objects o;'),
+  gone('their record stays', '  delete from public.clients where id = any (v_own);\n'),
+  gone('calendar entries on nobody\'s record stop it', '  delete from public.events where created_by = v_uid and client_id is null;\n'),
+  gone('workouts stop it', '  delete from public.workout_templates where coach_id = v_uid;\n'),
+  gone('exercises stop it', '  delete from public.exercises where coach_id = v_uid;\n'),
+  gone('somebody else\'s max stops it', '  update public.client_1rms set exercise_id = null where exercise_id in (select e.id from public.exercises e where e.coach_id = v_uid);\n'),
+  swap('somebody else\'s max is deleted', 'update public.client_1rms set exercise_id = null where', 'delete from public.client_1rms where'),
+  gone('their id stays on a lift name they merged for somebody', '  update public.lift_name_merges set created_by = null where created_by = v_uid;   -- on somebody else\'s record, and no link to clear it\n'),
+  swap('everybody\'s maxes lose their exercise', ' where exercise_id in (select e.id from public.exercises e where e.coach_id = v_uid);', ';'),
+  swap('somebody else\'s goals are changed', "  delete from public.programs where coach_id = v_uid;", "  update public.goals set title = 'x' where client_id <> all (v_own);\n  delete from public.programs where coach_id = v_uid;"),
+  swap('their own calendar entry with their own workout has them refused', 'e.created_by <> v_uid and ', ''),
+  gone('the login stays', '  delete from auth.users where id = v_uid;\n'),
+  swap('everybody\'s exercises go', 'delete from public.exercises where coach_id = v_uid;', 'delete from public.exercises where coach_id is not null;'),
+  swap('it runs with the caller\'s rights', 'security definer\nset', 'security invoker\nset'),
+  swap('no fixed search_path', "set search_path = ''\nas $$", 'as $$'),
+  swap('a signed-out caller may run it', 'revoke all on function public.delete_current_user() from public, anon;\n', 'grant execute on function public.delete_current_user() to anon;\n'),
+]
+export const MUTATIONS = Object.fromEntries(list.map((m, i) => [`m${i + 1}`, m]))

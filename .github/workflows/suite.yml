@@ -102,6 +102,7 @@ jobs:
           printf 'TEST_SUPABASE_URL=http://127.0.0.1:54321\nTEST_SUPABASE_ANON_KEY=%s\nTEST_SUPABASE_SERVICE_KEY=%s\n' "$ANON_KEY" "$SERVICE_ROLE_KEY" > .env.test
           node scripts/create-test-logins.mjs --workers 1
           node scripts/seed-test-data.js
+          node scripts/make-throwaway-login.mjs
           # The tests never need the service key.
           sed -i '/^TEST_SUPABASE_SERVICE_KEY=/d' .env.test
 

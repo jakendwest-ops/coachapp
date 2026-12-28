@@ -40,7 +40,7 @@ data layer and multi-tenancy (`coach_id` / `client_id`, and the solo `NULL coach
 
 ## Known risks
 
-- **GDPR:** consent capture is 5 of 6 steps live; `delete_current_user()` still needs confirming in the database.
+- **GDPR:** deleting an account refuses somebody tied to a coach or client: undecided ([decisions](decisions.md)).
 - **Test coverage between releases:** no browser tests run on a push (since 2026-09-27). Only the release's full suite
   checks the browser.
 - **One shared test account** for all local runs; two local runs at once collide.

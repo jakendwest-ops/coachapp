@@ -999,6 +999,10 @@ if [ -f supabase/schema.sql ]; then
     node scripts/sql-verify/temp-db-load.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
     fail "the script that fills the temporary databases no longer passes its local verification -- see the lines above."
   fi
+  if ! node scripts/sql-verify/delete-current-user.verify.mjs > /dev/null 2>&1; then
+    node scripts/sql-verify/delete-current-user.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
+    fail "\"Delete my account\" (scripts/fix-delete-current-user-2026-12-28.sql) would leave something behind, or take something of somebody else's -- see the lines above. A new table needs a line in that verifier."
+  fi
   if ! node scripts/sql-verify/restore-check.verify.mjs > /dev/null 2>&1; then
     node scripts/sql-verify/restore-check.verify.mjs 2>&1 | grep -E "^  FAIL|checks passed" | cut -c1-200 | sed "s/^/    /"
     fail "scripts/restore-check.sql, which compares a restored copy with the live database, no longer passes its local verification -- see the lines above."

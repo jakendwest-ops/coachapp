@@ -34,7 +34,7 @@ _As of 2026-06-28, not independently re-verified in this migration pass — cros
 |---|---|
 | Consent at signup | Checkbox, validated in handler |
 | Data export | `downloadMyData()` in Settings |
-| Right to erasure | `delete_current_user()` RPC + Settings UI |
+| Right to erasure | `delete_current_user()` RPC + Settings UI; somebody tied to a coach or client is told to ask the owner (2026-12-28) |
 | Data residency | eu-west-1 (Ireland) |
 | Privacy policy page | `/privacy-policy.html` live (v158, 2026-06-29; reworded 2026-10-31 for the error-report device line, version 2026-10-31, everyone re-consents once; reworded 2026-12-27 for the laptop backup, not live yet); consent checkbox links to it |
 | ICO breach notification | Documented — see Breach Procedure below (2026-07-12) |
@@ -42,8 +42,7 @@ _As of 2026-06-28, not independently re-verified in this migration pass — cros
 **Correction found during this migration:** the bug ledger still lists consent capture as `deferred`
 (2026-08-19), but per the Vault's `roadmap.md`, the actual work shipped 2026-08-25 — privacy policy
 written/hosted/linked, consent checkbox live, a read-side enforcement gate, version-coupling
-enforced by a `checks.sh` rule. **5 of 6 steps are done.** Only `delete_current_user()`'s existence
-needs direct verification by Jake (can't be tested without destroying a real account). The ledger
+enforced by a `checks.sh` rule. The ledger
 row isn't closed here — per this project's own closure rule, only Jake or a red→green test may close
 it — but treating this as "still unresolved" (as this documentation set did before this migration)
 is now inaccurate. See [roadmap.md](roadmap.md) for the full correction.
@@ -60,13 +59,13 @@ through a throw-on-error helper; closed on rule-(b) evidence, see
 3. RLS on every table — enabled before first INSERT; never `qual = 'true'` on sensitive tables
 4. No `auth.users` in RLS policies — use `auth.uid()` / `auth.email()` only
 5. Health data = special category — weight, body fat, photos, performance metrics
-6. New table checklist — RLS + add to `downloadMyData()` + add to `delete_current_user()` RPC
+6. New table checklist — RLS + add to `downloadMyData()` + `delete_current_user()` (its verifier fails until it has a row there)
 
 ## Key DB functions
 
 | Function | Purpose |
 |---|---|
-| `delete_current_user()` | GDPR erasure — deletes all user data then auth.users row; security definer |
+| `delete_current_user()` | GDPR erasure: everything of the person's, or nothing; security definer |
 
 ---
 

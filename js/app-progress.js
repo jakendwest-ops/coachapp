@@ -4790,7 +4790,7 @@ async function renderSettings(el) {
           <h2 class="section-title">Data &amp; privacy</h2>
         </div>
         <div class="card-body" style="padding:12px 20px 20px;display:flex;flex-direction:column;gap:10px">
-          <p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 4px">Your data is stored in the EU under UK GDPR, with an encrypted backup in the UK. You can download a copy or permanently delete your account at any time.</p>
+          <p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 4px">Your data is stored in the EU under UK GDPR, with an encrypted backup in the UK. You can download a copy or permanently delete your account at any time. If you have a coach or clients, email us and we will delete it for you.</p>
           <button onclick="downloadMyData()" style="background:none;border:1px solid var(--border);color:var(--text);padding:8px 18px;border-radius:var(--radius-sm, 8px);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer;text-align:left">Download my data</button>
           <button onclick="deleteAccount()" style="background:none;border:1px solid #ef4444;color:var(--danger-text);padding:8px 18px;border-radius:var(--radius-sm, 8px);font-size:var(--text-lg, 14px);font-weight:600;cursor:pointer;text-align:left">Delete account</button>
           <a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener" id="settings-privacy-link" style="font-size:var(--text-base, 13px);color:var(--accent, #6366f1);font-weight:600;text-decoration:none">Read the Privacy Policy →</a>
@@ -5233,26 +5233,68 @@ function deleteAccount() {
   setTimeout(() => document.getElementById('delete-confirm-input')?.focus(), 50)
 }
 
+/** What the person reads when the account was not deleted, or when nobody can say. No code means no answer came back: it may have worked, and asking again is safe. */
+function _accountNotDeletedHtml(error) {
+  // The first try can have worked, its answer lost, and the sign-in run out since: this one then went out as nobody.
+  if (error?.code === '42501' || /^PGRST30/.test(error?.code)) return 'You are no longer signed in on this phone, so we can\'t tell whether your account was deleted. Close this and sign in again: if it says your login is wrong, your account is gone.'
+  if (!error?.code) return 'We lost the connection, so we can\'t tell whether your account was deleted. When you have signal, tap Delete my account again. It is safe to do twice.'
+  if (error.code === 'PT409' && /coach or a client/.test(error.message)) {
+    return `You have a coach on CoachApp, or you have or have had clients, so deleting your account would change their records too. Nothing has been deleted. <a href="mailto:${OWNER_EMAIL}?subject=${encodeURIComponent('Delete my CoachApp account')}" style="color:var(--accent, #6366f1);font-weight:600">Email us</a> and we will do it for you.`
+  }
+  return 'Something went wrong and your account was not deleted. Your training is all still here. Please try again.'
+}
+
+// One database transaction: everything goes, or nothing (scripts/fix-delete-current-user-2026-12-28.sql). It answers "files first", with the list, while
+// there are uploaded files: only the storage service can delete those, and only while the account still exists.
+async function _requestAccountDeletion() {
+  const { error } = await db.rpc('delete_current_user')
+  if (error?.code !== 'PT409' || !/files first/.test(error.message)) return error
+  const files = JSON.parse(error.details || '[]')
+  for (const bucket of new Set(files.map(f => f.bucket))) {
+    const { error: fileErr } = await db.storage.from(bucket).remove(files.filter(f => f.bucket === bucket).map(f => f.name))
+    // The account is untouched. A storage answer has a status; without one the connection was lost, and that is what the person is told.
+    if (fileErr) return { code: /** @type {any} */ (fileErr).status ? 'files' : '', message: 'the uploaded files could not be removed: ' + fileErr.message }
+  }
+  return (await db.rpc('delete_current_user')).error
+}
+
+// What signing out leaves on this phone about the person (their record's id is in two of the names). The light or dark choice belongs to the phone: it stays.
+function _forgetPersonOnThisPhone() {
+  try {
+    Object.keys(localStorage).filter(k => k === '_activeView' || k === '_cardioCaptureToggles' || k.startsWith('_dashMissSkip_') || k.startsWith('coachapp.blockReview.'))
+      .forEach(k => localStorage.removeItem(k))
+  } catch (e) { console.warn('[deleteAccount] could not clear this phone', e?.name) }
+}
+
 async function deleteAccountConfirmed(overlay) {
   const input = document.getElementById('delete-confirm-input')
   const errEl = document.getElementById('delete-confirm-error')
   if (input?.value !== 'DELETE') {
-    if (errEl) errEl.style.display = 'block'
+    if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'You must type DELETE exactly to proceed.' }
     input?.focus()
     return
   }
 
+  // Cancel too: it would only close the box, while the account is being deleted behind it.
+  const buttons = overlay ? [...overlay.querySelectorAll('button')] : []
   const btn = document.getElementById('delete-confirm-btn')
-  if (btn) { btn.disabled = true; btn.textContent = 'Deleting…' }
+  buttons.forEach(b => { b.disabled = true })
+  if (btn) btn.textContent = 'Deleting…'
+  if (errEl) errEl.style.display = 'none'
 
-  const { error } = await db.rpc('delete_current_user')
+  const error = await _requestAccountDeletion().catch(e => ({ code: '', message: String(e) }))
   if (error) {
-    log.error('deleteAccount', 'deletion failed', error)
-    if (btn) { btn.disabled = false; btn.textContent = 'Delete my account' }
-    if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Deletion failed. Please contact support.' }
+    // A fault goes to the owner's list. No signal, and being told no because of a coach, are not faults.
+    if (error.code && !/coach or a client/.test(error.message)) log.quiet('deleteAccount', 'not deleted', error)
+    else log.warn('deleteAccount', 'not deleted', { code: error.code || 'no answer' })
+    buttons.forEach(b => { b.disabled = false })
+    if (btn) btn.textContent = 'Delete my account'
+    if (errEl) { errEl.style.display = 'block'; errEl.innerHTML = _accountNotDeletedHtml(error) }
+    if (!errEl?.isConnected) showToast(errEl?.textContent, 'warn', 8000)      // they went Back while it was running
     return
   }
   overlay?.remove()
   await signOutAndClearDrafts()
+  _forgetPersonOnThisPhone()
   location.reload()
 }

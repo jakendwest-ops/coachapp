@@ -3,9 +3,9 @@
 Old: [archive/roadmap-2026-09-08.md](archive/roadmap-2026-09-08.md) and
 [archive/roadmap-2026-10-05.md](archive/roadmap-2026-10-05.md). Releases: [current-sprint.md](current-sprint.md).
 
-## GDPR consent capture: 5 of 6 steps live, the row still says `deferred`
+## GDPR consent capture: live, the row still says `deferred`
 
-Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh` rule tying them. Left: confirming `delete_current_user()` exists in the database (needs Jake). Only Jake can change the row's status:
+Shipped 2026-08-25: the policy, the consent checkbox and gate, and a `checks.sh` rule tying them. Only Jake can change the row's status:
 [the ledger row](bugs/2026-08-11-gdpr-no-consent-capture-and-no-privacy-policy.md).
 
 ## Solo product review (2026-10-29)
