@@ -502,7 +502,7 @@ if (notesWantAuto) {
 git('tag', '-a', version, tagAt, '-m', `Release ${version}`)
 console.log(`\n  Tagged ${version} at ${tagAt.slice(0, 7)}.`)
 
-// The deploy job has `needs: check` (deploy.yml), so a tag whose GitHub check is red is pushed, announced, and never deploys --
+// The deploy job needs every check job (deploy.yml), so a tag whose GitHub check is red is pushed, announced, and never deploys --
 // v2026.09.12 (2026-10-03): the whole local gate passed, the tag went up, a Node-22-only failure kept GitHub's check red, nothing
 // shipped and nothing said so. So push master FIRST (a branch push cannot deploy, and its check is the full one or proves this code already passed it), wait for that run, and
 // push the tag only if it passed. `gh` missing, signed out, or silent for 20 minutes means "could not confirm": the tag stays LOCAL

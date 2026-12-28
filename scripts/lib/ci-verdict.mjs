@@ -1,6 +1,6 @@
 // Decides, from the workflow runs GitHub reports for ONE commit, whether a release tag may be pushed yet.
 //
-// WHY. deploy.yml's `deploy` job has `needs: check`: a tag whose code-quality job is red is pushed, announced as released, and
+// WHY. deploy.yml's `deploy` job needs every check job: a tag with a red one is pushed, announced as released, and
 // never deploys. That is what happened to v2026.09.12 (2026-10-03): the whole local gate passed, the tag went up, and a
 // Node-22-only failure in a self-test that GitHub runs and the dev machine (Node 24) did not kept the check red -- for two days
 // before the tag, on two earlier pushes nobody looked at. release.mjs now pushes master FIRST (a branch push runs the checks and

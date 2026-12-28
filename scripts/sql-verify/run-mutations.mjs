@@ -4,10 +4,13 @@
 // A new verifier joins the self-test by adding a line to SUITES.
 //
 //   node scripts/sql-verify/run-mutations.mjs     # exit 0 = every breakage, in every suite, was caught
+//     --part 2/4   only the second of four shares (GitHub runs the four side by side: .github/workflows/deploy.yml)
+//     --list       name the breakages that would be tried, and try none
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { asked } from '../lib/share.mjs'
 import { MUTATIONS as SUMMARY } from './coach-client-summary.mutations.mjs'
 import { MUTATIONS as COACH_ID_GUARD } from './clients-coach-id-guard.mutations.mjs'
 import { MUTATIONS as ASSIGN_PROGRAM } from './assign-program.mutations.mjs'
@@ -104,15 +107,18 @@ for (const s of skipped) console.log(`SKIPPED suite "${s.name}": ${s.requires} i
 const ACTIVE = SUITES.filter(s => !skipped.includes(s) && (s.requires || !process.argv.includes('--needs-local-file')))
 if (skipped.length && process.argv.includes('--needs-local-file')) { console.log('ERROR: a suite that only this computer can run was SKIPPED'); process.exit(1) }
 if (!ACTIVE.length) { console.log('ERROR: no mutation suite to run'); process.exit(1) }
-const jobs = ACTIVE.flatMap(s => Object.keys(s.mutations).map(key => ({ verifier: s.verifier, key })))
+const jobs = asked(ACTIVE.flatMap(s => Object.keys(s.mutations).map(key => ({ verifier: s.verifier, key }))), process.argv)
+if (!jobs.length) { console.log('ERROR: no breakage in this share'); process.exit(1) }
+if (process.argv.includes('--list')) { console.log(jobs.map(j => `${j.verifier} ${j.key}`).join('\n')); process.exit(0) }
 const results = []
 const queue = [...jobs]
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) { const j = queue.shift(); results.push(await run(j.verifier, j.key)) } }))
 
 let bad = 0
 for (const s of ACTIVE) {
-  console.log(`\n${s.name}`)
-  for (const key of Object.keys(s.mutations)) {
+  const keys = jobs.filter(j => j.verifier === s.verifier).map(j => j.key)
+  if (keys.length) console.log(`\n${s.name}`)
+  for (const key of keys) {
     const r = results.find(x => x.verifier === s.verifier && x.key === key)
     const failed = (r.out.match(/^  FAIL:/gm) || []).length
     // exit 1 with no "FAIL:" line is a crash (a missing dependency, a syntax error), not a check that caught the breakage

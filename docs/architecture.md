@@ -72,11 +72,12 @@ is covered by `tests-node/pure.test.mjs`, not a browser spec.
 ## CI/CD (`.github/workflows/`)
 
 `deploy.yml`, "Check & Deploy":
-- **`check`** job — runs on every push/PR to `master`: `npm ci`, then `scripts/checks.sh`. On a tag
+- **`check`** job — runs on every push/PR to `master`: `npm ci`, then `scripts/checks.sh`. Beside it, its breakage tests:
+  **`sql-breakages`** (4 shares), **`gate-breakages`**. On a tag
   push, also verifies `docs/releases/<tag>.md` exists before allowing deploy. Code that already passed (a release's notes
   commit, its tag) only gets the secrets scan (`scripts/already-checked.mjs`).
-- **`deploy`** job — needs `check`; fires **only** on a `v*` tag push, so a push to `master` never deploys.
-- It runs no browser tests, and `checks.sh` in FULL mode (with the SQL mutation self-test a local push skips).
+- **`deploy`** job — needs all; fires **only** on a `v*` tag push, so a push to `master` never deploys.
+- It runs no browser tests.
 
 `suite.yml`: the full suite in four parts, a temporary database each, started by `scripts/release.mjs`. Meanwhile the laptop runs
 `scripts/check-live-database.mjs` and what GitHub cannot (`scripts/check-laptop-only.mjs`).

@@ -152,10 +152,10 @@ describe('where the shortcut is used', () => {
     assert.match(yml, /- name: Install dependencies\n {8}if: steps\.passed\.outputs\.base == ''\n/)
     assert.match(yml, /- name: Scan the release notes for secrets\n {8}if: steps\.passed\.outputs\.base != ''\n {8}env:\n {10}BASE: .*\n {8}run: node scripts\/check-secrets\.mjs && node scripts\/check-secrets\.mjs --since "\$BASE"\n/)
     assert.match(yml, /if base=\$\(node scripts\/already-checked\.mjs --github\); then\n(?: {12}.*\n){2} {10}fi\n/)
-    assert.equal(yml.split('GITHUB_OUTPUT').length - 1, 1)
+    assert.equal(yml.split('GITHUB_OUTPUT').length - 1, 3, 'the checks and the two kinds of breakage test each ask for themselves')
     assert.doesNotMatch(yml, /cache: npm/)
     assert.equal(yml.split('run: sh scripts/checks.sh').length - 1, 1)
-    assert.match(yml, /deploy:\n.*\n {4}needs: check\n/)
+    assert.match(yml, /deploy:\n.*\n {4}needs: \[check, sql-breakages, gate-breakages\]\n/)
   })
   test('only GitHub\'s own runs of master count', () => {
     assert.match(read('scripts/already-checked.mjs'), /'--workflow', 'deploy\.yml', '--commit', b, '--branch', 'master', '--event', 'push'/)

@@ -34,6 +34,7 @@ jobs:
   check:
     name: Code quality checks
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }      # never the right to publish: these jobs run other people's packages (npm ci)
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
         with:
@@ -41,7 +42,7 @@ jobs:
 
       # WITHOUT THIS, CI IS RED. checks.sh rules 9f-9k are Node scripts, and 9h imports acorn.
       # The job had no install step, so from the moment acorn became a dependency every CI run failed
-      # with ERR_MODULE_NOT_FOUND and -- because `deploy` has `needs: check` -- nothing deployed.
+      # with ERR_MODULE_NOT_FOUND and -- because `deploy` needs this job -- nothing deployed.
       # Two pushes went out that way on 2026-09-04 before anyone looked at the Actions tab. No user
       # impact only because both were tooling-only commits with no js/ or css/ change in them.
       # The Node major comes from .nvmrc, the ONE place it is written (2026-12-10). It was 22 here and 24 locally until 2026-10-05,
@@ -101,7 +102,75 @@ jobs:
           # would make rule 3 diff against a commit that does not exist; '' makes checks.sh use its
           # own default base instead.
           CB_BASE: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.event.before || '' }}
+          # The two breakage tests are the jobs below. checks.sh leaves them out only when this says so.
+          BREAKAGES_ELSEWHERE: '1'
         run: sh scripts/checks.sh
+
+  # THE BREAKAGE TESTS (2026-12-28). They break each SQL script, and each security check, on purpose and require its test to notice. One after the other inside "Run
+  # checks" they had grown to most of its 31 minutes, and a release gives up waiting after 30. Too slow again: add a share (the list AND the "/4";
+  # tests-node/share.test.mjs holds them together). Each job asks "did this code already pass?" itself, not in a job they all wait for: a job
+  # skipped that way would make GitHub skip the deploy too.
+  sql-breakages:
+    name: Broken SQL is noticed (${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions: { contents: read, actions: read }      # never the right to publish: these jobs run other people's packages (npm ci)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Did this code already pass?
+        id: passed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if base=$(node scripts/already-checked.mjs --github); then
+            echo "Same code as $base, which passed. Only the release notes differ."
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install dependencies
+        if: steps.passed.outputs.base == ''
+        run: npm ci
+      - name: Break it and see
+        if: steps.passed.outputs.base == ''
+        run: node scripts/sql-verify/run-mutations.mjs --part ${{ matrix.part }}/4
+
+  gate-breakages:
+    name: Broken security checks are noticed
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions: { contents: read, actions: read }      # never the right to publish: these jobs run other people's packages (npm ci)
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Did this code already pass?
+        id: passed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if base=$(node scripts/already-checked.mjs --github); then
+            echo "Same code as $base, which passed. Only the release notes differ."
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install dependencies
+        if: steps.passed.outputs.base == ''
+        run: npm ci
+      - name: Break it and see
+        if: steps.passed.outputs.base == ''
+        run: node scripts/mutate-gates.mjs
 
   # NO BROWSER TESTS IN CI, since 2026-09-27 (Jake's decision, docs/decisions.md). An `e2e` job used to
   # run runner.spec.js + solo-account.spec.js here — the SAME two files the local pre-push hook then ran
@@ -113,7 +182,7 @@ jobs:
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: check
+    needs: [check, sql-breakages, gate-breakages]
     # TAGS ONLY, as of 2026-09-05. A push to master runs the checks and stops here; it does not ship.
     # To deploy, create a release tag with scripts/release.mjs and push it.
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'

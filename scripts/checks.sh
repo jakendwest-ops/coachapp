@@ -8,7 +8,7 @@
 #     SQL mutation self-test (45 s). Measured the same day: ~7 min per push -> 51 s (about 4.5 min by 2026-12-23). A push no longer deploys (only a
 #     release tag does), and both skipped steps still run before anything ships.
 #   FULL (CI=true, i.e. GitHub Actions, and scripts/release.mjs without --push or with --laptop; or CHECKS_FULL=1 by hand): everything, including the
-#     mutation self-tests. `release.mjs --push` runs FAST here, FULL on GitHub, and here what GitHub cannot (scripts/check-laptop-only.mjs). The browser tests then run as the FULL suite inside release.mjs.
+#     mutation self-tests (on GitHub two of them are jobs of their own beside this script: deploy.yml). `release.mjs --push` runs FAST here, FULL on GitHub, and here what GitHub cannot (scripts/check-laptop-only.mjs). The browser tests then run as the FULL suite inside release.mjs.
 #   CHECKS_SMOKE=1 puts the 2-spec browser smoke run back into a local push, for a push you want browser-checked.
 # Git's hook variables (GIT_DIR and friends) are dropped for everything below. Pushing from a linked worktree, they point at the REAL repo, and a
 # self-test's `git init` in a temp folder re-initialised that instead: core.bare=true, git unusable in the main folder (2026-10-29, 2026-12-23).
@@ -617,7 +617,12 @@ echo "Verifying SQL migrations locally (PGlite)..."
 # The mutation self-test is FULL-mode only (45 s measured 2026-09-27, the biggest static step): it proves the verifiers
 # CAN fail, which only changes when a verifier or its script changes. CI and release.mjs still run it. The verifiers
 # themselves (a few seconds each) run on every push, below.
-if [ "$FULL" = "1" ]; then
+# On GitHub both breakage tests (this one and the next) run on computers of their own, side by side (deploy.yml, which sets BREAKAGES_ELSEWHERE; the deploy waits
+# for all of them): in here they were most of its 31 minutes on 2026-12-28. Only believed on GitHub.
+if [ "${GITHUB_ACTIONS}" != "true" ]; then BREAKAGES_ELSEWHERE=0; fi
+if [ "${BREAKAGES_ELSEWHERE}" = "1" ]; then
+  echo "  [elsewhere] SQL mutation self-test -- the 'Broken SQL is noticed' jobs of this run"
+elif [ "$FULL" = "1" ]; then
   if ! node scripts/sql-verify/run-mutations.mjs > /dev/null 2>&1; then
     node scripts/sql-verify/run-mutations.mjs 2>&1 | sed "s/^/    /"
     fail "the SQL verifier's mutation self-test FAILED -- a breakage went uncaught, so its checks can no longer be trusted. Fix it before relying on the result below."
@@ -627,7 +632,9 @@ else
 fi
 # The same proof for the five security gates (rules 9a, 2, 9u, 9v, 9w): scripts/mutate-gates.mjs removes each listed safeguard from a COPY of a gate and
 # requires the gate's own self-test to go red (about 3.5 min, four at a time). FULL-mode only, like the SQL one above: it changes only when a gate or its self-test does.
-if [ "$FULL" = "1" ]; then
+if [ "${BREAKAGES_ELSEWHERE}" = "1" ]; then
+  echo "  [elsewhere] security-gate mutation self-test -- the 'Broken security checks are noticed' job of this run"
+elif [ "$FULL" = "1" ]; then
   if ! node scripts/mutate-gates.mjs > /dev/null 2>&1; then
     node scripts/mutate-gates.mjs 2>&1 | grep -E "MISSED|ERROR|BASELINE|mutations caught" | sed "s/^/    /"
     fail "the security gates' mutation self-test FAILED -- a safeguard can be removed without its self-test noticing (or a mutation went stale). See the lines above."
@@ -730,6 +737,10 @@ fi
 if ! node scripts/sql-verify/merge-lift-names.verify.mjs > /dev/null 2>&1; then
   node scripts/sql-verify/merge-lift-names.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
   fail "scripts/add-merge-lift-names-2026-11-02.sql no longer passes its local verification -- see the lines above."
+fi
+if ! node scripts/sql-verify/event-workout-link.verify.mjs > /dev/null 2>&1; then
+  node scripts/sql-verify/event-workout-link.verify.mjs 2>&1 | grep -E "FAIL|checks passed|Error" | sed "s/^/    /"
+  fail "scripts/add-event-workout-link-2026-11-16.sql no longer passes its local verification -- see the lines above."
 fi
 # -- 9n. A read of a table that grows with use must be bounded, or say why it need not be --
 # The API returns at most 200 rows per response and says NOTHING when it cuts a list short (measured 2026-09-20: 200 rows
