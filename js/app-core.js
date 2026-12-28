@@ -909,8 +909,9 @@ async function _saveWeeklyTarget(n) {
   const { data, error } = await db.from('profiles').update({ weekly_session_target: n }).eq('id', currentUser.id).select('weekly_session_target')
   if (error) return error
   if (!data?.length) return { code: 'NO_ROW', message: 'no profile row was updated' }
-  window._weeklyTarget = n
-  /** @type {any} */ (window)._weeklyTargetFailed = false
+  const w = /** @type {any} */ (window)
+  w._weeklyTarget = n
+  w._weeklyTargetFailed = false
   return null
 }
 

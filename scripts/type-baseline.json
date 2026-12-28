@@ -1,7 +1,7 @@
 {
   "_why": "tsc errors per js/ file; may only fall. See scripts/check-types.mjs.",
   "counts": {
-    "js/app-core.js": 66,
+    "js/app-core.js": 65,
     "js/starter-content.js": 1,
     "js/app-dashboard.js": 32,
     "js/app-programs.js": 188,

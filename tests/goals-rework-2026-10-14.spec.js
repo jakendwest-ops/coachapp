@@ -255,7 +255,7 @@ test.describe('Goals list (2026-10-14)', () => {
   test('a failed read is a message, not an empty list', async ({ page }) => {
     await soloView(page)
     await setup(page, { fail: { 'goals.select': true } })
-    await expect(tab(page)).toContainText('E2E refused goals.select')
+    await expect(tab(page)).toContainText("Couldn't load the goalsCheck your connection and try again.")
     await expect(tab(page).locator('.gl-card')).toHaveCount(0)
   })
 })
