@@ -76,6 +76,8 @@ const GLOBALS = new Set([
   // third-party globals loaded by <script> in index.html, not by js/
   'supabase', 'Chart'
 ])
+// window.event, the click an inline onclick="" is answering: read before the first await in these two places only. Anywhere else a bare `event` is a slip.
+const ALLOWED_IN = { event: ['js/app-records.js', 'js/app-settings.js'] }
 
 const files = scriptOrder()
 const order = new Map(files.map((f, i) => [f, i]))
@@ -229,7 +231,7 @@ const backward = []
 for (const f of files) {
   const { bindings, refs, shielded } = parsed.get(f)
   for (const [name, line] of refs) {
-    if (bindings.has(name) || GLOBALS.has(name)) continue
+    if (bindings.has(name) || GLOBALS.has(name) || ALLOWED_IN[name]?.includes(f)) continue
     if (!globallyDeclared.has(name)) { undeclared.push({ f, line, name }); continue }
     for (const [g, p] of parsed) {
       if (order.get(g) <= order.get(f)) continue          // declared in this file or an earlier one
@@ -276,9 +278,9 @@ if (undeclared.length) {
 // readBaseline VALIDATES rather than just parsing. `Number(env ?? 6)` was the first version, and both
 // comparisons below are false against NaN, so neither the refusal nor the lower-the-baseline note
 // fired -- it printed "(baseline NaN)" and exited 0. See scripts/lib/baseline.mjs.
-// 2026-12-28: 6 -> 9 when app-runner.js and app-workouts.js were split. The same reads were inside one file before, where this check does not look. None can run while the page
+// 2026-12-28: 6 -> 12 when the three biggest files were split. The same reads were inside one file before, where this check does not look. None can run while the page
 // is still loading: tests-node/file-layout.test.mjs loads the files one by one and fires every listener after each.
-const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 9)
+const BACKWARD_BASELINE = readBaseline('REFS_BACKWARD_BASELINE', 12)
 if (backward.length > BACKWARD_BASELINE) {
   console.log('')
   console.log(`  ${backward.length} backward const/let reads, baseline is ${BACKWARD_BASELINE}. A backward read works only`)

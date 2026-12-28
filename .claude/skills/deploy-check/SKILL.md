@@ -12,7 +12,7 @@ Do not skip items — these categories were chosen because they have caused real
 
 ## 1. Cache bust
 
-Check `C:\Users\jaken\coachapp\index.html` — find **every** `<script src="js/*.js?v=N">` line. There are **9 modules** (app-core, app-dashboard, app-programs, app-clients, app-calendar-goals, app-workouts, app-runner, app-progress, **starter-content**). Do NOT glob `app-*.js` — `starter-content.js` doesn't match it. There is no single `app.js`; each module has its own independent `?v=N`.
+Check `C:\Users\jaken\coachapp\index.html` — find **every** `<script src="js/*.js?v=N">` line. The list of modules is `ls js/*.js`. Do NOT glob `app-*.js` — `starter-content.js` doesn't match it. There is no single `app.js`; each module has its own independent `?v=N`.
 Cross-reference each module changed in this deploy against its own version tag.
 
 - ✅ PASS if every module changed since the last deploy had its own `?v=N` bumped in the same commit

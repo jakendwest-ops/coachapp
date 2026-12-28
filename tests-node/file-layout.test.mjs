@@ -26,6 +26,16 @@ describe('half-loaded: the page is usable between two script files', () => {
   })
 })
 
+describe('the app starts only when every file is there', () => {
+  // What starts it: the sign-in listener, and opening a form or the kept copy straight from the page load.
+  const START = [/^\s*db\.auth\.onAuthStateChange\(/m, /^\s+try \{ showInviteForm\(\) \}/m, /^\s+if \(navigator\.onLine === false\) _openWithoutAccount\(\)/m]
+  test('the start-up code is in app-boot.js, which index.html loads last', () => {
+    const files = appSource.files()
+    assert.equal(files.at(-1), 'js/app-boot.js')
+    for (const re of START) assert.deepEqual(files.filter(f => re.test(appSource.read(f))), ['js/app-boot.js'], String(re))
+  })
+})
+
 describe('the source helper the other tests rely on', () => {
   test('it finds the one file a function lives in, and refuses to guess', () => {
     assert.equal(appSource.fileOf('saveRunnerSession'), 'js/app-runner-finish.js')

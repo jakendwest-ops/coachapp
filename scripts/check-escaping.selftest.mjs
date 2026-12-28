@@ -127,12 +127,13 @@ for (const [name, src, code, says] of cli) {
 }
 rmSync(dir, { recursive: true, force: true })
 
-// The real app with every escaper taken out: each module has to go red.
+// The real app with every escaper taken out: each module that has one has to go red (app-boot.js puts no HTML on the page).
 const [files, pages] = loadApp()
 const bare = files.map(f => ({ name: f.name, text: f.text.replace(/(?<!function )\bescape(Html|Attr)(?=\()/g, '') }))
 const red = new Set(analyse(bare, pages).findings.map(f => f.file))
-const quiet = files.map(f => f.name).filter(n => /\/app-/.test(n) && !red.has(n))
-if (!red.size || quiet.length) wrong(`with every escaper removed from js/ these modules still look clean: ${quiet.join(', ') || 'all of them'}`)
+const uses = files.filter((f, i) => f.text !== bare[i].text).map(f => f.name)
+const quiet = uses.filter(n => !red.has(n))
+if (uses.length < files.length - 2 || quiet.length) wrong(`with every escaper removed from js/ these modules still look clean: ${quiet.join(', ') || 'all of them'}`)
 
 const blocks = CASES.filter(c => c[0] === 'BLOCK').length
 if (!blocks || blocks === CASES.length) wrong('one-sided: there must be both BLOCK and PASS cases')

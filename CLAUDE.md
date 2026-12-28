@@ -40,20 +40,19 @@ Live: https://jakendwest-ops.github.io/coachapp
   SQL goes live, run it on `coachapp-test` too and update GitHub's copy: `scripts/make-temp-db-load.mjs`. Solo-view specs use `soloReady()`
   (`tests/helpers.js`); a throwaway probe runs with `-c playwright.probe.config.js`.
 
-## The 9 modules (`js/`)
+## The 19 modules (`js/`)
 
-Each has its own `?v=N` on its `<script>` tag in `index.html`; the pre-commit hook bumps it for any changed module. Full map:
-`docs/architecture.md`.
+Each has its own `?v=N` in `index.html` (the pre-commit hook bumps it). They share one scope and load in a fixed order: app-core first, app-boot last. The order and full map: `docs/architecture.md`.
 
 - **app-core** — auth, app shell, routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`, the `db` client, `_getCurrentClientId`).
-- **app-dashboard** — the three role dashboards (coach / client / solo).
-- **app-clients** — client list + profile tabs; weight / check-in forms.
-- **app-programs** — programmes, phases, periodization, assign & clone to clients, client-programme views.
-- **app-calendar-goals** — calendar and goals.
-- **app-workouts** — workout templates / library, the template editor, session-detail drawer.
-- **app-runner** — the in-gym workout logger (strength table, rest timer, session autosave).
-- **app-progress** — My Progress (body weight, personal bests, cardio, charts).
-- **starter-content** — new-coach first-login seed (~40 exercises + a sample workout + a sample programme).
+- **starter-content** — new-coach first-login seed. **app-dashboard** — the three role dashboards. **app-clients** — client list + profile tabs.
+- **app-programs** — programmes, phases, periodization, assign & clone. **app-calendar-goals** — calendar and goals.
+- **Workouts:** app-your-workouts (client tab, solo's own, `_runner`), app-workouts (pages, workout page), app-workout-save (picker, save, copies),
+  app-exercise-sheet (one exercise's sets).
+- **In-gym logger:** app-runner-timers (sounds, rest), app-runner (set table, autosave), app-runner-finish (finish, save), app-session-log (by hand, past sessions).
+- **Progress:** app-stats (trends, charts), app-records (bests, 1RMs, weight page), app-progress (My Progress), app-settings, app-boot (start-up).
+
+A test that reads this code as text asks `scripts/lib/app-source.cjs` for a function, never a file name.
 
 ## Session startup
 

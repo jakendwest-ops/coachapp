@@ -23,7 +23,7 @@ zero, to `docs/bugs/2026-08-22-error-rate-and-the-rule-corpus.md`. Do not close 
 
 ## Step 2 — Cache bust
 
-`ls js/*.js` (9 modules; `starter-content.js` does not match `app-*`) and
+`ls js/*.js` (`starter-content.js` does not match `app-*`) and
 `grep -oE 'js/[a-z-]+\.js\?v=[0-9]+' index.html`. Every module changed this session must have its own `?v=` raised
 (the pre-commit hook does it; confirm). Flag any miss to Jake.
 

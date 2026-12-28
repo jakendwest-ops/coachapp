@@ -13,24 +13,31 @@ made, and [technical-debt.md](technical-debt.md) for known gaps in this layer.
 - No ESLint, Prettier, Babel, Webpack, Vite, or `tsconfig.json` exist anywhere in the repo (verified
   by direct search) — matches the "no build step" constraint exactly.
 
-## The 9 modules (`js/`, largest first)
+## The 19 modules (`js/`, in load order)
 
-Each has its own `?v=N` cache-bust query string on its `<script>` tag in `index.html`. Sizes: `wc -l js/*.js` (not copied here; they drift).
+Plain scripts sharing one scope, loaded in this order; app-core first, app-boot last ([why](superpowers/plans/2026-12-28-split-the-biggest-files.md)). Each has its own `?v=N` in `index.html`.
 
 | Module | Responsibility |
 |---|---|
-| app-workouts | Workout templates/library, editor (RPC Save; "Update all copies" is a second RPC, all copies or none), session drawer |
-| app-runner | In-gym logger: strength table + wizard, rest timer, session autosave/resume; per-set effort (RPE/RIR) and a live top-set e1RM that backoff sets target |
-| app-progress | Body weight, personal bests, cardio, charts, and Settings. "Progress photos" was code-removed; its bucket remains, empty (0 objects, 2026-12-11) |
-| app-programs | Programmes, phases, periodization, assign/clone to clients; heaviest raw-query module, with its own ownership-anchor verification |
-| app-core | Auth, app shell/routing, shared helpers (`escapeHtml`/`escapeAttr`/`mountModal`), the `db` client, role + client-record resolution, consent versioning |
-| app-calendar-goals | Calendar (maps assigned programmes onto real dates) and goals |
-| app-dashboard | The three role dashboards (coach/client/solo), including fetch-failure-visibility banners and the owner's "problems recorded" line |
+| app-core | Auth, app shell/routing, shared helpers (`escapeHtml`/`mountModal`), the `db` client, role + client-record resolution, consent |
+| starter-content | New-coach first-login seed data |
+| app-dashboard | The coach, client and solo dashboards, with load-failure banners |
+| app-programs | Programmes, phases, periodization, assign/clone to clients |
 | app-clients | Client list + profile tabs; weight/check-in forms |
-| starter-content | New-coach first-login seed data (~40 exercises + sample workout + programme) |
-
-`app-core` is the shared foundation every other module depends on for auth, escaping, and role/client-id resolution. The four
-largest modules are also where open-bug themes concentrate — see [technical-debt.md](technical-debt.md).
+| app-calendar-goals | Calendar (assigned programmes on real dates) and goals |
+| app-your-workouts | Client workouts tab, the solo account's own workouts, `_runner` |
+| app-workouts | Workouts page, exercise library, workout page, supersets, session drawer |
+| app-workout-save | Exercise picker, Save (one RPC), "Update all copies" (another: all or none) |
+| app-exercise-sheet | Editing one exercise: sets, strength and cardio forms |
+| app-runner-timers | The logger's sounds, clocks and rest |
+| app-runner | In-gym logger: set table, last time, autosave/resume, the retry-safe save |
+| app-runner-finish | Cardio capture, supersets, finish screen, saving a session |
+| app-session-log | Logging by hand; opening a past session |
+| app-stats | Exercise stats, trends, per-program comparison, the house chart |
+| app-records | Personal bests, 1RMs, performance records, the weight page, sending a client's invite |
+| app-progress | My Progress: tabs, sessions, body weight |
+| app-settings | Settings, feedback, data download, deleting an account |
+| app-boot | Accepting an invite, passwords; starts the app |
 
 **Navigation (2026-12-05):** an opened plan or workout, Train's History and a session opened from it push `#page/plan-<id>` (`_subViewEnter`), so Back steps out one level; a late
 paint checks `_subViewIsCurrent`. `#app-shell` is `inert` while the runner is up.

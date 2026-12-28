@@ -15,6 +15,10 @@
     "js/app-runner-timers.js": 8,
     "js/app-runner-finish.js": 37,
     "js/app-session-log.js": 39,
-    "js/app-progress.js": 192
+    "js/app-progress.js": 27,
+    "js/app-stats.js": 38,
+    "js/app-records.js": 64,
+    "js/app-settings.js": 43,
+    "js/app-boot.js": 18
   }
 }

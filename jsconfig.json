@@ -30,6 +30,10 @@
     "js/app-runner.js",
     "js/app-runner-finish.js",
     "js/app-session-log.js",
-    "js/app-progress.js"
+    "js/app-stats.js",
+    "js/app-records.js",
+    "js/app-progress.js",
+    "js/app-settings.js",
+    "js/app-boot.js"
   ]
 }
