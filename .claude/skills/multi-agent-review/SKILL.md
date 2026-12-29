@@ -18,7 +18,14 @@ Two modes:
 
 ## Step 0 — Establish scope
 
-**Diff mode:** capture the exact diff under review.
+**Diff mode, reviewing before the commit: stage the change and raise the version numbers FIRST** (2026-12-29).
+```bash
+cd "C:/Users/jaken/coachapp" && node scripts/bump-versions.mjs   # after `git add` of exactly what is under review
+```
+The pre-commit hook runs the same tool. Run it only there and `index.html` changes after the review, so the committed code is not
+the code that was recorded, and `release.mjs` rightly refuses (v2026.12.18 stopped on this). Run here, the hook finds nothing left to raise.
+
+**Then** capture the exact diff under review.
 ```
 cd C:\Users\jaken\coachapp && git diff HEAD   # or git diff <last-pushed>..HEAD
 ```
@@ -109,8 +116,10 @@ HEAD is exactly that code, so reviewing before the commit no longer fails the re
 - It **refuses** while anything under the code paths is unstaged or untracked — then it is ambiguous which
   code the review saw (another session's work in progress, say). Stage exactly what was reviewed, or skip it.
 - **Never after a full-file review** — that covers a few files, not the tree.
-- If you fix review findings afterwards the fingerprint no longer matches: correct — re-record after the
-  fixes are re-verified and staged.
+- If you fix review findings afterwards the fingerprint no longer matches: correct. Stage the fixes, run
+  `node scripts/bump-versions.mjs` again (a fix can touch a file the change had not), re-verify, then re-record.
+- After the commit, `node scripts/lib/review-fingerprint.mjs` must say MATCH. If it does not, look at what differs; never
+  re-record just to make it match.
 
 `hooks/guardrails.mjs` **blocks `git commit`** when the staged diff touches ownership/RLS scoping
 (`_verifyX`, `coach_id`, `client_id`, `auth.uid`, `create policy`) and no review has run this session.
