@@ -3,7 +3,7 @@ id: 2026-11-08-periodisation-workflow-needs-a-rethink
 status: open
 priority: medium
 reported: 2026-11-08
-status_detail: "open - REPORTED by Jake 2026-11-08 in the training plan page mock-up (note on where Add periodisation goes): 'a separate job: need to improve the logic and workflow for how periodisation works and how it is implemented'. Not scoped yet. The plan page build only moves the button into the phase's ⋯ menu."
+status_detail: "PARKED by Jake 2026-12-29 (skip it for now); the prototype and its four questions stay as they are. open - REPORTED by Jake 2026-11-08 in the training plan page mock-up (note on where Add periodisation goes): 'a separate job: need to improve the logic and workflow for how periodisation works and how it is implemented'. Not scoped yet. The plan page build only moves the button into the phase's ⋯ menu."
 closing_conditions: "Jake approves a prototype of the reworked periodisation workflow, it ships, and he confirms it on his phone."
 ---
 

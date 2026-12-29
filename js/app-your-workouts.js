@@ -120,7 +120,7 @@ let _runner = null
 
 // What one template exercise says on every screen that lists a workout's exercises: its set count ("4 sets") and its prescription ("8–10 reps · 60kg"; '' when there is none).
 // Both are plain text: escape them where they are drawn. metric_type is the source of truth: exercise_type alone cannot tell an interval block from real cardio.
-// A workout saved from a past session has no written-out sets (no sets_json): its count is then `sets`, for an interval exercise too, so EVERY query that feeds
+// A workout saved from a past session can have no written-out sets (no sets_json; until 2026-12-29 it never had any): its count is then `sets`, for an interval exercise too, so EVERY query that feeds
 // this must select `sets`. Until 2026-12-25 three of the four copies of this rule did not know that, and the plan, the calendar and the builder said "0 sets".
 /** @param {any} ex */
 function _exerciseLine(ex) {
@@ -353,14 +353,100 @@ async function copyWorkout(templateId) {
 }
 guardReentry('copyWorkout')      // a second tap while the first is saving would make two copies
 
-// A past session becomes a saved workout: its exercises (and how many sets each had), no reps or weights, opened in the editor to change.
+// ─── A session's sets as a workout's planned sets (Jake, 2026-12-29: a saved workout keeps what you did) ────────────────────────────────────────────────────────────────
+// One rule for both ways in: "Save as a workout" (the logger still holds the plan) and a past session (only what was logged). Pure: tests-node/workout-from-session.test.mjs.
+//   kind = _exerciseKind ('cardio' comes in as 'interval', the only cardio the sheet edits); plan = the sets_json it was done from, or null; done = the finished sets, each { at: its row in the plan, reps: [], secs, metres, cal }.
+// What was set up stays (rest, effort, tempo, targets, a planned weight, an interval block whole). Reps and hold times become what was done; cardio keeps its target and takes
+// what was done only when it had none. The weight LIFTED is never written: the logger already shows last time's in grey.
+/** @param {string} kind @param {any[]|null} plan @param {any[]} done @returns {{ sets: number, sets_json: any[]|null }} */
+function _workoutSetsFromDone(kind, plan, done) {
+  const from = Array.isArray(plan) && plan.length ? plan : null
+  const copy = o => JSON.parse(JSON.stringify(o || {}))
+  if (kind === 'interval') {
+    const only = done.length === 1 ? done[0] : null      // several rounds with no plan: the history does not say how they were spaced, so that is set up again
+    const b = from ? copy(from[0]) : null
+    if (!b && !(only && (only.secs || only.metres || only.cal))) return { sets: done.length || 3, sets_json: null }
+    const block = b || { sets: 1, cycles: 1, countdownSecs: 5 }
+    const measure = _blockWorkMeasure(block)
+    // The sheet opens cardio on one 0:30 effort: left like that, nobody chose it, so it is no target (review, 2026-12-29).
+    const untouched = measure === 'time' && Number(block.workSecs) === 30 && _isSteadyIntervalBlock(block)
+    if (only && (untouched || !(Number(measure === 'calories' ? block.workCalories : measure === 'distance' ? block.workDistanceM : block.workSecs) > 0))) {
+      const by = measure === 'calories' && only.cal ? 'calories' : measure === 'distance' && only.metres ? 'distance' : only.secs ? 'time' : only.metres ? 'distance' : only.cal ? 'calories' : null
+      if (by) Object.assign(block, { isDistanceBased: by === 'distance', isCalorieBased: by === 'calories' }, by === 'time' ? { workSecs: only.secs } : by === 'distance' ? { workDistanceM: only.metres } : { workCalories: only.cal })
+    }
+    return { sets: 1, sets_json: [block] }
+  }
+  const out = done.map((d, i) => {
+    const s = copy(from ? from[d.at] ?? from[from.length - 1] : null)      // a set added in the session follows the last planned one
+    if (i && s.isTopSet) s.isTopSet = false
+    // Set 1 was skipped or deleted, so this one is now the set the others are worked out from: it cannot be a % of itself.
+    if (!i && _isTopSetBasis(s.intensityBasis)) Object.assign(s, { intensityMin: null, intensityMax: null, intensityBasis: 'stored' })
+    if (kind === 'timed_hold') {
+      s.timed = true
+      if (d.secs) { s.duration = fmtClock(d.secs); delete s.repsMin; delete s.repsMax }      // an old row kept its seconds in repsMin
+      return s
+    }
+    if (kind === 'unilateral') s.unilateral = true
+    const reps = d.reps.map(r => parseInt(r, 10)).filter(r => r > 0)
+    if (reps.length) {
+      const lo = Math.min(...reps), hi = Math.max(...reps)      // two sides that differ read as a range, 8–9
+      s.repsMin = String(lo)
+      if (hi > lo) s.repsMax = String(hi); else delete s.repsMax
+    }
+    return s
+  })
+  // Optional sets come last (the sheet says "Set 4 is optional" by counting): one with a set to do after it is a set to do, and so is every one when nothing else is left.
+  const lastToDo = out.reduce((n, s, i) => (s.optional ? n : i), -1)
+  out.forEach((s, i) => { if (s.optional && (i < lastToDo || lastToDo < 0)) s.optional = false })
+  return { sets: out.length || 3, sets_json: out.some(s => Object.keys(s).length) ? out : null }
+}
+
+// The logger's finished sets of one exercise, as _workoutSetsFromDone reads them. Unticked rows are not in loggedSets, so each one's place in the plan comes from the table.
+// Warm-ups and cool-downs are not part of the workout; a session of nothing else still counts them as sets, but their time is not a target.
+/** @param {any} ex */
+function _doneFromRunner(ex) {
+  const rows = ex.tableRows ? ex.tableRows.flatMap((r, i) => (r.done ? [i] : [])) : []
+  const all = ex.loggedSets.map((s, i) => ({ ...s, at: rows[i] ?? i })), work = _countableSets(all)
+  return (work.length ? work : all).map(s => ({ at: s.at, reps: [s.leftReps, s.rightReps, s.reps], ...(work.length ? { secs: parseDuration(s.duration) || 0, metres: Math.round(_cardioDistanceM(s)), cal: parseInt(s.calories, 10) || 0 } : { secs: 0, metres: 0, cal: 0 }) }))
+}
+
+// The same from the database's rows. A per-side set is two rows (left, right) with one set number: one set here.
+/** @param {any[]} rows */
+function _doneFromLog(rows) {
+  const all = [...(rows || [])].sort((a, b) => (a.set_number || 0) - (b.set_number || 0)), work = _countableSets(all)
+  const sets = [], byNumber = new Map()
+  for (const r of work.length ? work : all) {
+    const pair = r.side ? byNumber.get(r.set_number) : null
+    if (pair) { pair.reps.push(r.reps_achieved); continue }
+    const d = { at: sets.length, reps: [r.reps_achieved], secs: (work.length && r.duration_seconds) || 0, metres: (work.length && r.distance_m) || 0, cal: (work.length && r.calories) || 0 }
+    if (r.side) byNumber.set(r.set_number, d)
+    sets.push(d)
+  }
+  return sets
+}
+
+// What kind of exercise a logged one was. Old rows were stored as a plain lift whatever they were: their sides, or a time and no reps, give them away. Plain cardio is the
+// interval kind now: the sheet opens it as a block and reads nothing else.
+/** @param {any} e a workout_log_exercises row with its sets */
+function _kindOfLogged(e) {
+  const kind = _exerciseKind(e), sets = e.workout_log_sets || []
+  if (kind === 'cardio') return 'interval'
+  if (kind !== 'weight_reps') return kind
+  if (sets.some(r => r.side)) return 'unilateral'
+  return sets.length && sets.every(r => r.duration_seconds > 0 && !r.reps_achieved) ? 'timed_hold' : kind
+}
+
+// A past session becomes a saved workout: its exercises with the reps, hold times and cardio that were logged (no weights), opened in the editor to change.
 async function createWorkoutFromPastSession(clientId, logId) {
   if (!_wkIsOwnClient(clientId)) { log.warn('createWorkoutFromPastSession', 'refused: client id is not the account record'); return }
-  const { data: past, error } = await db.from('workout_logs').select('id, name, workout_log_exercises(exercise_id, exercise_name, exercise_type, metric_type, order_index, workout_log_sets(id))').eq('id', logId).eq('client_id', clientId).maybeSingle()
+  const { data: past, error } = await db.from('workout_logs').select('id, name, workout_log_exercises(exercise_id, exercise_name, exercise_type, metric_type, order_index, workout_log_sets(set_number, side, phase, reps_achieved, duration_seconds, distance_m, calories))').eq('id', logId).eq('client_id', clientId).maybeSingle()
   if (error || !past) { log.error('createWorkoutFromPastSession', 'fetch failed', error || { found: false }); showToast('Could not open that session. Try again.', 'error'); return }
   const exs = [...(past.workout_log_exercises || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
   if (!exs.length) { showToast('That session has no exercises to copy.', 'warn'); return }
-  const rows = exs.map((e, i) => ({ exercise_id: e.exercise_id || null, exercise_name: e.exercise_name, exercise_type: e.exercise_type || 'strength', metric_type: e.metric_type || 'weight_reps', order_index: i, sets: e.workout_log_sets?.length || 3, sets_json: null }))
+  const rows = exs.map((e, i) => {
+    const kind = _kindOfLogged(e)
+    return { exercise_id: e.exercise_id || null, exercise_name: e.exercise_name, exercise_type: _deriveFromMetricType(kind).exercise_type, metric_type: kind, order_index: i, ..._workoutSetsFromDone(kind, null, _doneFromLog(e.workout_log_sets)) }
+  })
   const made = await _createPersonalWorkout(past.name || 'Workout', rows)
   if (!made.id) { showToast('Could not save that workout. Try again.', 'error'); return }
   closeModal('cw-modal')

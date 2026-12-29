@@ -10,7 +10,7 @@ Tag-gated releases, not sprints (`scripts/release.mjs`).
 
 ## In flight
 
-Jake's answers needed: periodisation prototype, ⋯ menu rule, Workouts page, exercise editor.
+Built: a saved workout keeps what was done. Needs Jake: ⋯ menu rule, Workouts page, exercise editor.
 On Jake's phone: superset rests (v2026.12.8, [row](bugs/2026-07-29-supersets-redesign-and-separately-wod-circuit-training.md)) and Save as one request (v2026.12.9, [row](bugs/2026-12-12-saving-a-workout-and-opening-workouts-feel-slow.md)).
 Waiting on Jake: the calories-on-Progress phone check ([row](bugs/2026-12-01-cardio-cannot-build-or-log-calories-for-time.md)), v2026.12.4-5 (the logger), his Sound check log, the `fixed-awaiting-jake` [bugs/](bugs/). Coach screens parked (2026-11-17).
 

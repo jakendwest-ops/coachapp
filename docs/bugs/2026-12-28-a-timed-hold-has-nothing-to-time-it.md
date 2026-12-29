@@ -27,6 +27,6 @@ the buttons could be off a sideways screen; the finish screen never showed a hol
 A second look at those fixes found more, also fixed: a per-side lift's ✓ saved no weight when its grey weight was left (it now takes it, as other types do); a weight left
 over from another type stopped the copy-down on bodyweight lifts; a held time corrected by hand stopped counting as held.
 
-**Not built:** "Save as a workout" still keeps no times for a hold (it keeps reps only, for lifts only); left and right sides (there is no "timed, per side" type), pause, going on past the target. "Fill from last time" still leaves holds out.
+**Not built:** "Save as a workout" kept no times for a hold (built 2026-12-29, [row](2026-12-29-a-saved-workout-loses-what-was-done.md)); left and right sides (there is no "timed, per side" type), pause, going on past the target. "Fill from last time" still leaves holds out.
 
 **Closes when:** see `closing_conditions`.

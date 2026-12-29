@@ -1070,7 +1070,7 @@ const _ownRunner = () => !!_runner && !!window._soloClientId && _runner.clientId
 
 // "Save as a workout" (Jake, 2026-10-12): offered on the finish screen and only when tapped, never automatically. Creates the person's own personal workout (the
 // same shape saveNewTemplate writes: coach_id = their own id, is_personal, no program) from the session's exercises, so it appears in Your workouts. The two writes
-// (the workout, then its exercises) are _createPersonalWorkout's, shared with a past session becoming a workout (app-workouts.js): it removes the empty workout again
+// (the workout, then its exercises) are _createPersonalWorkout's, shared with a past session becoming a workout (app-your-workouts.js): it removes the empty workout again
 // if the exercises fail, and hands back its id if even that fails so a retry reuses it.
 async function saveRunnerAsWorkout() {
   if (!_ownRunner() || _runner._savedWorkoutId) return
@@ -1080,15 +1080,10 @@ async function saveRunnerAsWorkout() {
   const btn = document.getElementById('rf-save-template')
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…' }
   const reset = () => { if (btn) { btn.disabled = false; btn.textContent = 'Save as a workout' } }
-  const rows = exs.map((e, i) => {
-    const work = _countableSets(e.loggedSets)      // warm-ups and cool-downs are not part of the workout; a session of nothing else keeps them
-    const sets = work.length ? work : e.loggedSets
-    return {
-      exercise_id: e.exerciseId || null, exercise_name: e.name, exercise_type: e.type || 'strength', metric_type: e.metricType || 'weight_reps', order_index: i,
-      sets: sets.length,
-      sets_json: (e.metricType || 'weight_reps') === 'weight_reps' ? sets.map(s => ({ repsMin: _hasNumVal(s.reps) ? String(s.reps) : '' })) : null
-    }
-  })
+  const rows = exs.map((e, i) => ({
+    exercise_id: e.exerciseId || null, exercise_name: e.name, exercise_type: e.type || 'strength', metric_type: e.metricType || 'weight_reps', order_index: i, notes: e.notes || null,
+    ..._workoutSetsFromDone(_exMetricType(e), e.sets_json, _doneFromRunner(e))      // what was set up, with the reps and times that were done (app-your-workouts.js)
+  }))
   // An empty workout a failed earlier try could not remove (the connection dropping between its two writes) is reused, not duplicated.
   const made = await _createPersonalWorkout(name, rows, { reuseId: _runner._orphanWorkoutId || null })
   if (!made.id) {

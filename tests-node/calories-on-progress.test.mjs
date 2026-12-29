@@ -461,7 +461,6 @@ describe('every read of workout_log_sets names `calories`, or is on the by-desig
     appSource.fileOf('fetchRunnerLastSession') + '|set_number, weight_kg, reps_achieved, height_cm, distance_m, effort_value, effort_type, phase',
     appSource.fileOf('_prBaseline') + '|weight_kg, workout_log_exercises!inner(workout_logs!inner(client_id, date))',
     appSource.fileOf('_removePartialSave') + '|id',
-    appSource.fileOf('createWorkoutFromPastSession') + '|id',
   ])
   const norm = s => s.replace(/\s+/g, ' ').trim()
   const reads = () => {
