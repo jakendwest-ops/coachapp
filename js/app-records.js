@@ -304,7 +304,7 @@ function _showOneRMDetailModal(clientId, picked, opts = {}) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">${existingId ? 'Edit 1RM' : 'Add 1RM'}</h2>
-        <button class="modal-close" onclick="document.getElementById('modal-1rm').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('modal-1rm').remove()">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Exercise</label>

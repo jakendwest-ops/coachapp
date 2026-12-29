@@ -398,7 +398,7 @@ function showCreateWorkoutSheet(clientId) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Create a workout</h2>
-        <button class="modal-close" onclick="closeModal('cw-modal')" aria-label="Close">✕</button>
+        <button class="modal-close" onclick="closeModal('cw-modal')">Close</button>
       </div>
       <p class="wk-sub">How do you want to start?</p>
       <button type="button" class="wk-choice" data-cw-template onclick="showChooseTemplateSheet('${escapeAttr(clientId)}')"><b>Choose a workout</b><span>Copy one of your workouts or a past session, then change it.</span></button>
@@ -424,7 +424,7 @@ function showChooseTemplateSheet(clientId) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Choose a workout</h2>
-        <button class="modal-close" onclick="closeModal('cw-modal')" aria-label="Close">✕</button>
+        <button class="modal-close" onclick="closeModal('cw-modal')">Close</button>
       </div>
       <p class="wk-sub">It opens as a copy. The original stays as it is.</p>
       <div class="wk-seg" role="group" aria-label="Where to copy from">
@@ -510,7 +510,7 @@ async function startWorkoutRunner(clientId, templateId) {
     <div class="modal modal-fullscreen-mobile" style="max-width:480px">
       <div class="modal-header">
         <h2 class="modal-title">Start workout</h2>
-        <button class="modal-close" onclick="document.getElementById('runner-setup').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('runner-setup').remove()">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Session name</label>

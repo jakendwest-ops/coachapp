@@ -19,6 +19,9 @@ const SAVES = [
   { what: 'Copy to coaching', call: `copyProgramToCoaching('P')`, win: { _masterAccount: true }, says: /Nothing was copied/,
     does: ['programs.insert', 'workout_templates.insert', 'program_phase_workouts.insert'], reads: ['program_phase_workouts:eq.phase_id'],
     world: { 'programs:eq.id,eq.coach_id': [{ id: 'P', name: 'Plan', program_phases: [{ id: 'H', name: 'Block', duration_weeks: 2, order_index: 0 }] }], 'program_phase_workouts:eq.phase_id': [slot] } },
+  { what: 'Duplicate a plan', call: `duplicatePlan('P')`, stubs: { openProgram: '() => {}' }, says: /Nothing was copied|Could not copy plan/,
+    does: ['programs.insert', 'workout_templates.insert', 'program_phase_workouts.insert'], reads: ['programs:eq.coach_id,eq.is_personal', 'program_phase_workouts:eq.phase_id'],
+    world: { 'programs:eq.id,eq.coach_id': [{ id: 'P', name: 'Plan', is_personal: false, program_phases: [{ id: 'H', name: 'Block', duration_weeks: 2, order_index: 0 }] }], 'program_phase_workouts:eq.phase_id': [slot] } },
   { what: 'Add a block', call: `savePhase('P')`, stubs: MINE, says: /Nothing was saved/, does: ['program_phases.insert'], reads: ['program_phases:eq.program_id'],
     html: '<div id="phase-form"><input id="pf-name" value="Block"><input id="pf-weeks" value="4"><input id="pf-phase-id" value=""><p id="pf-error"></p></div>' },
   { what: 'Shorten a block', call: `savePhase('P')`, says: /Nothing was saved/, does: ['rpc.save_program_phase'], reads: ['program_phase_workouts:eq.phase_id,gt.week_number'],
@@ -57,7 +60,7 @@ for (const c of SAVES) {
       expect.soft(r.threw, `${read}: no crash`).toBeNull()
       expect.soft(r.writes.filter(w => !c.none || c.none.includes(w)), `${read}: nothing is written`).toEqual([])
       expect.soft(r.said, `${read}: the person is told`).toMatch(c.says)
-      expect.soft(r.said, `${read}: and not told it worked`).not.toMatch(/Generated weeks|Copied to|Saved to|\d copied/)
+      expect.soft(r.said, `${read}: and not told it worked`).not.toMatch(/Generated weeks|Copied (to|as)|Saved to|\d copied/)
     }
   })
 }

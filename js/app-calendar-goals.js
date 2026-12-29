@@ -165,7 +165,7 @@ async function _openAddWorkoutSheet(ds) {
     <div class="modal" style="max-width:420px;width:92%">
       <div class="modal-header">
         <h2 class="modal-title">Add a workout · ${escapeHtml(when)}</h2>
-        <button class="modal-close" aria-label="Close" onclick="document.getElementById('add-workout-modal').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('add-workout-modal').remove()">Close</button>
       </div>
       <div style="padding:4px 20px 20px">${list}</div>
     </div>`
@@ -192,7 +192,7 @@ function _openScheduleSheet(templateId) {
     <div class="modal" style="max-width:420px;width:92%">
       <div class="modal-header">
         <h2 class="modal-title">Add to calendar</h2>
-        <button class="modal-close" aria-label="Close" onclick="document.getElementById('schedule-workout-modal').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('schedule-workout-modal').remove()">Close</button>
       </div>
       <div class="field">
         <label class="field-label" for="sw-date">Day</label>
@@ -511,7 +511,7 @@ function showClientDayDetail(dateStr) {
     <div class="modal" style="max-width:420px;width:92%">
       <div class="modal-header">
         <h2 class="modal-title">${dateLabel}</h2>
-        <button class="modal-close" onclick="document.getElementById('client-day-modal').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('client-day-modal').remove()">Close</button>
       </div>
       <div style="padding:16px 20px 20px">
         ${_dayLogsHtml(logs, clientId)}
@@ -583,7 +583,7 @@ function showAddEventModal(prefillDate = '') {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Add event</h2>
-        <button class="modal-close" onclick="closeModal('add-event-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-event-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Title <span style="color:var(--danger-text)">*</span></label>
@@ -691,7 +691,7 @@ function showClientAddEventModal(prefillDate = '') {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Add event</h2>
-        <button class="modal-close" onclick="closeModal('add-event-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-event-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Title <span style="color:var(--danger-text)">*</span></label>
@@ -1119,7 +1119,7 @@ function showAddGoalModal(clientId) {
     <div class="modal gl-sheet">
       <div class="modal-header">
         <h2 class="modal-title">New goal</h2>
-        <button class="modal-close" onclick="closeModal('add-goal-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-goal-modal')">Close</button>
       </div>
 
       <div class="field">
@@ -1486,7 +1486,7 @@ function showAddMilestoneModal(goalId, clientId) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Add a step</h2>
-        <button class="modal-close" onclick="closeModal('add-milestone-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-milestone-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Title <span style="color:var(--danger-text)">*</span></label>
@@ -1651,7 +1651,7 @@ function showAddCheckInModal(goalId, clientId) {
     <div class="modal gl-sheet">
       <div class="modal-header">
         <h2 class="modal-title">Update progress</h2>
-        <button class="modal-close" onclick="closeModal('add-checkin-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-checkin-modal')">Close</button>
       </div>
       ${g ? `<p class="gl-sheet-goal">${escapeHtml(g.title)}</p>` : ''}
       <div class="field">
@@ -1755,7 +1755,7 @@ async function showEditGoalModal(goalId, clientId) {
     <div class="modal gl-sheet">
       <div class="modal-header">
         <h2 class="modal-title">Edit goal</h2>
-        <button class="modal-close" onclick="closeModal('edit-goal-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('edit-goal-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label" for="eg-title">Goal title</label>

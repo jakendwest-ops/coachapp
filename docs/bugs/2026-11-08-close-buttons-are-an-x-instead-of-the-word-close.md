@@ -1,9 +1,9 @@
 ---
 id: 2026-11-08-close-buttons-are-an-x-instead-of-the-word-close
-status: open
+status: fixed-awaiting-jake
 priority: low
 reported: 2026-11-08
-status_detail: "open - REPORTED by Jake 2026-11-08 in the training plan page mock-up (note on the opened day): 'x needs to be replaced with Close. We also need to consider this logic for all UI across the app'. A grep the same day counted 52 ✕/× glyphs across 7 modules in js/ (not all are close buttons; some are remove buttons or multiplication signs). The plan page build changes that page's own; the rest are not yet done."
+status_detail: "BUILT 2026-12-28, not released, waiting on Jake's phone check. 44 close buttons in 13 files now read Close."
 closing_conditions: "Every close control in the app reads 'Close' (or is named in this file as a deliberate exception), and Jake confirms it on his phone."
 ---
 
@@ -12,3 +12,9 @@ closing_conditions: "Every close control in the app reads 'Close' (or is named i
 Jake wants the word, everywhere, not the symbol.
 
 Closes when Jake confirms the change on his phone (see closing_conditions above); a commit message alone never closes it.
+
+## Built 2026-12-28
+
+- Every dialog and sheet's close control reads **Close** (44 of them); `tests-node/close-word.test.mjs` refuses a new one that does not.
+- **Left as symbols on purpose:** the small × that REMOVES something in a list (a set, an entry, an event, a note), which is not a close button, and "Exit ✕" on the
+  coach's "Viewing as" bar (coach side, parked).

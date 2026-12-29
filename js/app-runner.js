@@ -864,7 +864,7 @@ function openRunnerStats() {
       <div class="modal-header">
         <div style="min-width:0"><h2 class="modal-title">${escapeHtml(ex.name)}</h2>
           <div style="font-size:var(--text-md, 12px);color:var(--text-muted);margin-top:2px">Last time · ${escapeHtml(_runnerShortDate(last.date))}</div></div>
-        <button class="modal-close" onclick="closeRunnerStats()" aria-label="Close">✕</button>
+        <button class="modal-close" onclick="closeRunnerStats()">Close</button>
       </div>
       <div id="rs-body"></div>
     </div>`
@@ -936,7 +936,7 @@ function openRunnerMenu() {
   const which = _runner && _rnOnScreen().length > 1 ? escapeHtml(_runner.exercises[_runner.exIdx].name || '') : ''
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-label="Exercise options">
-      <div class="modal-header"><h2 class="modal-title">Options</h2><button class="modal-close" onclick="closeRunnerMenu()" aria-label="Close">✕</button></div>
+      <div class="modal-header"><h2 class="modal-title">Options</h2><button class="modal-close" onclick="closeRunnerMenu()">Close</button></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         ${row('wr-units-btn', 'prefs', '⚙ Units &amp; preferences')}
         ${row('wr-swap-btn', 'swap', `⇄ Swap ${which || 'exercise'}`)}
@@ -1387,7 +1387,7 @@ function openSetRowMenu(rowIdx) {
   const b = 'display:flex;align-items:center;width:100%;min-height:52px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-xl, 16px);font-weight:700;cursor:pointer;text-align:left'
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-label="Set ${escapeHtml(rowIdx + 1)}">
-      <div class="modal-header"><h2 class="modal-title">Set ${escapeHtml(rowIdx + 1)}</h2><button class="modal-close" onclick="closeSetRowMenu()" aria-label="Close">✕</button></div>
+      <div class="modal-header"><h2 class="modal-title">Set ${escapeHtml(rowIdx + 1)}</h2><button class="modal-close" onclick="closeSetRowMenu()">Close</button></div>
       <div style="display:flex;flex-direction:column;gap:8px">
         <button id="wr-delset-btn" type="button" onclick="deleteSetFromMenu()" style="${b};color:var(--danger-text, #f87171)">Delete set ${escapeHtml(rowIdx + 1)}</button>
         <button type="button" onclick="closeSetRowMenu()" style="${b};color:var(--text)">Cancel</button>
@@ -1584,8 +1584,8 @@ function _rnOnScreen() {
   const m = _rnSsMembers(_runner.exercises, _runner.exIdx)
   return m.length ? m : [_runner.exIdx]
 }
-const _rnPre = at => at === _runner?.exIdx ? '' : `m${Number(at)}-`
-const _rnGo = at => at === _runner?.exIdx ? '' : `_rnFor(${Number(at)});`
+function _rnPre(at) { return at === _runner?.exIdx ? '' : `m${Number(at)}-` }
+function _rnGo(at) { return at === _runner?.exIdx ? '' : `_rnFor(${Number(at)});` }
 function _rnFor(at) {
   if (!_runner || at === _runner.exIdx || !_runner.exercises[at]) return
   _rnRestFollows(at)

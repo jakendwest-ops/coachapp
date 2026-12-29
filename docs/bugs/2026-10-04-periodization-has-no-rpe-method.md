@@ -12,3 +12,8 @@ closing_conditions: "Jake sets up an RPE-periodised phase on his phone and confi
 **Closes when:** see `closing_conditions`.
 
 Jake, 2026-10-04: "Add periodization should come with a % and RPE tab so the user can choose how they wish to periodize their training"
+
+## What was found (2026-12-28)
+
+The RPE method already ships (v2026.09.15): the sheet offers % and RPE. Jake reopened this on 2026-10-17 with no detail, so nothing was rebuilt blind. The
+prototype in `2026-11-08-periodisation-workflow-needs-a-rethink.md` has a "Push harder" pattern (RPE from and to) and asks him what he expected.

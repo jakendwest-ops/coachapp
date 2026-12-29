@@ -401,6 +401,10 @@ function _busyTarget() {
 
 function _setBusy(el, busy) {
   if (!el) return
+  // Two guarded functions in one press (one calls the other) mark the same button twice. Only the first records its prior state and only the last puts it
+  // back; until 2026-12-29 the second one recorded "disabled", and the button stayed dead after a Cancel.
+  el._busyDepth = (el._busyDepth || 0) + (busy ? 1 : -1)
+  if (busy ? el._busyDepth > 1 : el._busyDepth > 0) return
   if (busy) {
     // Remember the PRIOR disabled state: a button that was ALREADY disabled must not come back
     // enabled when the guard releases, which would be a new bug.
@@ -961,7 +965,7 @@ function _openQuickPrefsPopover(prefill = null) {
     <div class="modal" style="max-width:360px">
       <div class="modal-header">
         <h2 class="modal-title">Preferences</h2>
-        <button class="modal-close" onclick="closeModal('quick-prefs-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('quick-prefs-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Weight</label>
@@ -1198,7 +1202,7 @@ function confirmDialog(message, { title = 'Please confirm', confirmLabel = 'Conf
       <div class="modal" style="max-width:400px">
         <div class="modal-header">
           <h2 class="modal-title">${escapeHtml(title)}</h2>
-          <button class="modal-close" data-confirm="no">✕</button>
+          <button class="modal-close" data-confirm="no">Close</button>
         </div>
         <p style="font-size:var(--text-lg, 14px);line-height:1.6;margin:0 0 20px;white-space:pre-line">${escapeHtml(message)}</p>
         <div class="modal-footer">
@@ -1232,7 +1236,7 @@ function _confirmLeaveTemplateDraft() {
       <div class="modal" style="max-width:400px">
         <div class="modal-header">
           <h2 class="modal-title">Unsaved changes</h2>
-          <button class="modal-close" data-confirm="no">✕</button>
+          <button class="modal-close" data-confirm="no">Close</button>
         </div>
         <p style="white-space:pre-line">You have unsaved changes to this workout.</p>
         <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1860,7 +1864,7 @@ function _openMoreSheet() {
     <div class="modal" style="max-width:340px">
       <div class="modal-header">
         <h2 class="modal-title">More</h2>
-        <button class="modal-close" onclick="closeModal('more-sheet-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('more-sheet-modal')">Close</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">${rows}</div>
     </div>`

@@ -85,7 +85,7 @@ const MUST_BE_GUARDED = [
   'saveNewExercise',          // duplicates land in the picker Jake is already complaining about
   '_quickAssignPhaseWorkout', // check-then-insert on a day slot
   // 'duplicatePhaseWeek' left this list 2026-12-26 (one database function, which adds nothing the second time). It keeps its guard, pinned below.
-  'copyProgramToCoaching',    // 100-line deep copy, NOT confirm-gated — found by applying the criterion
+  '_copyPlan',                // 100-line deep copy behind Duplicate plan, Repeat the same plan and Copy to coaching — found by applying the criterion
   '_createExerciseFromPicker', // already guarded, but by the strandable form — converted
 
   // ── Added 2026-08-29 by the weekly full-file review, all three moved out of FROZEN_UNGUARDED.

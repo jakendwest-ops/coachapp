@@ -285,9 +285,9 @@ function showAssignProgramModal(clientId, opts = {}) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">${opts.nextBlock ? (isSolo ? 'Plan next block' : 'Assign next block') : isSolo ? 'Start this plan' : 'Assign plan'}</h2>
-        <button class="modal-close" onclick="closeModal('assign-program-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('assign-program-modal')">Close</button>
       </div>
-      ${opts.nextBlock ? `<p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 12px">Starts after the current plan ends. To repeat the same plan, duplicate it in Plans first.</p>` : ''}
+      ${opts.nextBlock ? `<p style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 12px">Starts after the current plan ends.</p>${opts.excludeProgramId ? `<button type="button" class="btn btn-secondary" id="ap-repeat" style="width:100%;min-height:44px;margin:0 0 12px" onclick="repeatPlanAsNext('${escapeAttr(opts.excludeProgramId)}','${escapeAttr(targetClientId)}')">Repeat the same plan (makes a copy)</button>` : ''}` : ''}
       ${opts.blockReview ? `<p data-block-review-note style="font-size:var(--text-base, 13px);color:var(--text-muted);margin:0 0 12px">${reviewNote}</p>` : ''}
       <div class="field">
         <label class="field-label">Plan <span style="color:var(--danger-text)">*</span></label>
@@ -744,7 +744,7 @@ function showEditStartDateModal(clientId, assignmentId, currentDate) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Edit start date</h2>
-        <button class="modal-close" onclick="document.getElementById('esd-modal').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('esd-modal').remove()">Close</button>
       </div>
       <div class="modal-body">
         <div class="field">
@@ -789,7 +789,7 @@ async function showAssignProgramToClientModal(programId) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">${isSolo ? 'Start this plan' : 'Assign to client'}</h2>
-        <button class="modal-close" onclick="document.getElementById('apc-modal').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('apc-modal').remove()">Close</button>
       </div>
       ${isSolo ? '' : `
       <div class="field">
@@ -970,7 +970,7 @@ async function renderPrograms(el) {
       <div class="modal">
         <div class="modal-header">
           <h2 class="modal-title" id="program-modal-title">New plan</h2>
-          <button class="btn-icon" onclick="closeProgramModal()">✕</button>
+          <button class="modal-close" onclick="closeProgramModal()">Close</button>
         </div>
         <div style="margin-bottom:14px">
           <label class="form-label">Plan name <span style="color:var(--danger-text)">*</span></label>
@@ -1264,6 +1264,7 @@ async function openProgram(programId) {
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
           <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';showEditProgramModal('${escapeAttr(program.id)}','${escapeAttr(program.name)}','${escapeAttr((program.description||''))}')">Edit name and description</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';duplicatePlan('${escapeAttr(program.id)}')">Duplicate plan</button>
           <button class="btn btn-secondary" onclick="copyProgramWorkoutsToLibrary('${escapeAttr(program.id)}')" title="Copy every workout in this plan into your reusable Library">Copy workouts to Library</button>
           <button class="btn btn-secondary" onclick="document.getElementById('program-manage-modal').style.display='none';_openQuickPrefsPopover()">⚙ Units and preferences</button>
           ${program.is_personal
@@ -1799,25 +1800,65 @@ async function copyProgramToCoaching(programId) {
   // moveProgramToPersonal (which asks the same question of the OTHER direction) and answers it the same
   // way: check the destination view exists BEFORE reading or writing anything.
   if (!window._masterAccount) { showToast('You have no coaching view to copy this into.', 'warn'); return }
+  await _copyPlan('copyProgramToCoaching', programId, { toCoaching: true, ask: n => `Create a coaching copy of "${n}"? The copy can be assigned to clients; this personal plan stays untouched.` })
+}
+guardReentry('copyProgramToCoaching')
+
+// Duplicate plan (2026-12-28): a copy beside the original, in the same view, to run again or to change. A plan cannot be on somebody's calendar twice (choosing
+// it again restarts it), so repeating one needs a copy - and "Plan next block" told people to duplicate it long before there was a way to.
+async function duplicatePlan(programId) {
+  const from = _copyPlace()
+  const made = await _copyPlan('duplicatePlan', programId, { ask: n => `Make a copy of "${n}" with all its blocks and workouts? The original is not changed.` })
+  if (made && _copyPlace() === from) openProgram(made.id)      // not over a page they have since gone to (an open workout, the other view)
+}
+guardReentry('duplicatePlan')
+
+// "Repeat the same plan" on the next-block form: makes the copy and picks it. Nothing is started until the form's own button is pressed.
+async function repeatPlanAsNext(programId, clientId) {
+  // This form's own list, taken before the copy: by the time it is made the form may be closed, or open again for somebody else.
+  const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById('ap-program')), was = sel?.value
+  const made = await _copyPlan('repeatPlanAsNext', programId, { personal: _isPersonalView() })      // the pool this form lists, whichever one the plan is in
+  if (!made || !sel?.isConnected) return
+  if (![...sel.options].some(o => o.value === made.id)) sel.appendChild(new Option(made.name, made.id))
+  if (sel.value === was) {      // a plan picked while it was copying stays picked
+    sel.value = made.id
+    _refreshMissingOneRMs(made.id, clientId, 'ap-missing-1rm')
+  }
+  document.getElementById('ap-repeat')?.remove()
+}
+guardReentry('repeatPlanAsNext')
+
+// "Plan" -> "Plan (copy)" -> "Plan (copy 2)": the first one nobody has.
+function _copyName(name, taken) {
+  const base = String(name).replace(/ \(copy(?: \d+)?\)$/, '')
+  for (let n = 1; ; n++) {
+    const next = `${base} (copy${n > 1 ? ' ' + n : ''})`
+    if (!taken.includes(next)) return next
+  }
+}
+
+// Copies a whole plan: its blocks, days and workouts. Every id is new, so the two never share a workout. Returns { id, name }, or undefined when nothing was
+// copied (it has said why). `who`: the caller, for the log. toCoaching: into the coaching pool from Personal. personal: the pool to use; without it the copy stays where the original is.
+/** @param {string} who @param {string} programId @param {{ toCoaching?: boolean, personal?: boolean, ask?: (name: string) => string }} opts */
+async function _copyPlan(who, programId, { toCoaching = false, personal: pool, ask }) {
   const { data: src, error: srcErr } = await db.from('programs')
     .select('id, name, description, is_personal, program_phases(id, name, duration_weeks, order_index, periodization_type, periodization_config)')
     .eq('id', programId).eq('coach_id', currentUser.id).single()
-  if (srcErr || !src) { log.error('copyProgramToCoaching', 'source fetch failed', srcErr); showToast('Could not load that plan', 'error'); return }
+  if (srcErr || !src) { log.error(who, 'source fetch failed', srcErr); showToast('Could not load that plan', 'error'); return }
 
-  // Name-collision guard against the DESTINATION pool. Plain fetch + JS compare — .ilike() would
-  // treat the name as a LIKE pattern (_ and % are wildcards) and .maybeSingle() ERRORS on >1 match,
-  // and a discarded error reads as null, so the guard would fail open exactly when duplicates exist.
-  const newName = `${src.name} (coaching copy)`
-  const { data: existing, error: exErr } = await db.from('programs').select('id')
-    .eq('coach_id', currentUser.id).eq('is_personal', false).eq('name', newName)
-  if (exErr) { log.error('copyProgramToCoaching', 'collision check failed', exErr); showToast('Could not copy plan', 'error'); return }
-  if (existing?.length) {
+  // The names already in the pool the copy lands in: compared here, not by .ilike(), which would treat the name as a LIKE pattern (_ and % are wildcards).
+  const personal = toCoaching ? false : pool ?? !!src.is_personal
+  const { data: taken, error: exErr } = await _fetchAllRows(() => db.from('programs').select('id, name', { count: 'exact' })
+    .eq('coach_id', currentUser.id).eq('is_personal', personal).order('id'))
+  if (exErr) { log.error(who, 'collision check failed', exErr); showToast('Could not copy plan', 'error'); return }
+  const newName = toCoaching ? `${src.name} (coaching copy)` : _copyName(src.name, taken.map(p => p.name))
+  if (toCoaching && taken.some(p => p.name === newName)) {
     showToast('A coaching copy of this plan already exists.', 'warn', 5000)
     return
   }
 
-  if (!(await confirmDialog(`Create a coaching copy of "${src.name}"? The copy can be assigned to clients; this personal plan stays untouched.`, { title: 'Copy to coaching?', confirmLabel: 'Create copy' }))) return
-  log.info('copyProgramToCoaching', 'copying', { programId })
+  if (ask && !(await confirmDialog(ask(src.name), { title: toCoaching ? 'Copy to coaching?' : 'Duplicate plan?', confirmLabel: toCoaching ? 'Create copy' : 'Duplicate' }))) return
+  log.info(who, 'copying', { programId })
   showToast('Copying…', 'info', 2000)
 
   // Every block's sessions, read BEFORE anything is created: a block whose read failed used to be copied as an empty one, under a green "Copied". Paged, because one
@@ -1831,7 +1872,7 @@ async function copyProgramToCoaching(programId) {
     // reporting success would silently drop a workout — this codebase has been bitten by silently-nulled embeds three times. Fail loudly instead.
     const unread = (slots || []).find(s => s.template_id && !s.workout_templates)
     if (slotErr || unread) {
-      log.error('copyProgramToCoaching', 'could not read a block; nothing copied', slotErr || { phaseId: ph.id, slotId: unread?.id })
+      log.error(who, 'could not read a block; nothing copied', slotErr || { phaseId: ph.id, slotId: unread?.id })
       showToast('Could not read all of this plan. Nothing was copied. Try again.', 'error', 5000)
       return
     }
@@ -1839,12 +1880,12 @@ async function copyProgramToCoaching(programId) {
   }
 
   const { data: newProg, error: pErr } = await db.from('programs')
-    .insert({ coach_id: currentUser.id, is_personal: false, name: newName, description: src.description || null })
+    .insert({ coach_id: currentUser.id, is_personal: personal, name: newName, description: src.description || null })
     .select('id').single()
-  if (pErr || !newProg) { log.error('copyProgramToCoaching', 'program insert failed', pErr); showToast('Could not copy plan', 'error'); return }
+  if (pErr || !newProg) { log.error(who, 'program insert failed', pErr); showToast('Could not copy plan', 'error'); return }
 
   // Any failure after the program row exists must roll it back. Otherwise a half-copied program is
-  // left in the COACHING pool — is_personal:false, so it is listed and assignable to a real client
+  // left in the list, so it can be started or assigned to a real client
   // with phases/days missing — and the name-collision guard above then blocks the retry, stranding
   // the user with a broken copy they must hunt down and delete by hand. (Same partial-failure class
   // as the starter-seed stranding fixed 2026-07-12.) program_phases and program_phase_workouts
@@ -1858,12 +1899,12 @@ async function copyProgramToCoaching(programId) {
     // (_cloneSharedMasterTemplate, generatePhasePeriodization) already log this; this one did not.
     const made = Math.min(templateMap.size, 200)      // the answer lists 200 rows at most, however many went
     const { data: tGone, error: tErr } = await db.from('workout_templates').delete().eq('program_id', newProg.id).eq('coach_id', currentUser.id).select('id')
-    if (tErr || (tGone?.length || 0) < made) log.error('copyProgramToCoaching', 'rollback left copied workouts behind', tErr || { programId: newProg.id, expected: made, removed: tGone?.length || 0 })
+    if (tErr || (tGone?.length || 0) < made) log.error(who, 'rollback left copied workouts behind', tErr || { programId: newProg.id, expected: made, removed: tGone?.length || 0 })
     const { data: pGone } = await db.from('programs').delete().eq('id', newProg.id).eq('coach_id', currentUser.id).select('id')
-    if (!pGone?.length) log.error('copyProgramToCoaching', 'ROLLBACK FAILED — the partial programme survives and will block a retry', { programId: newProg.id })
-    else log.error('copyProgramToCoaching', 'rolled back partial copy', { programId: newProg.id })
+    if (!pGone?.length) log.error(who, 'ROLLBACK FAILED — the partial programme survives and will block a retry', { programId: newProg.id })
+    else log.error(who, 'rolled back partial copy', { programId: newProg.id })
     showToast(pGone?.length ? `${what}. Nothing was copied.`
-      : `${what}, and the unfinished copy could not be removed. Delete "${newName}" in your coaching plans before you try again.`, 'error', 8000)
+      : `${what}, and the unfinished copy could not be removed. Delete "${newName}" in your ${toCoaching ? 'coaching ' : ''}plans before you try again.`, 'error', 8000)
   }
 
   // Clone each source template ONCE, even when several slots share it (a duplicated-but-unforked week
@@ -1886,7 +1927,7 @@ async function copyProgramToCoaching(programId) {
           newTemplateId = templateMap.get(slot.template_id)
         } else {
           const clone = await _cloneSharedMasterTemplate(slot.workout_templates, {
-            is_personal: false,
+            is_personal: personal,
             program_id: newProg.id,
             // A week-clone's generated_from_phase_id must point at the NEW phase, or the ownership
             // checks in the database (remove_plan_sessions, delete_program) won't recognise it as owned.
@@ -1905,14 +1946,15 @@ async function copyProgramToCoaching(programId) {
     }
     if (inserts.length) {
       const { error: sErr } = await db.from('program_phase_workouts').insert(inserts)
-      if (sErr) { log.error('copyProgramToCoaching', 'slot insert failed', sErr); await _rollback('Could not copy the days'); return }
+      if (sErr) { log.error(who, 'slot insert failed', sErr); await _rollback('Could not copy the days'); return }
     }
   }
 
-  log.ok('copyProgramToCoaching', 'copied', { from: programId, to: newProg.id, templates: templateMap.size })
-  showToast(`Copied to your coaching plans as "${newName}".`, 'success', 6000)
+  log.ok(who, 'copied', { from: programId, to: newProg.id, templates: templateMap.size })
+  showToast(toCoaching ? `Copied to your coaching plans as "${newName}".` : `Copied as "${newName}".`, 'success', 6000)
+  return { id: newProg.id, name: newName }
 }
-guardReentry('copyProgramToCoaching')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
+guardReentry('_copyPlan')  // double-press duplicates; see tests/reentry-guard-2026-08-28.spec.js
 
 // ─── Taking something off a plan, and adding weeks to it ──────────────────────────────────────────────
 // Delete plan, Edit block, Remove block, Remove workout and Delete week are each ONE request, all of it or nothing (scripts/add-remove-from-plan-rpcs-2026-12-26.sql,
@@ -2072,7 +2114,7 @@ function showPeriodizationModal(phaseId, programId) {
     <div class="modal" style="max-width:480px">
       <div class="modal-header">
         <h2 class="modal-title">Periodisation — ${escapeHtml(phase.name)}</h2>
-        <button class="modal-close" onclick="closeModal('periodization-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('periodization-modal')">Close</button>
       </div>
       <div id="pz-body"></div>
       <p class="modal-error" id="pz-error"></p>
@@ -2870,7 +2912,7 @@ function showDuplicateWeekModal(phaseId, sourceWeek) {
     <div class="modal" style="max-width:340px">
       <div class="modal-header">
         <h2 class="modal-title">Duplicate Week ${escapeHtml(sourceWeek)}</h2>
-        <button class="modal-close" onclick="closeModal('dup-week-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('dup-week-modal')">Close</button>
       </div>
       <p style="font-size:var(--text-md, 12px);color:var(--text-muted);margin:0 0 14px">Adds copies of Week ${escapeHtml(sourceWeek)} to the end of the block, extending it as needed.</p>
       <div style="display:flex;gap:8px">${[1, 2, 3, 4].map(chip).join('')}</div>
@@ -2981,7 +3023,7 @@ async function _openWorkoutPicker(phaseId, dayOfWeek, sessionOrder, weekNumber) 
     <div class="modal" id="wkp-modal-box" style="max-width:480px;height:70vh;max-height:85vh;display:flex;flex-direction:column">
       <div class="modal-header">
         <h2 class="modal-title">Add workout</h2>
-        <button class="modal-close" onclick="_closeWorkoutPicker()">✕</button>
+        <button class="modal-close" onclick="_closeWorkoutPicker()">Close</button>
       </div>
       <input class="field-input" id="wkp-search" placeholder="Search your workouts…" style="margin-bottom:14px" autocomplete="off" oninput="_renderWorkoutPickerResults(this.value)">
       <div id="wkp-results" style="overflow-y:auto;flex:1"></div>

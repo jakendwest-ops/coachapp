@@ -2,7 +2,7 @@
 
 A snapshot. For anything time-sensitive run `/hello-claude`, which checks current state.
 
-Snapshot date: 2026-12-28. Longer version:
+Snapshot date: 2026-12-29. Longer version:
 [archive/session-context-2026-10-05.md](archive/session-context-2026-10-05.md).
 
 ## Project Summary
@@ -29,7 +29,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 ## Immediate Next Actions
 
 1. Jake's phone check of `v2026.12.4`-`17` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
-2. The Personal (solo) side: plan it with Jake (see [roadmap.md](roadmap.md)).
+2. The Personal (solo) side: his answers on the periodisation prototype, the ⋯ rule and the workouts page.
 3. Later, no rush: burning the type-error baseline down one file per commit.
 
 ## Important Reference Documents

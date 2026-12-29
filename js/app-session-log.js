@@ -49,7 +49,7 @@ function showRunnerOneRMSheet(exIdx) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">${escapeHtml(ex.name)} — set your 1RM</h2>
-        <button class="modal-close" onclick="document.getElementById('modal-runner-1rm').remove()">✕</button>
+        <button class="modal-close" onclick="document.getElementById('modal-runner-1rm').remove()">Close</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:14px">
         <button id="rorm-mode-direct" onclick="_setOneRMQuickEntryMode('rorm','direct')" class="btn-primary" style="flex:1;font-size:var(--text-md, 12px);padding:8px">I know it (${window._unitPrefs.weight})</button>
@@ -271,7 +271,7 @@ async function showLogSessionModal(clientId) {
     <div class="modal modal-fullscreen-mobile" style="max-width:580px;max-height:90vh;overflow-y:auto">
       <div class="modal-header">
         <h2 class="modal-title">Log session</h2>
-        <button class="modal-close" onclick="closeLogSessionModal()">✕</button>
+        <button class="modal-close" onclick="closeLogSessionModal()">Close</button>
       </div>
       <div class="field-row">
         <div class="field">

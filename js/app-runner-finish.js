@@ -437,8 +437,7 @@ async function skipToNextExercise() {
   // a finished rest belongs to.
   runnerJumpTo(next)
 }
-// NOT guardReentry: the Finish path calls confirmEndRunner, which is guarded, on the SAME button, and _setBusy keeps one saved
-// disabled-state per button, so two nested guards left Finish greyed out after Cancel. _rnAskingNext swallows a second tap instead.
+// NOT guardReentry: _rnAskingNext swallows a second tap instead (two nested guards used to leave Finish greyed out after Cancel; _setBusy counts them now).
 let _rnAskingNext = false
 
 // The "About this workout" link and the description's ✕ (Jake, 2026-12-07).
@@ -1377,7 +1376,7 @@ function showPostSessionOneRMModal(clientId, candidates) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">New 1RM estimates from today</h2>
-        <button class="modal-close" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${escapeAttr(clientId)}')">✕</button>
+        <button class="modal-close" onclick="document.getElementById('modal-post-session-1rm').remove();_afterRunnerSave('${escapeAttr(clientId)}')">Close</button>
       </div>
       <div id="psorm-rows">
         ${candidates.map((c, i) => `

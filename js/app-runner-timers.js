@@ -245,7 +245,7 @@ function openSoundCheck() {
   const btn = 'min-height:48px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius, 10px);background:var(--surface);font-size:var(--text-lg, 14px);font-weight:700;color:var(--text);cursor:pointer;font-family:inherit'
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-label="Sound check">
-      <div class="modal-header"><h2 class="modal-title">Sound check</h2><button class="modal-close" onclick="document.getElementById('sound-check-modal')?.remove()" aria-label="Close">✕</button></div>
+      <div class="modal-header"><h2 class="modal-title">Sound check</h2><button class="modal-close" onclick="document.getElementById('sound-check-modal')?.remove()">Close</button></div>
       <p style="margin:0 0 10px;font-size:var(--text-base, 13px);color:var(--text-muted)">What happened to the beeps on this phone, newest first. Kept on this phone only.</p>
       <div id="sound-check-list" style="max-height:40vh;overflow:auto;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm, 8px);background:var(--bg);font-family:ui-monospace,Menlo,monospace;font-size:var(--text-sm, 12px);line-height:1.5;white-space:pre-wrap">${lines.length ? lines.map(escapeHtml).join('\n') : 'Nothing yet. Leave the app during a rest and come back.'}</div>
       <div style="display:flex;gap:8px;margin-top:10px">

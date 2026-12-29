@@ -300,7 +300,7 @@ function showAddClientModal() {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Add client</h2>
-        <button class="modal-close" onclick="closeModal('add-client-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-client-modal')">Close</button>
       </div>
 
       <div class="field">
@@ -628,7 +628,7 @@ async function showCheckInReplyModal(checkInId, clientId) {
     <div class="modal modal-fullscreen-mobile">
       <div class="modal-header">
         <h2 class="modal-title">Reply to check-in</h2>
-        <button class="modal-close" onclick="closeModal('ci-reply-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('ci-reply-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label" for="ci-reply-text">Your reply <span class="ci-reply-hint">(your client sees this on their dashboard)</span></label>
@@ -678,7 +678,7 @@ function showUpdateEmailModal(clientId, currentEmail) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Update email</h2>
-        <button class="modal-close" onclick="closeModal('update-email-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('update-email-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Email address</label>
@@ -720,7 +720,7 @@ async function showEditClientModal(id) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Edit profile</h2>
-        <button class="modal-close" onclick="closeModal('edit-client-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('edit-client-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Full name <span style="color:var(--danger-text)">*</span></label>

@@ -658,7 +658,7 @@ async function openSessionDetail(templateId, name, ctx = {}) {
         <h2 style="font-size:var(--legacy-text-17, 17px);font-weight:700;margin:0">${escapeHtml(name)}</h2>
         <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
           ${canEdit ? `<button onclick="_editFromSessionDetail('${escapeAttr(templateId)}')" style="border:1px solid var(--border);background:none;cursor:pointer;padding:5px 12px;border-radius:var(--radius-sm, 8px);color:var(--accent);font-size:var(--text-base, 13px);font-weight:700">Edit</button>` : ''}
-          <button onclick="closeSessionDetail()" style="border:none;background:none;cursor:pointer;padding:4px 8px;color:var(--text-muted);font-size:var(--legacy-text-22, 22px);line-height:1">✕</button>
+          <button class="modal-close" onclick="closeSessionDetail()">Close</button>
         </div>
       </div>
       <div style="padding:16px;flex:1">${exHtml}</div>
@@ -1334,7 +1334,7 @@ function showAddExerciseModal() {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Add exercise</h2>
-        <button class="modal-close" onclick="closeModal('add-exercise-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('add-exercise-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Exercise name <span style="color:var(--danger-text)">*</span></label>
@@ -1435,7 +1435,7 @@ async function showEditExerciseModal(id) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Edit exercise</h2>
-        <button class="modal-close" onclick="closeModal('edit-exercise-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('edit-exercise-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Exercise name</label>
@@ -1560,7 +1560,7 @@ function showCreateTemplateModal(phaseCtx = null, back = null) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">New ${noun}</h2>
-        <button class="modal-close" onclick="closeModal('create-template-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('create-template-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Workout name <span style="color:var(--danger-text)">*</span></label>
@@ -2117,7 +2117,7 @@ function _ssRestBoxTyped(el) {
   el._ssFrom?.rows.forEach(([row, sets]) => { row.sets_json = sets })
   if (!el._ssFrom || parseRest(el.value) !== el._ssFrom.secs) _ssSetRest(d.exercises, k, el.dataset.ssWhich, el.value)
   _ssRedrawCards(d, k)
-  const joined = window._tplRemoved?.join
+  const joined = /** @type {any} */ (window)._tplRemoved?.join
   if (joined && !_tplJoinIntact(joined)) document.querySelector('.tpl-undo')?.remove()
   _renderSaveWorkoutButton()
 }
@@ -2177,14 +2177,15 @@ function _tplJoinHtml(rows, i) {
   return `<div class="tpl-join"><button type="button" class="tpl-join-btn" aria-label="Superset ${escapeHtml(rows[i].exercise_name)} with ${escapeHtml(rows[i + 1].exercise_name)}" onclick="_tplJoin('${escapeAttr(rows[i]._draftKey)}')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button></div>`
 }
 function _tplJoin(draftKey) {
-  const rows = window._templateDraft?.exercises || [], i = rows.findIndex(r => r._draftKey === draftKey)
+  const w = /** @type {any} */ (window)
+  const rows = w._templateDraft?.exercises || [], i = rows.findIndex(r => r._draftKey === draftKey)
   const join = i === -1 ? null : _ssJoin(rows, i)
   if (!join) return
   // Joining can take sets off the lower exercise, so it says so and offers Undo. In the same slot as a removal's Undo: only the last of the two is on offer.
-  const changed = join.was.filter(w => w.count && w.count !== _ssSetCount(w.row)).map(w => `${w.row.exercise_name} ${w.count} → ${_ssSetCount(w.row)} sets`)
-  clearTimeout(window._tplUndoTimer)
-  window._tplRemoved = { join, name: [`Superset ${join.letter} made`, ...changed].join(' · ') }
-  window._tplUndoTimer = setTimeout(_dismissRemovedExercise, 8000)
+  const changed = join.was.filter(m => m.count && m.count !== _ssSetCount(m.row)).map(m => `${m.row.exercise_name} ${m.count} → ${_ssSetCount(m.row)} sets`)
+  clearTimeout(w._tplUndoTimer)
+  w._tplRemoved = { join, name: [`Superset ${join.letter} made`, ...changed].join(' · ') }
+  w._tplUndoTimer = setTimeout(_dismissRemovedExercise, 8000)
   _renderTemplateExerciseList()
   _renderSaveWorkoutButton()
 }
@@ -2197,7 +2198,7 @@ function _toggleTemplateReorder() {
 // The Undo bar after a removal. The removal is only staged (nothing is written until Save workout), so undoing is putting the row back where it was.
 // A join's bar sits under the superset it made (`letter`), and goes once one of its exercises has been edited: undoing would lose that edit.
 // Nothing about the joined exercises has changed since: Undo puts both back exactly, so after an edit it would undo the edit too.
-const _tplJoinIntact = j => j.was.every((w, x) => _ssKey(w.row) === j.letter && w.row.sets_json === j.now[x] && window._templateDraft?.exercises.includes(w.row))
+const _tplJoinIntact = j => j.was.every((w, x) => _ssKey(w.row) === j.letter && w.row.sets_json === j.now[x] && /** @type {any} */ (window)._templateDraft?.exercises.includes(w.row))
 function _tplUndoHtml(letter = '') {
   const r = window._tplRemoved
   if (r?.join) {

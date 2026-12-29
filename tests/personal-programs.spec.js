@@ -372,6 +372,110 @@ test.describe('Personal / PT program boundary', () => {
     }
   })
 
+  // ── DUPLICATE PLAN (2026-12-28, docs/bugs/2026-11-24-plan-next-block-points-to-a-duplicate-plan-action-that-does-not-exist.md) ──
+  const readPlan = (page, name) => page.evaluate(async (name) => {
+    const { data } = await db.from('programs').select('id, is_personal, program_phases(name, duration_weeks, program_phase_workouts(day_of_week, week_number, template_id, workout_templates(name, is_personal, program_id, workout_template_exercises(exercise_name, sets_json))))').eq('coach_id', currentUser.id).eq('name', name)
+    return data
+  }, name)
+
+  for (const isPersonal of [true, false]) test(`Duplicate plan makes a separate copy beside the original (${isPersonal ? 'Personal' : 'coaching'}), opens it, and a second one gets its own name`, async ({ page }) => {
+    let fx
+    const name = `${TAG} Dup ${isPersonal ? 'P' : 'C'} ${Date.now()}`
+    try {
+      fx = await plantProgram(page, { name, isPersonal })
+      await page.evaluate(id => openProgram(id), fx.programId)
+      await page.getByRole('button', { name: 'Plan actions' }).click()
+      await page.getByRole('button', { name: 'Duplicate plan' }).click()
+      await page.locator('#confirm-dialog').getByRole('button', { name: 'Duplicate' }).click()
+      await expect(page.locator('#app-toast')).toContainText('(copy)', { timeout: 20000 })
+      const [copy] = await readPlan(page, `${name} (copy)`), [src] = await readPlan(page, name)
+      expect(copy.is_personal, 'the copy stays in the same view').toBe(isPersonal)
+      const slot = p => p.program_phases[0].program_phase_workouts[0]
+      const content = p => p.program_phases.map(ph => [ph.name, ph.duration_weeks, ph.program_phase_workouts.map(w => [w.day_of_week, w.week_number, w.workout_templates.name, w.workout_templates.workout_template_exercises])])
+      expect(content(copy)).toEqual(content(src))
+      expect(slot(copy).template_id, 'its own workout: changing one plan must not change the other').not.toBe(slot(src).template_id)
+      expect([slot(copy).workout_templates.is_personal, slot(copy).workout_templates.program_id]).toEqual([isPersonal, copy.id])
+      await expect.poll(() => page.evaluate(() => window._pgmOpen?.programId || window._pgmOpen?.id || document.querySelector('[onclick*="deleteProgram("]')?.getAttribute('onclick')), { timeout: 10000 }).toContain(copy.id)
+
+      const again = page.evaluate(id => duplicatePlan(id), copy.id)
+      await page.locator('#confirm-dialog').getByRole('button', { name: 'Duplicate' }).click()
+      await again
+      expect(await readPlan(page, `${name} (copy 2)`), 'a copy of the copy is (copy 2), not (copy) (copy)').toHaveLength(1)
+    } finally {
+      await cleanup(page, fx, null)
+    }
+  })
+
+  test('Plan next block: Repeat the same plan makes a copy and picks it, and nothing is started by it', async ({ page }) => {
+    let fx
+    const name = `${TAG} Repeat ${Date.now()}`
+    try {
+      fx = await plantProgram(page, { name, isPersonal: false })
+      const clientId = await page.evaluate(async () => (await db.from('clients').select('id').eq('coach_id', currentUser.id).not('user_id', 'is', null).order('created_at').limit(1)).data[0].id)
+      await page.evaluate(({ c, p }) => showAssignProgramModal(c, { nextBlock: true, excludeProgramId: p }), { c: clientId, p: fx.programId })
+      await expect(page.locator('#assign-program-modal')).not.toContainText('duplicate it in Plans')
+      await expect(page.locator(`#ap-program option[value="${fx.programId}"]`)).toHaveCount(0)
+      await page.getByRole('button', { name: 'Repeat the same plan' }).click()
+      await expect(page.locator('#ap-program option:checked')).toHaveText(`${name} (copy)`, { timeout: 20000 })
+      await expect(page.locator('#ap-repeat')).toHaveCount(0)
+      const [copy] = await readPlan(page, `${name} (copy)`)
+      await expect(page.locator('#ap-program')).toHaveValue(copy.id)
+      expect(await page.evaluate(async id => (await db.from('client_programs').select('id').eq('program_id', id)).data.length, copy.id)).toBe(0)
+    } finally {
+      await cleanup(page, fx, null)
+    }
+  })
+
+  test('Duplicate plan: Cancel leaves the button working, and a copy that lands after you have moved on does not pull you back', async ({ page }) => {
+    let fx
+    const name = `${TAG} Moved ${Date.now()}`
+    try {
+      fx = await plantProgram(page, { name, isPersonal: false })
+      await page.evaluate(id => openProgram(id), fx.programId)
+      const press = async (answer) => {
+        await page.getByRole('button', { name: 'Plan actions' }).click()
+        await page.getByRole('button', { name: 'Duplicate plan' }).click()
+        await page.locator('#confirm-dialog').getByRole('button', { name: answer }).click()
+      }
+      await press('Cancel')
+      await expect(page.locator('#confirm-dialog')).toHaveCount(0)
+      await page.evaluate(() => { const real = window._cloneSharedMasterTemplate; window._cloneSharedMasterTemplate = async (...a) => { await new Promise(r => { window.__go = r }); return real(...a) } })
+      await press('Duplicate')      // the same button again: greyed out for good before 2026-12-29
+      await page.waitForFunction(() => window.__go)
+      await page.evaluate(id => openTemplate(id), fx.templateId)
+      await expect(page.locator('#tpl-ex-list')).toBeVisible()
+      await page.evaluate(() => { window.__opened = 0; const real = window.openProgram; window.openProgram = (...a) => { window.__opened++; return real(...a) }; window.__go() })
+      await expect(page.locator('#app-toast')).toContainText('(copy)', { timeout: 20000 })
+      await expect(page.locator('#tpl-ex-list')).toBeVisible()
+      expect(await page.evaluate(() => window.__opened)).toBe(0)
+    } finally {
+      await cleanup(page, fx, null)
+    }
+  })
+
+  test('Repeat the same plan never touches a form opened for somebody else, and copies into the pool that form lists', async ({ page }) => {
+    let fx
+    const name = `${TAG} Late ${Date.now()}`
+    try {
+      fx = await plantProgram(page, { name, isPersonal: true })      // an old mismatch: a plan marked personal, on the coaching side
+      const clientId = await page.evaluate(async () => (await db.from('clients').select('id').eq('coach_id', currentUser.id).not('user_id', 'is', null).order('created_at').limit(1)).data[0].id)
+      const open = () => page.evaluate(({ c, p }) => showAssignProgramModal(c, { nextBlock: true, excludeProgramId: p }), { c: clientId, p: fx.programId })
+      await page.evaluate(() => { const real = window._cloneSharedMasterTemplate; window._cloneSharedMasterTemplate = async (...a) => { await new Promise(r => { window.__go = r }); return real(...a) } })
+      await open()
+      await page.getByRole('button', { name: 'Repeat the same plan' }).click()
+      await page.waitForFunction(() => window.__go)
+      await open()      // closed, and open again
+      await page.evaluate(() => window.__go())
+      await expect(page.locator('#app-toast')).toContainText('(copy)', { timeout: 20000 })
+      await expect(page.locator('#ap-program')).toHaveValue('')
+      await expect(page.locator('#ap-repeat')).toBeEnabled()
+      const [copy] = await readPlan(page, `${name} (copy)`)
+      expect(copy.is_personal).toBe(false)
+    } finally {
+      await cleanup(page, fx, null)
+    }
+  })
+
   // ── DOUBLE-ASSIGN ───────────────────────────────────────────────────────────
   // Jake's own account had accumulated 32 stacked self-assignments of one program, each one having
   // re-cloned every template in it. Neither assign path had a duplicate check. Preventing this has

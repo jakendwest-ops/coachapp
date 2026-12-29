@@ -154,7 +154,7 @@ test.describe('Solo: the whole path', () => {
       await page.fill('#ag-start', '100'); await page.fill('#ag-target', '120')
       await page.selectOption('#ag-track', 'top_set')
       await expect(page.locator('#exp-search')).toBeVisible()
-      await page.locator('#exercise-picker-modal .modal-close, #exercise-picker-modal button:has-text("✕")').first().click()
+      await page.locator('#exercise-picker-modal .modal-close').first().click()
       await page.click('#add-goal-modal .btn-primary')
       await expect(page.locator('#ag-error')).toContainText('Choose the lift')
       await page.click('#ag-lift')

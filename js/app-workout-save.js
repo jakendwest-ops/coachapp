@@ -47,7 +47,7 @@ async function _openExercisePicker(coachId, onPick) {
     <div class="modal" id="exp-modal-box" style="max-width:480px;height:70vh;max-height:85vh;display:flex;flex-direction:column">
       <div class="modal-header">
         <h2 class="modal-title">Exercises</h2>
-        <button class="modal-close" onclick="_closeExercisePicker()">✕</button>
+        <button class="modal-close" onclick="_closeExercisePicker()">Close</button>
       </div>
       <input class="field-input" id="exp-search" placeholder="Find or create exercise with name…" style="margin-bottom:14px" autocomplete="off" enterkeyhint="go" oninput="_renderExercisePickerResults(this.value)" onkeydown="_exercisePickerEnter(event)">
       <div id="exp-results" style="overflow-y:auto;flex:1"><div class="loading-state">Loading…</div></div>
@@ -1173,7 +1173,7 @@ function _showClientCopyPropagateModal(clientNames, templateId, changes, laterWe
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Update assigned clients?</h2>
-        <button class="modal-close" onclick="_continueAfterClientCopy('${escapeAttr(templateId)}',false)">✕</button>
+        <button class="modal-close" onclick="_continueAfterClientCopy('${escapeAttr(templateId)}',false)">Close</button>
       </div>
       <p style="font-size:var(--text-lg, 14px);line-height:1.6;margin:0 0 20px"><strong>${n}</strong> client${n === 1 ? ' has' : 's have'} this workout assigned (${escapeHtml(names)}). ${escapeHtml(summary)}${laterWeeks ? ' This covers their copy of this week and of the later weeks you just updated.' : ''} ${_keptWordsSentence(changes, 'Their copies keep their own')}</p>
       <div class="modal-footer">
@@ -1259,7 +1259,7 @@ function _propagateModalHtml ({ templateId, name, count, label, unlinked = 0, ch
       <div class="modal">
         <div class="modal-header">
           <h2 class="modal-title">Apply to other sessions?</h2>
-          <button class="modal-close" onclick="closeModal('propagate-modal');_afterSiblingStep('${escapeAttr(templateId)}')">✕</button>
+          <button class="modal-close" onclick="closeModal('propagate-modal');_afterSiblingStep('${escapeAttr(templateId)}')">Close</button>
         </div>
         <p style="font-size:var(--text-lg, 14px);line-height:1.6;margin:0 0 12px">There ${count === 1 ? 'is' : 'are'} <strong>${count}</strong> other cop${count === 1 ? 'y' : 'ies'} of "<strong>${escapeHtml(name)}</strong>" in ${escapeHtml(label)}.</p>
         ${weekScoped ? `<p style="font-size:var(--text-base, 13px);line-height:1.6;margin:0 0 12px;color:var(--text-muted)">Only this week and later weeks are updated. Earlier weeks are not changed${earlier ? ` (<strong>${earlier}</strong> earlier cop${earlier === 1 ? 'y' : 'ies'})` : ''}.${unknown ? ` <strong>${unknown}</strong> cop${unknown === 1 ? 'y' : 'ies'} whose week could not be read will not change either.` : ''}</p>` : ''}
@@ -1702,7 +1702,7 @@ async function showEditTemplateModal(id) {
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title">Edit workout</h2>
-        <button class="modal-close" onclick="closeModal('edit-template-modal')">✕</button>
+        <button class="modal-close" onclick="closeModal('edit-template-modal')">Close</button>
       </div>
       <div class="field">
         <label class="field-label">Name</label>

@@ -1746,7 +1746,7 @@ function _showExerciseSetsModal({ targetId, runnerCtx, coachId, picked, editingT
     <div class="modal sf-sheet" style="max-height:90vh;overflow-y:auto" onkeydown="sfEnter(event)">
       <div class="modal-header">
         <h2 class="modal-title">${title}</h2>
-        <button class="modal-close" onclick="closeModal('${modalId}')">✕</button>
+        <button class="modal-close" onclick="closeModal('${modalId}')">Close</button>
       </div>
       <div class="sf-name-row">
         <span id="att-name-display">${escapeHtml(picked.name)}</span>

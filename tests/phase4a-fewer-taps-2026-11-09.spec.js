@@ -29,7 +29,7 @@ test.describe('Fewer taps to build', () => {
     await page.click('#att-add-another')
     await expect(page.locator('#exp-search')).toBeVisible()
     expect(await page.evaluate(() => window._templateDraft.exercises.length)).toBe(1)
-    await page.locator('#exercise-picker-modal button:has-text("✕")').first().click()
+    await page.locator('#exercise-picker-modal .modal-close').first().click()
   })
 
   test('MIRROR: an interval keeps one starting row and the runner add has no Add another', async ({ page }) => {

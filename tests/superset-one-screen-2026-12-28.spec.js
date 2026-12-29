@@ -128,7 +128,7 @@ test('last time arrives for both: grey numbers in each table, no repaint loop, a
   })
   await page.keyboard.type('00')
   await expect(page.locator('#m1-set-0-weight'), 'the redraws did not take the box away').toHaveValue('100')
-  await page.waitForTimeout(400)
+  await page.evaluate(() => new Promise(r => setTimeout(r, 400)))   // long enough for a loop to show
   expect(await page.evaluate(() => window.__draws)).toBe(2)
   await expect(page.locator('#set-0-weight')).toHaveAttribute('placeholder', '42')
   await expect(page.locator('[data-lt-at="0"]')).toContainText('42')
