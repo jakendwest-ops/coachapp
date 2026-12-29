@@ -25,7 +25,7 @@ Plain scripts sharing one scope, loaded in this order; app-core first, app-boot 
 | app-programs | Programmes, phases, periodization, assign/clone to clients |
 | app-clients | Client list + profile tabs; weight/check-in forms |
 | app-calendar-goals | Calendar (assigned programmes on real dates) and goals |
-| app-your-workouts | Client workouts tab, the solo account's own workouts, `_runner` |
+| app-your-workouts | Client workouts tab, solo's This week and own workouts, `_runner` |
 | app-workouts | Workouts page, exercise library, workout page, supersets, session drawer |
 | app-workout-save | Exercise picker, Save (one RPC), "Update all copies" (another: all or none) |
 | app-exercise-sheet | Editing one exercise: sets, strength and cardio forms |

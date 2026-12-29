@@ -92,9 +92,12 @@ test.describe('week-tab labels are sequential, not raw week_number (2026-07-19 f
         return { programId: prog.id, phaseId: phase.id, templateId: tmpl.id, clientProgramId: cp.id, cloneIds: [clone1.id, clone2.id] }
       })
 
-      await clickVisible(page, '[data-page="workouts"]')
-      await page.waitForSelector('details[data-plan-fold]', { timeout: 8000 })
-      await page.evaluate(() => { document.querySelector('details[data-plan-fold]').open = true })      // the solo page folds the plan away (2026-10-12)
+      // The week tabs are the coached client's page only since 2026-12-29 (the Personal page shows This week): draw that page for this record by taking the solo mark off it.
+      await page.evaluate(async () => {
+        const solo = window._soloClientId, real = window._getCurrentClientId, el = document.createElement('div')
+        el.id = 'wk-host'; document.body.appendChild(el)
+        try { window._getCurrentClientId = async () => solo; window._soloClientId = null; await renderClientWorkoutsPage(el) } finally { window._soloClientId = solo; window._getCurrentClientId = real }
+      })
       await page.waitForSelector('.week-tab[data-week="3"]', { timeout: 8000 })
 
       const firstTabText = await page.locator('.week-tab[data-week="2"]').first().innerText()

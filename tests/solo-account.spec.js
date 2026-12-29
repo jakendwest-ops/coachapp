@@ -97,20 +97,17 @@ test.describe('Solo / Personal account', () => {
     await expect(page.locator('#main-content .chip-row').first().locator('button.chip')).toHaveText(['Goals', 'Records', 'Body weight'])
   })
 
-  test('tapping a day shows its workout inline, with no slider (2026-07-17 week-tabs redesign)', async ({ page }) => {
+  test('tapping a session under This week shows its workout inline, with no slider (2026-07-17, 2026-12-29)', async ({ page }) => {
     test.skip(!soloAvailable, 'No solo client record for this PT account')
     await clickVisible(page, '[data-page="workouts"]')
     await page.waitForTimeout(2000)
-    await page.evaluate(() => { const d = document.querySelector('details[data-plan-fold]'); if (d) d.open = true })      // the solo page folds the plan away (2026-10-12)
     // Skip if no program assigned (E2E account may not have one)
-    const hasPhase = await page.locator('button[onclick*="cl-phase"]').first().isVisible({ timeout: 4000 }).catch(() => false)
+    const hasPhase = await page.locator('#wk-week [data-yw-toggle]').first().isVisible({ timeout: 4000 }).catch(() => false)
     if (!hasPhase) return
-    // The active phase is expanded by default now — open the first day to reveal its workout inline.
-    const dayBtn = page.locator('button[onclick*="-d1"]').first()
-    if (await dayBtn.isVisible({ timeout: 3000 }).catch(() => false)) await dayBtn.click()
+    await page.locator('#wk-week [data-yw-toggle]').first().click()
     await page.waitForTimeout(400)
-    // Exercises show inline under the day (set counts) — the redundant slide-in slider is gone.
-    await expect(page.locator('text=/\\d+ set/').first()).toBeVisible({ timeout: 5000 })
+    // Exercises show inline under the session (set counts) — the redundant slide-in slider is gone.
+    await expect(page.locator('#wk-week').locator('text=/\\d+ set/').first()).toBeVisible({ timeout: 5000 })
     await expect(page.locator('#session-detail-panel')).toHaveCount(0)
   })
 

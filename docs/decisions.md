@@ -106,7 +106,7 @@ cues are tones, because `speechSynthesis` stops Spotify on iOS.
 
 **2026-10-18** — Five data-leak push gates (`check-secrets`, `check-sql-definer`, `check-external-surface`, `check-pii-logs`, `check-query-scope`).
 
-**2026-10-12 to 10-17** — The Personal Workouts page (plan first, Create a workout, search, edit in place); "Programs" renamed "Training plans".
+**2026-10-12 to 10-17** — The Personal Workouts page (plan first, Create a workout, search, edit in place; from 12-29 the running plan shows only under This week); "Programs" renamed "Training plans".
 
 **2026-10-11** — CI pins Node 24 like the dev machine; `verify-live.mjs <tag>` checks a release byte for byte.
 

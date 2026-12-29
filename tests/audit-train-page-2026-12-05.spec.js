@@ -62,15 +62,15 @@ test.describe('Audit A17/A18: the Train page', () => {
     await page.evaluate(() => navigate('workouts'))
     const now = page.locator('[data-train-now]'), make = page.locator('[data-create-workout]')
     await expect(make).toBeVisible({ timeout: 15000 })
-    await expect(now).toHaveText('Train now')
-    await expect(make).toHaveText('Create a workout')
+    await expect(now.locator('b')).toHaveText('Train now')
+    await expect(make.locator('b')).toHaveText('Create a workout')
     for (const b of [now, make]) await expect(b).toHaveClass(/btn-secondary/)
     const [a, b] = await Promise.all([now.boundingBox(), make.boundingBox()])
     expect(Math.abs(a.width - b.width), 'the same width').toBeLessThan(2)
     expect(Math.abs(a.y - b.y), 'side by side').toBeLessThan(2)
   })
 
-  test('a Your workouts row has one Start, in its actions, and your own workout says "Mine"', async ({ page }) => {
+  test('a Your workouts row has one Start, inside the row and above its exercises', async ({ page }) => {
     test.setTimeout(120_000)
     await soloTrain(page)
     const name = `${TAG} row ${Date.now()}`
@@ -85,9 +85,10 @@ test.describe('Audit A17/A18: the Train page', () => {
       await page.evaluate(() => navigate('workouts'))
       const item = page.locator('.wk-item', { hasText: name })
       await expect(item).toHaveCount(1, { timeout: 15000 })
-      await expect(item.locator('[data-yw-src]')).toHaveText('Mine')
       await expect(item.locator('button', { hasText: 'Start' }), 'one Start per row').toHaveCount(1)
-      await expect(item.locator('.wk-acts [data-yw-start]')).toHaveCount(1)
+      await item.locator('[data-yw-toggle]').click()
+      const [start, lift] = await Promise.all([item.locator('[data-yw-start]').boundingBox(), item.getByText('Bench Press').boundingBox()])
+      expect(start.y, 'Start is above the exercises (2026-12-29)').toBeLessThan(lift.y)
     } finally { gone = await cleanup(page, name) }
     expect(gone.templates).toBe(1)
   })

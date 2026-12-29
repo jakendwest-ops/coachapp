@@ -739,6 +739,16 @@ function _builtWeekCount(sessions) {
   return new Set((sessions || []).map(s => s.week_number || 1)).size
 }
 
+// What is next in a plan with no dates to go by: the first session of the program week the start date puts us in. start_date is nullable - treat unset as "just started" (week 1
+// of phase 1) rather than letting a NaN fall through to the LAST phase. Falls back to the phase's first available session if that exact week has no rows yet (e.g. periodization not
+// generated that far, or a non-periodized phase where everything sits at week_number 1). Shared by the Up next card and This week's badge, so they name the same one.
+/** @param {any[]|null|undefined} phases @param {string|null|undefined} startDate @param {string} today */
+function _undatedFirstSession(phases, startDate, today) {
+  const { phase, week } = _programPlaceAt(phases, startDate, today)
+  const all = [...(phase?.program_phase_workouts || [])].sort((a, b) => a.day_of_week - b.day_of_week || a.session_order - b.session_order)
+  return { row: all.find(pw => (pw.week_number || 1) === week) || all[0] || null, phase, week }
+}
+
 function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs } = {}) {
   const freeform = `startWorkoutRunner('${escapeAttr(clientId)}')`
   if (!activeAssignment?.programs) {
@@ -781,23 +791,27 @@ function _buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr, logs
     return card(first, next.ds === today ? 'Today' : _dashFormatDate(next.ds), first._phaseName, planWeek ? null : first._weekInPhase, next.sessions.length - 1, planWeek)
   }
 
-  // No dated plan (no start date, or no sessions): the first session of the program week the start date puts us in, as before. start_date
-  // is nullable - treat unset as "just started" (week 1 of phase 1) rather than letting a NaN fall through to the LAST phase.
-  const { phase: currentPhase, week: weekInPhase } = _programPlaceAt(prog.program_phases, activeAssignment.start_date, today)
-  // First day/session in the current phase's current week; falls back to the phase's first available week if that exact week has no rows
-  // yet (e.g. periodization not generated that far, or a non-periodized phase where everything sits at week_number 1).
-  const allRows = [...(currentPhase?.program_phase_workouts || [])].sort((a, b) => a.day_of_week - b.day_of_week || a.session_order - b.session_order)
-  const thisWeekRows = allRows.filter(pw => (pw.week_number || 1) === weekInPhase)
-  return card(thisWeekRows[0] || allRows[0] || null, '', currentPhase?.name, currentPhase ? weekInPhase : 0, 0)
+  // No dated plan (no start date, or no sessions on any date)
+  const { row, phase, week } = _undatedFirstSession(prog.program_phases, activeAssignment.start_date, today)
+  return card(row, '', phase?.name, phase ? week : 0, 0)
 }
 
-function _renderWorkoutsHeroHtml(hero) {
+/** @param {any} hero @param {boolean} [own] the Personal page's card (Jake, 2026-12-29): one full-width Start. A coached client's keeps its look. */
+function _renderWorkoutsHeroHtml(hero, own = false) {
+  const start = `<button type="button" data-hero-start onclick="${hero.action}"${own ? '' : ' style="padding:8px 20px;border-radius:var(--radius-sm, 8px);background:rgba(255,255,255,.18);color:var(--on-accent);border:1.5px solid rgba(255,255,255,.35);font-size:var(--text-base, 13px);font-weight:700;cursor:pointer"'}>${own ? hero.btnLabel.replace('▶ ', '') : hero.btnLabel + ' →'}</button>`
+  if (own) return `
+    <section id="wk-hero" class="wk-hero">
+      <div data-hero-eyebrow>${escapeHtml(hero.eyebrow || 'Up next')}</div>
+      <h2 data-hero-title>${escapeHtml(hero.title)}</h2>
+      <p data-hero-meta>${escapeHtml(hero.meta)}</p>
+      ${start}
+    </section>`
   return `
     <div id="wk-hero" style="background:var(--accent);border-radius:var(--radius-md, 12px);padding:18px 20px;margin-bottom:16px;color:var(--on-accent)">
       <div data-hero-eyebrow style="font-size:var(--text-sm, 11px);font-weight:600;text-transform:uppercase;letter-spacing:.07em;opacity:.75;margin-bottom:5px">${escapeHtml(hero.eyebrow || 'Up next')}</div>
       <div data-hero-title style="font-size:var(--legacy-text-19, 19px);font-weight:700;margin-bottom:3px">${escapeHtml(hero.title)}</div>
       <div data-hero-meta style="font-size:var(--text-base, 13px);opacity:.8;margin-bottom:14px">${escapeHtml(hero.meta)}</div>
-      <button data-hero-start onclick="${hero.action}" style="padding:8px 20px;border-radius:var(--radius-sm, 8px);background:rgba(255,255,255,.18);color:var(--on-accent);border:1.5px solid rgba(255,255,255,.35);font-size:var(--text-base, 13px);font-weight:700;cursor:pointer">${hero.btnLabel} →</button>
+      ${start}
     </div>`
 }
 
@@ -830,8 +844,8 @@ async function renderClientWorkoutsPage(el) {
   // _getCurrentClientId() is the canonical resolver (app-core.js) and already answers this correctly.
   const clientId = await _getCurrentClientId()
   if (!clientId) { el.innerHTML = _noClientHtml('<div class="empty-state"><div class="empty-title">No client profile found</div></div>'); return }
-  // The solo account's OWN page gets the new layout (Jake, 2026-10-12, from the prototype): start buttons, Up next, its plan folded away, Your workouts, Recent
-  // sessions. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
+  // The solo account's OWN page gets the new layout (Jake, 2026-10-12, reworked 2026-12-29, each from a prototype): Up next, This week, Train now and Create a workout,
+  // Your workouts. A coached client's page is unchanged. clientId === the solo record's id is the test, not a role string (a master account in Client view has another id).
   const isOwn = !!window._soloClientId && clientId === window._soloClientId
   // Say something on the tap: the page below is drawn only when every read is back, and until then the previous page stayed on screen.
   el.innerHTML = `<div class="page-header"><h1 class="page-title">${isOwn && wantHistory ? 'History' : 'Workouts'}</h1></div>${_loadingHtml()}`
@@ -898,18 +912,28 @@ async function renderClientWorkoutsPage(el) {
   // The workouts of the plan this account is on NOW are locked on this page (they can only be changed in Training plans), so Your workouts is drawn once the plan's own read is in.
   const planFinished = _wkPlanFinished(activeAssignment, cpwMap, loggedLogs, _ymdLocal(new Date()))      // run its course: no longer "active", so its workouts are ordinary again
   const activeIds = planFinished ? new Set() : new Set(Object.values(cpwMap).map(c => c.templateId).filter(Boolean))
-  const yourWorkouts = isOwn ? _yourWorkoutsHtml(await yourWorkoutsRead, { clientId, activeIds, programId: activeAssignment?.programs?.id || null, planName: activeAssignment?.programs?.name || null }) : ''
+  const today = _ymdLocal(new Date()), yw = await yourWorkoutsRead
+  let yourWorkouts = '', thisWeek = ''
+  if (isOwn) {
+    // Ticks need every session, not the 20 newest: those come with Your workouts' own read. If that failed, the week says nothing about what was done.
+    if (hasProgram) thisWeek = _wkWeekSection(activeAssignment, cpwMap, yw.error ? loggedLogs : yw.logs, today, !yw.error, clientId)
+    yourWorkouts = _yourWorkoutsHtml(yw, { clientId, activeIds, programId: activeAssignment?.programs?.id || null, planName: activeAssignment?.programs?.name || null, planSessions: _wkPlanSessions(activeAssignment, cpwMap, activeIds, today) })
+  }
   el.innerHTML = `
     ${isOwn ? _trainSwitchHtml('workouts') : ''}
     <div class="page-header">
       <h1 class="page-title">Workouts</h1>
     </div>
 
-    ${hasProgram ? _renderWorkoutsHeroHtml(_buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr: _ymdLocal(new Date()), logs: loggedLogs })) : (isOwn ? _wkNoPlanHtml(!!activeAssignment) : '')}
+    ${hasProgram ? _renderWorkoutsHeroHtml(_buildWorkoutsHero(clientId, activeAssignment, cpwMap, { todayStr: today, logs: loggedLogs }), isOwn) : (isOwn ? _wkNoPlanHtml(!!activeAssignment) : '')}
 
-    ${hasProgram ? _wkPlanBlock(isOwn, activeAssignment.programs?.name, (() => {
+    ${isOwn ? _runnerResumeBannerHtml(clientId) : ''}
+
+    ${hasProgram && isOwn ? thisWeek : hasProgram ? (() => {
       const prog = activeAssignment.programs
       const phases = [...(prog?.program_phases || [])].sort((a, b) => a.order_index - b.order_index)
+      // It opens on the block and week they are in (until 2026-12-29, always the first of each).
+      const here = _programPlaceAt(phases, activeAssignment.start_date, today), openAt = Math.max(0, phases.indexOf(here.phase))
       return `<div style="font-size:var(--text-lg, 14px);font-weight:700;color:var(--text);margin-bottom:10px">${escapeHtml(prog?.name || 'My plan')}</div>
         <div style="margin-bottom:28px">
           ${phases.map((phase, pi) => {
@@ -917,6 +941,7 @@ async function renderClientWorkoutsPage(el) {
             const weekMap = _sessionsByWeek(allSessions)
             const weekNums = Object.keys(weekMap).map(Number).sort((a, b) => a - b)
             const showWeeks = weekNums.length > 1
+            const openWeek = pi === openAt && weekNums.includes(here.week) ? here.week : weekNums[0]
             const panelId = `cl-phase-${activeAssignment.id}-${pi}`
 
             const renderDays = (sessions, idPrefix) => {
@@ -961,20 +986,20 @@ async function renderClientWorkoutsPage(el) {
                   <span style="font-size:var(--text-base, 13px);font-weight:700;color:var(--text)">${escapeHtml(phase.name)}</span>
                   <span style="font-size:var(--text-sm, 11px);color:var(--text-muted);margin-left:8px">${_builtWeekCount(allSessions)}w · ${allSessions.length} session${allSessions.length !== 1 ? 's' : ''}</span>
                 </div>
-                <svg id="${escapeHtml(panelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;flex-shrink:0;transform:rotate(${pi === 0 ? '180deg' : '0deg'})"><polyline points="6 9 12 15 18 9"/></svg>
+                <svg id="${escapeHtml(panelId)}-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;color:var(--text-muted);transition:transform .2s;flex-shrink:0;transform:rotate(${pi === openAt ? '180deg' : '0deg'})"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
-              <div id="${escapeHtml(panelId)}" style="display:${pi === 0 ? 'block' : 'none'}">
+              <div id="${escapeHtml(panelId)}" style="display:${pi === openAt ? 'block' : 'none'}">
                 ${!weekNums.length ? NO_SESSIONS_EMPTY_STATE :
                   !showWeeks ? renderDays(weekMap[weekNums[0]], panelId) : `
                   <!-- Label is the tab's sequential position (wi+1), not the raw week_number -- see the
                        matching fix in app-programs.js's builder tabs for the same finding. -->
-                  <div class="week-tabs" style="padding:12px 12px 0;margin-bottom:2px">${weekNums.map((w, wi) => `<button class="week-tab" data-panel="${escapeHtml(panelId)}" data-week="${w}" aria-selected="${wi === 0}" onclick="_selectReadWeek('${escapeAttr(panelId)}',${w})"><span class="wt-n">WEEK</span>${wi + 1}</button>`).join('')}</div>
-                  ${weekNums.map((w, wi) => `<div class="rw-week" data-panel="${escapeHtml(panelId)}" data-week="${w}" style="display:${wi === 0 ? 'block' : 'none'}">${renderDays(weekMap[w], `${panelId}-w${w}`)}</div>`).join('')}`}
+                  <div class="week-tabs" style="padding:12px 12px 0;margin-bottom:2px">${weekNums.map((w, wi) => `<button class="week-tab" data-panel="${escapeHtml(panelId)}" data-week="${w}" aria-selected="${w === openWeek}" onclick="_selectReadWeek('${escapeAttr(panelId)}',${w})"><span class="wt-n">WEEK</span>${wi + 1}</button>`).join('')}</div>
+                  ${weekNums.map(w => `<div class="rw-week" data-panel="${escapeHtml(panelId)}" data-week="${w}" style="display:${w === openWeek ? 'block' : 'none'}">${renderDays(weekMap[w], `${panelId}-w${w}`)}</div>`).join('')}`}
               </div>
             </div>`
           }).join('')}
         </div>`
-    })()) : (isOwn ? '' : (() => {
+    })() : (isOwn ? '' : (() => {
       const allTemplates = templates || []
       return `<div style="font-size:var(--text-sm, 11px);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);margin-bottom:10px">Saved workouts</div>
       ${!allTemplates.length ? `
@@ -997,7 +1022,7 @@ async function renderClientWorkoutsPage(el) {
       `
     })())}
 
-    ${isOwn ? _runnerResumeBannerHtml(clientId) + _wkCreateHtml(clientId) + yourWorkouts : ''}
+    ${isOwn ? _wkCreateHtml(clientId) + yourWorkouts : ''}
 
     ${/* Your own sessions are Train's History tab now (2026-12-05 audit A17: collapsed here under every workout card). A coached client keeps them here. */ ''}
     ${isOwn ? '' : !loggedLogs.length ? `

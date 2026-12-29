@@ -67,11 +67,16 @@ describe('_wkRows - one row per workout, most recently done first', () => {
     assert.equal(rows([], others, {}, new Set(['p']))[0].locked, true)
     assert.equal(rows([], others, {}, new Set())[0].locked, false, 'plan removed or finished: editable again')
   })
-  test("a periodised plan's row is locked if ANY of its weekly copies is in the active plan", () => {
-    const others = [wk('w1', 'Upper — W1'), wk('w2', 'Upper — W2')]
-    assert.equal(rows([], others, {}, new Set(['w1']))[0].locked, true)
-    assert.equal(rows([], others, {}, new Set(['w2']))[0].locked, true)
-    assert.equal(rows([], others, {}, new Set(['w3']))[0].locked, false)
+  // Until 2026-12-29 the two were one row: the old plan's workout was locked, hidden from the list, and started under the new plan's name (two reviewers, before it shipped).
+  test('a past plan and the current one that use the same name are two rows: the past one stays yours to edit, the current one is locked', () => {
+    for (const others of [[wk('old', 'Upper — W1'), wk('new', 'Upper — W1')], [wk('new', 'Upper — W1'), wk('old', 'Upper — W1')]]) {
+      const r = rows([], others, { old: { last: '2026-12-01', n: 9 } }, new Set(['new']))
+      assert.deepEqual(plain(r.map(x => [x.t.id, x.locked, x.u?.n || 0].join())), ['old,false,9', 'new,true,0'])
+    }
+  })
+  test("the current plan's weekly copies are one locked row", () => {
+    const r = rows([], [wk('w1', 'Upper — W1'), wk('w2', 'Upper — W2')], { w1: { last: '2026-12-21', n: 1 } }, new Set(['w1', 'w2']))
+    assert.deepEqual(plain(r.map(x => [x.t.name, x.locked, x.u.n].join())), ['Upper,true,1'])
   })
   test("an account's own workout is locked too if it is somehow in the active plan", () => {
     assert.equal(rows([wk('a', 'Arms')], [], {}, new Set(['a']))[0].locked, true)
@@ -214,6 +219,7 @@ describe('_yourWorkoutsHtml - the page part', () => {
     assert.doesNotMatch(h, /data-yw-lock|data-yw-plan/)
   })
   test("a workout in the active plan says so, names the plan, offers Open in Plans and Make a copy, and has NO Edit (Jake: 'only amended within the Training Plan')", () => {
+    get('filterYourWorkouts')('plan')      // its place is under This week, so only a search shows it here (2026-12-29)
     const h = render(data([], [wk('p', 'Plan Day')], {}), ctx({ activeIds: new Set(['p']) }))
     assert.match(h, /data-yw-lock/)
     assert.match(h, /Part of your active plan, Operation 240, so it can only be changed in Plans\./)
@@ -222,19 +228,61 @@ describe('_yourWorkoutsHtml - the page part', () => {
     assert.doesNotMatch(h, /data-yw-edit|editWorkout\(/)
   })
   test('with no plan id to open, the lock note stays and the Open button is left out', () => {
+    get('filterYourWorkouts')('plan')
     const h = render(data([], [wk('p', 'Plan Day')]), ctx({ activeIds: new Set(['p']), programId: null }))
     assert.match(h, /data-yw-lock/)
     assert.doesNotMatch(h, /data-yw-plan/)
   })
   test('a plan name and a workout name that carry markup are shown as text', () => {
+    get('filterYourWorkouts')('n')
     const h = render(data([wk('a', '<img src=x onerror=1>')], [wk('p', 'Plan Day')]), ctx({ activeIds: new Set(['p']), planName: '<script>1</script>' }))
+    assert.equal(itemsIn(h), 2)
     assert.doesNotMatch(h, /<img|<script/)
     assert.match(h, /&lt;img src=x/)
     assert.match(h, /&lt;script&gt;/)
   })
   test('every row keeps the hooks the older tests and the expand toggle use', () => {
     const h = render(data([wk('a', 'Arms')]))
-    for (const hook of ['data-your-workout', 'data-yw-toggle', 'data-yw-detail', 'data-yw-src', 'class="btn-primary wk-go"', "toggleYourWorkout('a')", "startWorkoutRunner('client-1','a')"]) assert.ok(h.includes(hook), hook)
+    for (const hook of ['data-your-workout', 'data-yw-toggle', 'data-yw-detail', 'class="btn-primary wk-go"', "toggleWorkoutRow('yw-a')", "startWorkoutRunner('client-1','a')"]) assert.ok(h.includes(hook), hook)
+  })
+  // Jake, 2026-12-29: the plan you are on is under This week, so Your workouts is your own list again; the search still finds everything.
+  test("the current plan's sessions are left out of the list and found by the search, done or not; a past plan's stay in it", () => {
+    const d = data([wk('a', 'Arms')], [wk('p', 'Heavy Bench'), wk('old', 'Old Upper')], { p: { last: '2026-12-28', n: 1 }, old: { last: '2026-10-01', n: 6 } })
+    const c = ctx({ activeIds: new Set(['p', 'q']), planSessions: [wk('p', 'Heavy Bench'), wk('q', 'Heavy Lower')] })
+    const h = render(d, c)
+    assert.equal(itemsIn(h), 2)
+    assert.match(h, /Old Upper/)
+    assert.match(h, /From a past plan · Last done [^<]* · 6 times/)
+    assert.doesNotMatch(h, /Heavy/)
+    get('filterYourWorkouts')('heavy')
+    const found = render(d, c)
+    assert.equal(itemsIn(found), 2, 'each once')
+    assert.match(found, /In your plan, Operation 240 · Last done [^<]* · once/)
+    assert.match(found, /In your plan, Operation 240 · Not done yet/)
+  })
+  test("only the current plan's sessions: the list says it is empty, and the search box stays", () => {
+    const h = render(data([]), ctx({ activeIds: new Set(['q']), planSessions: [wk('q', 'Heavy Lower')] }))
+    assert.match(h, /data-yw-empty/)
+    assert.match(h, /yw-search/)
+    assert.equal(itemsIn(h), 0)
+  })
+  test('Start comes first in an open workout, above its exercises', () => {
+    const h = render(data([wk('a', 'Arms')]))
+    assert.ok(h.indexOf('data-yw-start') < h.indexOf('Exercise 0') && h.indexOf('Exercise 0') < h.indexOf('data-yw-edit'))
+  })
+  test("a plan that keeps a copy a week: the search's one row starts this week's copy; a finished plan adds nothing", () => {
+    const plan = { start_date: '2026-12-14', programs: { program_phases: [{ id: 'ph', name: 'P', order_index: 0, duration_weeks: 3, program_phase_workouts: [1, 2, 3].map(w => ({ id: `pw${w}`, day_of_week: 1, session_order: 1, week_number: w })) }] } }
+    const cpw = Object.fromEntries([1, 2, 3].map(w => [`pw${w}`, { templateId: `t${w}`, name: `Upper — W${w}`, exercises: [] }]))
+    const of = ids => get('_wkPlanSessions')(plan, cpw, new Set(ids), '2026-12-30')
+    assert.equal(of(['t1', 't2', 't3'])[0].id, 't3')
+    // even when last week's copy is the one done most recently
+    const used = { t1: { last: '2026-12-14', n: 1 }, t2: { last: '2026-12-21', n: 1 } }, ids = ['t1', 't2', 't3']
+    get('filterYourWorkouts')('upper')
+    const h = render(data([], [wk('t2', 'Upper — W2'), wk('t1', 'Upper — W1')], used), ctx({ activeIds: new Set(ids), planSessions: of(ids) }))
+    assert.equal(itemsIn(h), 1)
+    assert.match(h, /startWorkoutRunner\('client-1','t3'\)/)
+    assert.match(h, /2 times/)
+    assert.equal(of([]).length, 0)
   })
   test('no workouts: the empty line points at Create a workout, and there is no search box to type into', () => {
     const h = render(data([]))

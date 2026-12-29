@@ -38,7 +38,7 @@ const renderInto = (page, { noPlan = false, assignment = null } = {}) => page.ev
 // Where each label first appears in the page text, in the order asked for.
 const positions = (page, labels) => page.evaluate(labels => { const t = document.getElementById('wk-host').textContent; return labels.map(l => t.indexOf(l)) }, labels)
 const increasing = ps => ps.every((p, i) => p >= 0 && (i === 0 || p > ps[i - 1]))
-const yourRow = (page, name) => page.locator('#wk-host .wk-row[data-your-workout]', { hasText: name })
+const yourRow = (page, name) => page.locator('#wk-host .wk-item[data-your-workout]', { hasText: name })
 
 const makeWorkout = (page, name, exercises = ['Bench Press', 'Row']) => page.evaluate(async ({ name, exercises }) => {
   const { data: t, error } = await db.from('workout_templates').insert({ coach_id: currentUser.id, is_personal: true, name }).select('id').single()
@@ -91,19 +91,19 @@ const cleanup = (page, soloId, name) => page.evaluate(async ({ soloId, name }) =
 }, { soloId, name })
 
 test.describe('Solo: the Workouts page (2026-10-12)', () => {
-  test('the no-plan note, then Create a workout, Your workouts, Recent sessions; nothing folded when there is no plan', async ({ page }) => {
+  test('the no-plan note, then Create a workout, Your workouts; no This week when there is no plan', async ({ page }) => {
     await soloView(page)
     await renderInto(page, { noPlan: true })
-    await expect(page.locator('#wk-host [data-create-workout]')).toHaveText('Create a workout')
+    await expect(page.locator('#wk-host [data-create-workout]')).toContainText('Create a workout')
     await expect(page.locator('#wk-host [data-train-now]')).toContainText('Train now')
     await expect(page.locator('#wk-host [data-no-plan]')).toContainText('No plan is running')
     await expect(page.locator('#wk-host #wk-hero'), 'no Up next while no plan is on').toHaveCount(0)
-    await expect(page.locator('#wk-host [data-plan-fold]')).toHaveCount(0)
+    await expect(page.locator('#wk-host #wk-week')).toHaveCount(0)
     const ps = await positions(page, ['No plan is running', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
     expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
   })
 
-  test('with a plan on: Up next, the plan folded away (closed), Create a workout, Your workouts, Recent sessions', async ({ page }) => {
+  test('with a plan on: Up next, This week, Create a workout, Your workouts; its sessions are under This week only (2026-12-29)', async ({ page }) => {
     test.setTimeout(120_000)
     await soloView(page)
     const name = `${TAG} plan ${Date.now()}`
@@ -112,23 +112,25 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       fx = await makePlan(page, name)
       await renderInto(page)
       await expect(page.locator('#wk-host #wk-hero')).toBeVisible()
-      const fold = page.locator('#wk-host details[data-plan-fold]')
-      await expect(fold).toHaveCount(1)
-      expect(await fold.evaluate(d => d.open), 'the plan list starts folded').toBe(false)
-      await expect(fold.locator('summary')).toContainText(name)
-      const ps = await positions(page, ['Up next', 'Your plan', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
+      const session = page.locator('#wk-host #wk-week [data-wk-session]', { hasText: name })
+      await expect(session, 'its session is under This week').toHaveCount(1)
+      const ps = await positions(page, ['Up next', 'This week', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
       expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
       await expect(page.locator('#wk-host [data-no-plan]')).toHaveCount(0)
 
-      // A plan session joins Your workouts once it has been done, tagged "From a plan"; the plan's master copy never appears.
+      // The plan you are on stays under This week, done or not (until 2026-12-29 a done one joined Your workouts); the search finds it, once.
       await expect(yourRow(page, name), 'a plan session not yet done is not in Your workouts').toHaveCount(0)
       const clone = await page.evaluate(async (fx) => (await db.from('workout_templates').select('id').eq('client_id', fx.soloId).eq('name', fx.name).limit(1)).data?.[0]?.id, fx)
       expect(clone, 'the assignment made the account its own copy of the session').toBeTruthy()
       await makeLog(page, fx, { templateId: clone, exercise: 'Bench' })
       await renderInto(page)
+      await expect(session).toHaveAttribute('data-state', 'done')
+      await expect(yourRow(page, name), 'done, and still not in Your workouts').toHaveCount(0)
+      await page.locator('#wk-host #yw-search').fill(name)
       await expect(yourRow(page, name)).toHaveCount(1)
-      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveCount(0)  // A18: a plan's session carries no badge; only your own say "Mine"
-      await expect(yourRow(page, name)).toContainText('done 1 time')
+      await expect(yourRow(page, name)).toContainText(`In your plan, ${name}`)
+      await expect(yourRow(page, name)).toContainText('once')
+      await page.evaluate(() => filterYourWorkouts(''))
     } finally { gone = await cleanup(page, fx?.soloId || (await page.evaluate(() => window._soloClientId)), name) }
     expect(gone.logs, 'the logged session was removed').toBe(1)
     expect(gone.programs, 'the plan was removed').toBe(1)
@@ -145,15 +147,12 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await renderInto(page, { noPlan: true })
       const row = yourRow(page, name)
       await expect(row).toHaveCount(1)
-      await expect(row.locator('[data-yw-src]')).toHaveText('Mine')
-      await expect(row).toContainText('2 exercises')
-      await expect(row).toContainText('not done yet')
+      await expect(row).toContainText('Not done yet')
 
       await makeLog(page, fx, { templateId: fx.id, date: '2026-10-05', exercise: 'Bench Press' })
       await makeLog(page, fx, { templateId: fx.id, date: '2026-10-09', exercise: 'Bench Press' })
       await renderInto(page, { noPlan: true })
-      await expect(row).toContainText('done 2 times')
-      await expect(row).toContainText('last done')
+      await expect(row).toContainText('Last done Fri 9 Oct · 2 times')
 
       await page.evaluate(() => { window.startWorkoutRunner = (...a) => { window.__started = a } })
       await row.locator('[data-yw-toggle]').click()      // Start lives inside the workout (2026-12-05 audit A18)
@@ -200,7 +199,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await renderInto(page, { noPlan: true })
       await expect(yourRow(page, name), 'one row for both weeks').toHaveCount(1)
       await expect(yourRow(page, name).locator('.wk-name')).toHaveText(name)
-      await expect(yourRow(page, name)).toContainText('done 2 times')
+      await expect(yourRow(page, name)).toContainText('2 times')
     } finally { gone = await cleanup(page, soloId, name) }
     expect(gone.logs).toBe(2)
     expect(gone.templates).toBe(2)
@@ -268,7 +267,7 @@ test.describe('Solo: the Workouts page (2026-10-12)', () => {
       await renderClientWorkoutsPage(el)
     })
     await expect(page.locator('#wk-host .page-title')).toHaveText('Workouts')
-    await expect(page.locator('#wk-host [data-create-workout], #wk-host [data-train-now], #wk-host .wk-sec, #wk-host [data-plan-fold], #wk-host [data-no-plan]')).toHaveCount(0)
+    await expect(page.locator('#wk-host [data-create-workout], #wk-host [data-train-now], #wk-host .wk-sec, #wk-host #wk-week, #wk-host [data-no-plan]')).toHaveCount(0)
   })
 })
 
@@ -320,7 +319,7 @@ test.describe('Solo: Save as a workout (2026-10-12)', () => {
       // and it shows up in Your workouts
       await page.evaluate(() => { document.getElementById('workout-runner')?.remove(); _runner = null })
       await renderInto(page, { noPlan: true })
-      await expect(yourRow(page, name).locator('[data-yw-src]')).toHaveText('Mine')
+      await expect(yourRow(page, name)).toHaveCount(1)
     } finally { gone = await cleanup(page, soloId, name) }
     expect(gone.templates).toBe(1)
   })

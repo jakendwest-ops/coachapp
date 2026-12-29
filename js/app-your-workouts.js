@@ -150,26 +150,138 @@ function _wkExerciseRowsHtml(exs) {
   }).join('')
 }
 
-// A Your workouts row opens and closes in place: the plan's own toggle shows or hides the panel and turns the chevron; this keeps aria-expanded true to it.
-function toggleYourWorkout(id) {
-  toggleClientPhase(`yw-${id}`)
-  const open = document.getElementById(`yw-${id}`)?.style.display !== 'none'
-  document.querySelector(`[aria-controls="yw-${id}"]`)?.setAttribute('aria-expanded', String(open))
+// One row of This week or Your workouts: the whole row is the button, and it opens in place on what `detail` holds, Start first (Jake, 2026-12-29: Start sat under the
+// exercise list). `hook`, `lead`, `badge` and `detail` are markup the caller has escaped; the rest is text.
+/** @param {{ panelId: string, hook: string, name: string, meta: string, detail: string, lead?: string, badge?: string }} r */
+function _wkItemHtml({ panelId, hook, name, meta, detail, lead = '', badge = '' }) {
+  return `<div class="wk-item" ${hook}>
+      <button type="button" class="wk-row wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="${escapeHtml(panelId)}" onclick="toggleWorkoutRow('${escapeAttr(panelId)}')">${lead}<span class="wk-grow"><span class="wk-name">${escapeHtml(name)}</span><span class="wk-meta">${escapeHtml(meta)}</span></span>${badge}<svg class="wk-chev" id="${escapeHtml(panelId)}-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg></button>
+      <div class="wk-detail" id="${escapeHtml(panelId)}" data-yw-detail style="display:none">${detail}</div>
+    </div>`
+}
+const _wkStartBtnHtml = (clientId, templateId, label = 'Start') => `<button type="button" class="btn-primary wk-go" data-yw-start onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(templateId)}')">${label}</button>`
+/** @param {any[]|null|undefined} exs */
+const _wkDetailExercises = exs => exs?.length ? _wkExerciseBlockHtml([...exs].sort((a, b) => a.order_index - b.order_index)) : '<p class="wk-sub">No exercises in this workout.</p>'
+
+// The plan's own toggle shows or hides the panel and turns the chevron; this keeps aria-expanded true to it.
+function toggleWorkoutRow(panelId) {
+  toggleClientPhase(panelId)
+  const open = document.getElementById(panelId)?.style.display !== 'none'
+  document.querySelector(`[aria-controls="${panelId}"]`)?.setAttribute('aria-expanded', String(open))
+}
+
+// ─── This week: the plan you are on, a week at a time (Jake, 2026-12-29, from a tap-through prototype) ──────────────────────────────────────────────────────────────────
+// It replaced the folded "Your plan", which opened on week 1 whatever the week. A plan's own page has no Start, so the arrows must reach EVERY session of the plan: ones planned
+// before a midweek start, and a plan with no start date, are shown too, with nothing claimed about them.
+// Dates are the calendar's (_programWorkoutsByDate); "up next" is the card's (_dashNextSession). What is finer here than on Today is what a tick means: Today marks a DAY done once
+// anything is logged on it, this marks a SESSION. Each logged session ticks one row at most: its own on that day, else its own on another day of that week ("Done Tue"), else
+// whatever that day still has planned. Pure: tests-node/this-week.test.mjs.
+/** @param {any} assignment @param {Record<string, any>} cpwMap @param {any[]} logs @param {string} today @param {number|null} [weekNo] @param {{ known?: boolean }} [opts] known: false when the sessions could not be read */
+function _wkWeekModel(assignment, cpwMap, logs, today, weekNo = null, { known = true } = {}) {
+  const phases = assignment?.programs?.program_phases || []
+  const dated = !!_mondayOfWeek(assignment?.start_date), start = dated ? String(assignment.start_date).slice(0, 10) : today
+  const byDate = _programWorkoutsByDate({ ...assignment, start_date: start }, cpwMap)
+  const total = Math.max(1, _planWeeks(phases)), first = _dashMonday(start)
+  const now = dated ? _dashWeeksBetween(first, _dashMonday(today)) + 1 : null      // under 1: not started; over total: finished
+  const week = Math.min(total, Math.max(1, weekNo ?? now ?? 1)), monday = _dashAddDays(first, 7 * (week - 1))
+  // The session the card names: by date, or (no dates to go by) the card's own reading, which is that session's first turn in the plan.
+  const hit = dated && Object.keys(byDate).length ? _dashNextSession(byDate, logs, today) : null
+  const nextId = hit ? hit.sessions[0].id : dated && Object.keys(byDate).length ? null : _undatedFirstSession(phases, assignment?.start_date, today).row?.id
+  const nextDs = hit ? hit.ds : Object.keys(byDate).sort().find(ds => byDate[ds].some(pw => pw.id === nextId))
+
+  const days = _dashWeekDays(today, byDate, dated && known ? logs.filter(l => l.date >= start) : [], monday)
+  const rows = days.flatMap(d => d.planned.map(pw => ({ pw, ds: d.ds, label: d.label, loose: false, doneOn: /** @type {string|null} */ (null) })))
+  // `loose`: a session the calendar gives no day (its block's only built week is not week 1, or it is past the block's length). Shown in the nearest week of its block, or
+  // it could not be started from anywhere (review, 2026-12-29).
+  const onCalendar = new Set(Object.values(byDate).flat().map(pw => pw.id))
+  let before = 0
+  for (const ph of [...phases].sort((a, b) => a.order_index - b.order_index)) {
+    for (const pw of ph.program_phase_workouts || []) {
+      if (onCalendar.has(pw.id) || before + Math.min(_blockWeeks(ph), pw.week_number || 1) !== week) continue
+      const d = days[pw.day_of_week - 1] || days[0], c = cpwMap[pw.id]
+      rows.push({ pw: { ...pw, _clientTemplateId: c?.templateId || null, _clientExercises: c?.exercises || null }, ds: d.ds, label: d.label, loose: true, doneOn: null })
+    }
+    before += _blockWeeks(ph)
+  }
+  rows.sort((a, b) => _cmpText(a.ds, b.ds))
+  const left = days.flatMap(d => d.done)
+  const own = (r, l) => !!l.template_id && l.template_id === r.pw._clientTemplateId
+  for (const fits of [(r, l) => own(r, l) && l.date === r.ds, own, (r, l) => !r.loose && l.date === r.ds && r.ds >= start]) {
+    for (const r of rows) {
+      const i = r.doneOn ? -1 : left.findIndex(l => fits(r, l))
+      if (i >= 0) r.doneOn = left.splice(i, 1)[0].date
+    }
+  }
+  const sessions = rows.map(({ pw, ds, label, loose, doneOn }) => ({
+    id: pw.id, ds, label, loose, doneOn, templateId: pw._clientTemplateId, exercises: pw._clientExercises || [], name: _wkWeekless(cpwMap[pw.id]?.name) || 'Session',
+    state: nextId === pw.id && (loose || nextDs === ds) ? 'next' : doneOn ? 'done' : dated && known && !loose && ds >= start && ds < today ? 'missed' : '',
+  }))
+  const due = sessions.filter(s => s.doneOn || (!s.loose && s.ds >= start)).length
+  const count = known && dated && due ? `${sessions.filter(s => s.doneOn).length} of ${due} done` : ''
+  const thisWeek = week === now, block = _programPlaceAt(phases, start, monday).phase?.name || ''
+  const when = !dated ? '' : now !== null && week < now ? count : week === 1 ? `starts ${_dashFormatDate(start)}` : `from ${_dashFormatDate(monday)}`
+  return {
+    week, total, sessions, thisWeek, hasThisWeek: now !== null && now >= 1 && now <= total,
+    title: thisWeek ? 'This week' : `Week ${week}`,
+    sub: (thisWeek ? [`Week ${week} of ${total}`, count] : [block, when]).filter(Boolean).join(' · '),
+  }
+}
+
+// The plan's workouts for the search in Your workouts, as template rows; none once the plan is finished (activeIds is empty then). A session kept once a week is ONE row there, so
+// this week's copy comes first: that is the one the row opens and starts.
+function _wkPlanSessions(assignment, cpwMap, activeIds, today) {
+  if (!activeIds.size) return []
+  const inWeek = new Set(_wkWeekModel(assignment, cpwMap, [], today).sessions.map(s => s.templateId))
+  return Object.values(cpwMap).filter(c => activeIds.has(c.templateId))
+    .map(c => ({ id: c.templateId, name: c.name || 'Session', workout_template_exercises: c.exercises }))
+    .sort((a, b) => Number(inWeek.has(b.id)) - Number(inWeek.has(a.id)))
+}
+
+/** @param {ReturnType<typeof _wkWeekModel>} m @param {{ clientId: string, programId: string|null }} ctx */
+function _wkWeekHtml(m, { clientId, programId }) {
+  const arrow = (step, sign, label, off) => `<button type="button" class="btn-secondary wk-step" data-wk-step="${step}" aria-label="${escapeHtml(label)}"${off ? ' disabled' : ''} onclick="_wkStepWeek(${step})">${sign}</button>`
+  const row = s => _wkItemHtml({
+    panelId: `tw-${s.id}-${s.ds}`, hook: `data-wk-session data-state="${escapeHtml(s.state)}"`, name: s.name,
+    meta: s.doneOn ? (s.doneOn === s.ds ? 'Done' : `Done ${_dashFormatDate(s.doneOn)}`) : s.state === 'missed' ? 'Not done' : _dashPlural(s.exercises.length, 'exercise', 'exercises') + (s.loose ? ' · not on your calendar' : ''),
+    lead: `<span class="wk-dow">${escapeHtml(s.label)}</span>`,
+    badge: s.state === 'next' ? '<span class="badge badge-accent">Up next</span>' : s.state === 'done' ? '<span class="wk-tick" aria-hidden="true">✓</span>' : '',
+    detail: (s.templateId ? _wkStartBtnHtml(clientId, s.templateId, s.doneOn ? 'Do it again' : 'Start') : '<p class="wk-sub">Not set up yet.</p>') + _wkDetailExercises(s.exercises),
+  })
+  return `<div class="wk-head"><div><h2 class="wk-sec" data-wk-week-title>${escapeHtml(m.title)}</h2><p class="wk-sub" data-wk-week-sub>${escapeHtml(m.sub)}</p></div>${m.total > 1 ? arrow(-1, '‹', `Week before (showing ${m.title})`, m.week <= 1) + arrow(1, '›', `Week after (showing ${m.title})`, m.week >= m.total) : ''}</div>
+    ${m.sessions.length ? `<div class="wk-panel">${m.sessions.map(row).join('')}</div>` : '<p class="wk-sub" data-wk-week-empty>No sessions are set up for this week.</p>'}
+    <div class="wk-links">${programId ? `<button type="button" class="wk-linkbtn" data-wk-whole-plan onclick="openWorkoutPlan('${escapeAttr(programId)}')">See the whole plan</button>` : ''}${m.hasThisWeek && !m.thisWeek ? '<button type="button" class="wk-linkbtn" data-wk-back onclick="_wkStepWeek(0)">Back to this week</button>' : ''}</div>`
+}
+
+// What the arrows redraw from: the page's own reads, kept until it is drawn again. No re-read.
+/** @type {{ week: number, model: (week: number|null) => ReturnType<typeof _wkWeekModel>, ctx: { clientId: string, programId: string|null } } | null} */
+let _wkWeekView = null
+function _wkWeekSection(assignment, cpwMap, logs, today, known, clientId) {
+  const model = week => _wkWeekModel(assignment, cpwMap, logs, today, week, { known }), m = model(null)
+  _wkWeekView = { week: m.week, model, ctx: { clientId, programId: assignment.programs?.id || null } }
+  return `<section id="wk-week">${_wkWeekHtml(m, _wkWeekView.ctx)}</section>`
+}
+// ‹ and ›, or 0 for back to this week. Focus stays on the arrow pressed, or goes to the title once that arrow is at its end or gone (as the week strip on Today does).
+/** @param {number} step */
+function _wkStepWeek(step) {
+  const v = _wkWeekView, host = document.getElementById('wk-week')
+  if (!v || !host) return
+  const m = v.model(step ? v.week + step : null)
+  v.week = m.week
+  host.innerHTML = _wkWeekHtml(m, v.ctx)
+  const again = /** @type {HTMLElement|null} */ (step ? host.querySelector(`[data-wk-step="${step}"]:not([disabled])`) : null)
+  const title = /** @type {HTMLElement|null} */ (host.querySelector('[data-wk-week-title]'))
+  if (again) again.focus()
+  else if (title) { title.setAttribute('tabindex', '-1'); title.focus() }
 }
 
 // "Create a workout" and "Train now" (Jake, 2026-10-16: "Start an empty workout needs to be reworded to Create a workout"; the blank live session stays as a small link for the in-gym case).
 // 2026-12-05 audit A18: one primary on the page (Up next's Start). These two sit side by side as equals underneath, in Jake's 2026-10-16 words.
-const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-secondary" data-train-now onclick="startEmptyWorkout('${escapeAttr(clientId)}')">Train now</button><button type="button" class="btn-secondary" data-create-workout onclick="showCreateWorkoutSheet('${escapeAttr(clientId)}')">Create a workout</button></div>`
+// Each says what it does (Jake, 2026-12-29).
+const _wkCreateHtml = clientId => `<div class="wk-create"><button type="button" class="btn-secondary" data-train-now onclick="startEmptyWorkout('${escapeAttr(clientId)}')"><b>Train now</b><span>Start blank, add as you go</span></button><button type="button" class="btn-secondary" data-create-workout onclick="showCreateWorkoutSheet('${escapeAttr(clientId)}')"><b>Create a workout</b><span>Build it and save it</span></button></div>`
 
 const _wkNoPlanHtml = hasPlan => hasPlan
   ? '<div class="wk-noplan" data-no-plan>Your plan has no sessions set up yet. You can train any time, or <a href="#" onclick="navigate(\'programs\');return false">open your plans</a>.</div>'
   : '<div class="wk-noplan" data-no-plan>No plan is running. You can train any time, or <a href="#" onclick="navigate(\'programs\');return false">pick a plan</a>.</div>'
-
-// The plan's own day list stays (it is how a planned session other than "Up next" is started) but is folded away on the solo page.
-function _wkPlanBlock(isOwn, planName, html) {
-  if (!isOwn) return html
-  return `<details class="wk-plan" data-plan-fold><summary>Your plan · ${escapeHtml(planName || 'My plan')}</summary>${html}</details>`
-}
 
 // "Train now" (until 2026-10-16 "Start an empty workout"): the runner opens straight on a blank workout (the fast path startWorkoutRunner(clientId, templateId) uses, with no template) and the
 // person adds exercises as they go. launchRunner owns the draft-resume check.
@@ -203,17 +315,17 @@ function _wkPlanFinished(assignment, cpwMap, logs, today) {
 
 // One row per workout shown. `mine` = the account's own personal workouts, `others` = the plan sessions it has trained from, `used` = { templateId: { last, n } },
 // `activeIds` = a Set of the template ids in the plan the account is on NOW. A workout in that plan is `locked`: it can only be changed in Training plans. A plan session
-// whose plan is no longer on is an ordinary workout again. A periodised plan's weekly copies are ONE row, locked if any of its copies is in the active plan.
+// whose plan is no longer on is an ordinary workout again. A periodised plan's weekly copies are ONE row.
 function _wkRows(mine, others, used, activeIds) {
   const act = activeIds || new Set()
-  const planGroups = Object.create(null)      // keyed by a typed name: no inherited keys
+  const planGroups = /** @type {Record<string, any>} */ ({})      // "now" or "past", then the name: two plans often use the same names (review, 2026-12-29)
   for (const t of others || []) {
-    const u = used[t.id] || null, g = (planGroups[_wkWeekless(t.name)] ||= { best: { t, u }, n: 0, locked: false })
+    const u = used[t.id] || null, name = _wkWeekless(t.name), locked = act.has(t.id)
+    const g = (planGroups[`${locked ? 'now' : 'past'}|${name}`] ||= { t, name, locked, last: '', n: 0 })
     g.n += u?.n || 0
-    g.locked = g.locked || act.has(t.id)
-    if ((u?.last || '') > (g.best.u?.last || '')) g.best = { t, u }
+    if ((u?.last || '') > g.last) { g.last = u.last; if (!locked) g.t = t }      // a past plan's row is the copy done last; the current plan's is the first given, this week's
   }
-  const planRows = Object.entries(planGroups).map(([name, g]) => ({ t: { ...g.best.t, name }, src: 'plan', u: g.best.u ? { last: g.best.u.last, n: g.n } : null, locked: g.locked }))
+  const planRows = Object.values(planGroups).map(g => ({ t: { ...g.t, name: g.name }, src: 'plan', u: g.n ? { last: g.last, n: g.n } : null, locked: g.locked }))
   // A plan's copy of a workout you also made yourself is the same workout, if it has the same name AND the same lifts: one row, its runs counted together, opening your own copy.
   // A different "Upper" in a plan stays its own row, and only one of your own copies takes the plan's runs.
   const sameKey = t => (t.name || '').trim().toLowerCase() + '|' + (t.workout_template_exercises || []).map(e => (e.exercise_name || '').trim().toLowerCase()).sort().join(',')
@@ -244,15 +356,15 @@ const _wkIsOwnClient = id => !!id && id === window._soloClientId
 
 // ─── Your workouts: the page part ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The workouts this account has made (its personal library, not part of a plan) plus any plan session it has trained from, each with when it was last done and how often.
-// Read-only reads; no table of its own. A plan session's copy is "From a plan"; everything else is "Made by you".
+// Read-only reads; no table of its own.
 async function _yourWorkoutsData(clientId) {
   const [mineR, logsR] = await Promise.all([
     _libraryOnly(db.from('workout_templates').select('id, name, workout_template_exercises(id, exercise_name, exercise_type, metric_type, order_index, sets, sets_json)').eq('coach_id', currentUser.id).order('created_at', { ascending: false }).limit(_WK_READ_CAP), true),
-    _fetchAllRows(() => db.from('workout_logs').select('id, template_id, date, workout_log_exercises(id)', { count: 'exact' }).eq('client_id', clientId).not('template_id', 'is', null).order('date', { ascending: false }).order('id', { ascending: false }))
+    _fetchAllRows(() => db.from('workout_logs').select('id, template_id, date, workout_log_exercises(id)', { count: 'exact' }).eq('client_id', clientId).order('date', { ascending: false }).order('id', { ascending: false }))
   ])
   if (mineR.error || logsR.error) { log.error('_yourWorkoutsData', 'fetch failed', mineR.error || logsR.error); return { error: true } }
-  const used = {}
-  for (const l of (logsR.data || []).filter(_isRealSession)) { const u = (used[l.template_id] ||= { last: l.date, n: 0 }); u.n++ }      // newest first, so the first row seen is the last time it was done
+  const used = {}, logs = (logsR.data || []).filter(_isRealSession)
+  for (const l of logs) { if (!l.template_id) continue; const u = (used[l.template_id] ||= { last: l.date, n: 0 }); u.n++ }      // newest first, so the first row seen is the last time it was done
   const mine = mineR.data || []
   const mineIds = new Set(mine.map(t => t.id))
   const otherIds = Object.keys(used).filter(id => !mineIds.has(id)).slice(0, 50)
@@ -262,16 +374,18 @@ async function _yourWorkoutsData(clientId) {
     if (r.error) { log.error('_yourWorkoutsData', 'plan sessions fetch failed', r.error); return { error: true } }
     others = r.data || []
   }
-  return { mine, others, used }
+  return { mine, others, used, logs }      // logs: every session of this account, newest first (This week's ticks)
 }
 
 let _ywQ = ''                 // the search box's text. Kept when the page is left (find one, open it, edit it, come back) and always shown in the box, never hidden state
 let _ywShown = _WK_PAGE       // how many rows are on screen
 const _WK_LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
 
+const _YW_EMPTY = '<p class="wk-sub" data-yw-empty>Nothing here yet. Tap Create a workout, or finish a session and tap "Save as a workout".</p>'
 let _ywUid = null             // whose search term _ywQ is: a different account on the same tab (sign out, sign in) starts with a blank box
-function _yourWorkoutsHtml(data, { clientId, activeIds, programId, planName }) {
-  const head = '<div class="wk-sec">Your workouts</div><p class="wk-sub">Workouts you have created and used.</p>'
+// `planSessions`: the workouts of the plan this account is on now, done or not (template rows). They are under This week, so the list leaves them out and only the search finds them.
+function _yourWorkoutsHtml(data, { clientId, activeIds, programId, planName, planSessions = [] }) {
+  const head = '<h2 class="wk-sec">Your workouts</h2><p class="wk-sub">Your own, most recently used first</p>'
   // The page state is reset FIRST, before any early return: a failed read must not leave Create a workout > Choose a template reading the previous render's rows (which on a
   // shared device can be another account's).
   window._ywRows = []
@@ -279,44 +393,37 @@ function _yourWorkoutsHtml(data, { clientId, activeIds, programId, planName }) {
   const uid = currentUser?.id || null
   if (uid !== _ywUid) { _ywUid = uid; _ywQ = '' }
   if (data.error) return `${head}<p class="wk-sub" data-yw-error>Could not load your workouts. Check your connection and try again.</p>${_tryAgainBtnHtml(() => navigate('workouts', 'replace'))}`
-  const rows = _wkRows(data.mine, data.others, data.used, activeIds)
+  const mineIds = new Set((data.mine || []).map(t => t.id)), planIds = new Set(planSessions.map(t => t.id))
+  const rows = _wkRows(data.mine, [...planSessions.filter(t => !mineIds.has(t.id)), ...(data.others || []).filter(t => !planIds.has(t.id))], data.used, activeIds)
   window._ywRows = rows
   _ywShown = _WK_PAGE
-  if (!rows.length) return `${head}<p class="wk-sub" data-yw-empty>Nothing here yet. Tap Create a workout, or finish a session and tap "Save as a workout".</p>`
+  if (!rows.length) return head + _YW_EMPTY
   const capped = (data.mine || []).length >= _WK_READ_CAP
-  return `<input id="yw-search" class="field-input" type="search" data-yw-search placeholder="Search your workouts by name" value="${escapeHtml(_ywQ)}" autocomplete="off" aria-label="Search your workouts" oninput="filterYourWorkouts(this.value)">${head}${capped ? `<p class="wk-sub" data-yw-capped>Showing your ${_WK_READ_CAP} newest workouts. Older ones are not searched yet.</p>` : ''}<div id="yw-list">${_ywListHtml()}</div>`
+  return `${head}<input id="yw-search" class="field-input" type="search" data-yw-search placeholder="Search by name" value="${escapeHtml(_ywQ)}" autocomplete="off" aria-label="Search your workouts" oninput="filterYourWorkouts(this.value)">${capped ? `<p class="wk-sub" data-yw-capped>Showing your ${_WK_READ_CAP} newest workouts. Older ones are not searched yet.</p>` : ''}<div id="yw-list">${_ywListHtml()}</div>`
 }
 
 function _ywItemHtml({ t, src, u, locked }) {
   const { clientId, programId, planName } = window._ywCtx || {}
-  const n = (t.workout_template_exercises || []).length
-  const meta = `${n} exercise${n !== 1 ? 's' : ''}${u ? ` · last done ${_dashFormatDate(u.last)} · done ${Number(u.n)} time${u.n !== 1 ? 's' : ''}` : ' · not done yet'}`
-  const exs = [...(t.workout_template_exercises || [])].sort((a, b) => a.order_index - b.order_index)
+  const done = u ? `Last done ${_dashFormatDate(u.last)} · ${u.n === 1 ? 'once' : `${Number(u.n)} times`}` : 'Not done yet'
+  const meta = src === 'you' ? done : `${locked ? (planName ? `In your plan, ${planName}` : 'In your plan') : 'From a past plan'} · ${done}`
   const copyBtn = `<button type="button" class="btn-secondary" data-yw-copy onclick="copyWorkout('${escapeAttr(t.id)}')">Make a copy</button>`
   // Put this workout on a day (2026-11-16, Personal view only): only a row of your own library ('you' rows are read with client_id, program_id and
   // generated_from_phase_id all null) - a plan's session already has its day, and the database guard refuses anything else.
   const schedBtn = _isPersonalView() && src === 'you'
     ? `<button type="button" class="btn-secondary" data-yw-schedule onclick="_openScheduleSheet('${escapeAttr(t.id)}')">Add to calendar</button>` : ''
-  // Start lives inside the workout, first and primary (2026-12-05 audit A18: a purple Start on every one of 20 cards made a wall of equal buttons).
-  const startBtn = `<button type="button" class="btn-primary wk-go" data-yw-start onclick="startWorkoutRunner('${escapeAttr(clientId)}','${escapeAttr(t.id)}')">▶ Start</button>`
   const acts = locked
-    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${startBtn}${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${escapeAttr(programId)}')">Open in Plans</button>` : ''}${copyBtn}</div>`
-    : `<div class="wk-acts">${startBtn}<button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${escapeAttr(t.id)}')">Edit</button>${copyBtn}${schedBtn}</div>`
-  // Only your own workouts carry a badge, "Mine" (the prototype); a plan's session needs none.
-  return `<div class="wk-item">
-      <div class="wk-row" data-your-workout>
-        <button type="button" class="wk-grow wk-toggle" data-yw-toggle aria-expanded="false" aria-controls="yw-${escapeHtml(t.id)}" onclick="toggleYourWorkout('${escapeAttr(t.id)}')"><span class="wk-name">${escapeHtml(t.name)}${src === 'plan' ? '' : ' <span class="badge badge-inactive" data-yw-src>Mine</span>'}</span><span class="wk-meta">${meta}</span></button>
-        <svg class="wk-chev" id="yw-${escapeHtml(t.id)}-chevron" aria-hidden="true" onclick="toggleYourWorkout('${escapeAttr(t.id)}')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-      </div>
-      <div class="wk-detail" id="yw-${escapeHtml(t.id)}" data-yw-detail style="display:none">${exs.length ? _wkExerciseBlockHtml(exs) : '<p class="wk-sub">No exercises in this workout.</p>'}${acts}</div>
-    </div>`
+    ? `<div class="wk-lock" data-yw-lock>${_WK_LOCK_SVG}<span>Part of your active plan${planName ? `, ${escapeHtml(planName)},` : ''} so it can only be changed in Plans.</span></div><div class="wk-acts">${programId ? `<button type="button" class="btn-secondary" data-yw-plan onclick="openWorkoutPlan('${escapeAttr(programId)}')">Open in Plans</button>` : ''}${copyBtn}</div>`
+    : `<div class="wk-acts"><button type="button" class="btn-secondary" data-yw-edit onclick="editWorkout('${escapeAttr(t.id)}')">Edit</button>${schedBtn}${copyBtn}</div>`
+  return _wkItemHtml({ panelId: `yw-${t.id}`, hook: 'data-your-workout', name: t.name, meta, detail: _wkStartBtnHtml(clientId, t.id) + _wkDetailExercises(t.workout_template_exercises) + acts })
 }
 
-// The list under the search box: the first 7 matches, then 20 more a tap.
+// The list under the search box: the first 7 matches, then 20 more a tap. The plan you are on now has its sessions under This week, so they are here only for a search.
 function _ywListHtml() {
-  const all = _wkMatch(window._ywRows || [], _ywQ), part = all.slice(0, _ywShown), more = _wkMoreCount(all.length, part.length)
+  const rows = window._ywRows || [], searching = !!_ywQ.trim()
+  const all = searching ? _wkMatch(rows, _ywQ) : rows.filter(r => r.src === 'you' || !r.locked), part = all.slice(0, _ywShown), more = _wkMoreCount(all.length, part.length)
+  if (!all.length && !searching) return _YW_EMPTY
   if (!all.length) return `<p class="wk-sub" data-yw-nomatch>No workouts match "${escapeHtml(_ywQ.trim())}". <button type="button" class="wk-linkbtn" data-yw-clear onclick="filterYourWorkouts('')">Clear the search</button></p>`
-  return `<div class="wk-list">${part.map(_ywItemHtml).join('')}</div>` +
+  return `<div class="wk-panel">${part.map(_ywItemHtml).join('')}</div>` +
     (more ? `<button type="button" class="btn-secondary wk-more" data-yw-more onclick="showMoreYourWorkouts()">Show ${more} more</button><p class="wk-sub wk-count" data-yw-count>Showing ${part.length} of ${all.length}</p>` : '')
 }
 
@@ -556,10 +663,11 @@ function _cwDrawList(clientId) {
       (!q && _cwPast.length > 10 ? `<p class="wk-sub" data-cw-more>Showing the newest 10 of ${_cwPast.length}. Search to find the others.</p>` : '')
     return
   }
-  const all = _wkMatch(window._ywRows || [], _cwQ), rows = all.slice(0, 12)
+  const mine = (window._ywRows || []).filter(r => r.src === 'you' || r.u)      // a plan's session joins this list once it has been done
+  const all = _wkMatch(mine, _cwQ), rows = all.slice(0, 12)
   host.innerHTML = rows.length
     ? rows.map(r => { const n = (r.t.workout_template_exercises || []).length; return `<button type="button" class="wk-row wk-pastrow" data-cw-mine onclick="copyWorkout('${escapeAttr(r.t.id)}')"><span class="wk-grow"><span class="wk-name">${escapeHtml(r.t.name)}</span><span class="wk-meta">${n} exercise${n !== 1 ? 's' : ''}</span></span></button>` }).join('') + (all.length > rows.length ? `<p class="wk-sub" data-cw-more>Showing ${rows.length} of ${all.length}. Search to find the rest.</p>` : '')
-    : `<p class="wk-sub" data-cw-none>${(window._ywRows || []).length ? 'No workout matches.' : 'You have no saved workouts yet.'}</p>`
+    : `<p class="wk-sub" data-cw-none>${mine.length ? 'No workout matches.' : 'You have no saved workouts yet.'}</p>`
 }
 
 async function startWorkoutRunner(clientId, templateId) {

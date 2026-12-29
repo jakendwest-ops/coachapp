@@ -36,7 +36,7 @@ const openWorkouts = async page => {
 
 const positions = (page, host, labels) => page.evaluate(({ host, labels }) => { const t = document.querySelector(host).textContent; return labels.map(l => t.indexOf(l)) }, { host, labels })
 const increasing = ps => ps.every((p, i) => p >= 0 && (i === 0 || p > ps[i - 1]))
-const yourRow = (page, scope, name) => page.locator(`${scope} .wk-item`, { hasText: name })
+const yourRow = (page, scope, name) => page.locator(`${scope} .wk-item[data-your-workout]`, { hasText: name })
 
 const makeWorkout = (page, name, exercises = ['Bench Press', 'Row']) => page.evaluate(async ({ name, exercises }) => {
   const { data: t, error } = await db.from('workout_templates').insert({ coach_id: currentUser.id, is_personal: true, name }).select('id').single()
@@ -93,14 +93,14 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
   test('with no plan: the note, then Create a workout, Your workouts, Recent sessions; "Start an empty workout" and "Start from a past session" are gone', async ({ page }) => {
     await soloView(page)
     await renderInto(page, { noPlan: true })
-    await expect(page.locator('#wk-host [data-create-workout]')).toHaveText('Create a workout')
+    await expect(page.locator('#wk-host [data-create-workout]')).toContainText('Create a workout')
     await expect(page.locator('#wk-host [data-train-now]')).toContainText('Train now')
     await expect(page.locator('#wk-host').getByText(/Start an empty workout|Start from a past session/)).toHaveCount(0)
     const ps = await positions(page, '#wk-host', ['No plan is running', 'Create a workout', 'Your workouts'])  // Recent sessions moved to Train › History (A17)
     expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
   })
 
-  test('with a plan on, the plan comes FIRST: Up next, the folded plan, then Create a workout, Your workouts', async ({ page }) => {
+  test('with a plan on, the plan comes FIRST: Up next, This week, then Create a workout, Your workouts', async ({ page }) => {
     test.setTimeout(120_000)
     await soloView(page)
     const name = `${TAG} planfirst ${Date.now()}`
@@ -109,7 +109,7 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
       fx = await makePlan(page, name)
       await renderInto(page)
       await expect(page.locator('#wk-host #wk-hero')).toBeVisible()
-      const ps = await positions(page, '#wk-host', ['Up next', 'Your plan', 'Create a workout', 'Your workouts'])
+      const ps = await positions(page, '#wk-host', ['Up next', 'This week', 'Create a workout', 'Your workouts'])
       expect(increasing(ps), `the order on the page: ${ps}`).toBe(true)
     } finally { gone = await cleanup(page, fx?.soloId || (await page.evaluate(() => window._soloClientId))) }
     expect(gone.programs, 'the plan was removed').toBe(1)
@@ -425,6 +425,7 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
       await makeLog(page, fx, { templateId: clone, exercise: 'Bench' })
       await renderInto(page)
       const item = yourRow(page, '#wk-host', name)
+      await page.locator('#wk-host #yw-search').fill(name)      // the plan's own sessions are under This week; the search finds them (2026-12-29)
       await expect(item).toHaveCount(1)
       await item.locator('[data-yw-toggle]').click()
       await expect(item.locator('[data-yw-lock]')).toContainText(`Part of your active plan, ${name}, so it can only be changed in Plans.`)
@@ -511,8 +512,10 @@ test.describe('Solo: the reworked Workouts page (2026-10-16)', () => {
       const card = await item.boundingBox()
       const acts = await item.locator('.wk-acts button').all()
       // Add to calendar joined Edit and Make a copy on 2026-11-16 (Personal view's own workouts; tests/schedule-workout-2026-11-16.spec.js).
-      expect(acts.length, 'Start, Edit, Make a copy and Add to calendar are all there (Start moved in: 2026-12-05 audit A18)').toBe(4)
-      for (const b of acts) {
+      expect(acts.length, 'Edit, Add to calendar and Make a copy are all there').toBe(3)
+      const start = item.locator('.wk-go')
+      expect((await start.boundingBox()).height, 'Start is a thumb-sized target').toBeGreaterThanOrEqual(44)
+      for (const b of [start, ...acts]) {
         const r = await b.boundingBox()
         expect(r.x, 'inside the card').toBeGreaterThanOrEqual(card.x)
         expect(r.x + r.width, 'inside the card').toBeLessThanOrEqual(card.x + card.width + 1)
