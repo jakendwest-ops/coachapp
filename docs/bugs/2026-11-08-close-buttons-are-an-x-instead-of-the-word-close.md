@@ -3,7 +3,7 @@ id: 2026-11-08-close-buttons-are-an-x-instead-of-the-word-close
 status: fixed-awaiting-jake
 priority: low
 reported: 2026-11-08
-status_detail: "BUILT 2026-12-28, not released, waiting on Jake's phone check. 44 close buttons in 13 files now read Close."
+status_detail: "BUILT 2026-12-28, released in v2026.12.18, waiting on Jake's phone check. 44 close buttons in 13 files now read Close."
 closing_conditions: "Every close control in the app reads 'Close' (or is named in this file as a deliberate exception), and Jake confirms it on his phone."
 ---
 

@@ -11,7 +11,7 @@ Vanilla-JS + Supabase, coach / client / solo roles: [vision.md](vision.md), `CLA
 
 ## Current Release Cycle
 
-Last shipped: **`v2026.12.17`** (2026-12-28). See [current-sprint.md](current-sprint.md).
+Last shipped: **`v2026.12.18`** (2026-12-29). See [current-sprint.md](current-sprint.md).
 
 Test-harness fact: a spec that clicks Sign out revokes the shared saved login for the rest of the run.
 
@@ -28,7 +28,7 @@ Test-harness fact: a spec that clicks Sign out revokes the shared saved login fo
 
 ## Immediate Next Actions
 
-1. Jake's phone check of `v2026.12.4`-`17` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
+1. Jake's phone check of `v2026.12.4`-`18` and the `fixed-awaiting-jake` rows; his answers to the open questions in [roadmap.md](roadmap.md).
 2. The Personal (solo) side: his answers on the periodisation prototype, the ⋯ rule and the workouts page.
 3. Later, no rush: burning the type-error baseline down one file per commit.
 

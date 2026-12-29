@@ -3,7 +3,7 @@ id: 2026-11-24-plan-next-block-points-to-a-duplicate-plan-action-that-does-not-e
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-11-24
-status_detail: "BUILT 2026-12-28, not released, waiting on Jake's phone check: Duplicate plan, and Repeat the same plan on the next-block form."
+status_detail: "BUILT 2026-12-28, released in v2026.12.18, waiting on Jake's phone check: Duplicate plan, and Repeat the same plan on the next-block form."
 ---
 
 # "Plan next block" tells you to duplicate the plan, but there is no Duplicate plan

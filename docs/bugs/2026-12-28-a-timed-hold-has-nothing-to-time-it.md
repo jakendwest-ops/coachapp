@@ -3,7 +3,7 @@ id: 2026-12-28-a-timed-hold-has-nothing-to-time-it
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-28
-status_detail: "Built 2026-12-28 (Jake approved the plan), not released. Start hold in the logger, and the ✓ takes a hold's planned time. tests/start-hold-2026-12-28.spec.js: 10 of 11 red on the old code, green after; 11 deliberate breaks, all caught."
+status_detail: "Built 2026-12-28 (Jake approved the plan), released in v2026.12.18. Start hold in the logger, and the ✓ takes a hold's planned time. tests/start-hold-2026-12-28.spec.js: 10 of 11 red on the old code, green after; 11 deliberate breaks, all caught."
 closing_conditions: "Jake times a hold with Start hold on his phone, with sound, in a real workout."
 ---
 

@@ -3,7 +3,7 @@ id: 2026-07-29-supersets-redesign-and-separately-wod-circuit-training
 status: open
 priority: medium
 reported: 2026-07-29
-status_detail: "SUPERSETS: piece 1 (rest) released in v2026.12.8, waiting on Jake's phone check. Pieces 2 (join) and 3 (one screen in the logger) built 2026-12-28, not released, waiting on his check. WOD/circuits still unscoped."
+status_detail: "SUPERSETS: piece 1 (rest) released in v2026.12.8, waiting on Jake's phone check. Pieces 2 (join) and 3 (one screen in the logger) built 2026-12-28, released in v2026.12.18, waiting on his check. WOD/circuits still unscoped."
 ---
 
 # supersets redesign, and separately, WOD/circuit training
@@ -62,7 +62,7 @@ Decisions, built in this order, each released on its own:
   separately tested.
 - **Closes piece 1 when:** Jake builds a superset on his phone and it rests none between A1 and A2 and once after the round.
 
-## Piece 2 (join), built 2026-12-28 on Jake's overnight go-ahead, not released
+## Piece 2 (join), built 2026-12-28 on Jake's overnight go-ahead, released in v2026.12.18
 
 - **Workout page:** a link on the seam between two neighbouring exercises with sets makes them one superset; a single one joins the pair beside it (three at most);
   not offered on an interval or cardio, nor while reordering. The lower takes the upper's number of sets, and optional sets with it.
@@ -71,7 +71,7 @@ Decisions, built in this order, each released on its own:
 - **Tests:** `tests-node/superset-join.test.mjs`, `tests/superset-join-2026-12-28.spec.js` (Personal view). No database change.
 - **Closes piece 2 when:** Jake joins two exercises on his phone and the superset is what he wanted.
 
-## Piece 3 (one screen in the logger), built 2026-12-28 on Jake's overnight go-ahead, not released
+## Piece 3 (one screen in the logger), built 2026-12-28 on Jake's overnight go-ahead, released in v2026.12.18
 
 - **Every exercise of a superset has its set table on one screen**, in order. The next set of the round is highlighted; ✓ moves the highlight at once and the rest,
   if any, runs before that next set (it used to hold the screen on the exercise just done). Any set can be ticked in any order; a tap on a name goes to it.
