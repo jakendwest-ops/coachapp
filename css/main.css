@@ -1112,7 +1112,7 @@ body:has(.modal-overlay:not([style*="display:none"]):not([style*="display: none"
 .wk-toggle { font:inherit; cursor:pointer; }
 .wk-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .wk-dow { width:32px; flex-shrink:0; font-size:var(--text-md); font-weight:600; color:var(--text-muted); }
-.wk-tick { display:grid; place-items:center; width:22px; height:22px; flex-shrink:0; border-radius:50%; background:var(--success); color:#fff; font-size:var(--text-md); }
+.wk-tick { display:grid; place-items:center; width:22px; height:22px; flex-shrink:0; border-radius:50%; background:var(--success); color:white; font-size:var(--text-md); }
 .wk-head { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
 .wk-head > div { flex:1; min-width:0; }
 .wk-head .wk-sec { margin-top:0; }
@@ -1126,9 +1126,9 @@ body:has(.modal-overlay:not([style*="display:none"]):not([style*="display: none"
 /* Up next on the Personal page: one full-width Start */
 .wk-hero { margin-bottom:24px; padding:18px; border-radius:var(--radius-lg); background:var(--accent); color:var(--on-accent); }
 .wk-hero [data-hero-eyebrow] { margin-bottom:4px; font-size:var(--text-md); font-weight:600; }
-.wk-hero h2 { margin:0 0 2px; font-size:20px; overflow-wrap:anywhere; }
+.wk-hero h2 { margin:0 0 2px; font-size:var(--text-3xl); overflow-wrap:anywhere; }
 .wk-hero p { margin:0 0 14px; font-size:var(--text-base); }
-.wk-hero button { width:100%; min-height:50px; border:0; border-radius:var(--radius); background:#0b0c12; color:#fff; font:inherit; font-size:var(--text-xl); font-weight:700; cursor:pointer; }
+.wk-hero button { width:100%; min-height:50px; border:0; border-radius:var(--radius); background:var(--sidebar-bg); color:white; font:inherit; font-size:var(--text-xl); font-weight:700; cursor:pointer; }
 .wk-hero button:focus-visible { outline:2px solid var(--on-accent); outline-offset:2px; }
 .wk-chev { width:14px; height:14px; flex-shrink:0; color:var(--text-muted); transition:transform .2s; transform:rotate(0deg); cursor:pointer; }
 .wk-detail { padding:4px 14px 14px; }
