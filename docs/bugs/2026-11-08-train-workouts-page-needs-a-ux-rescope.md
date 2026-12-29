@@ -3,7 +3,7 @@ id: 2026-11-08-train-workouts-page-needs-a-ux-rescope
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-11-08
-status_detail: "BUILT 2026-12-29 from the tap-through version Jake approved the same day; not released yet. REPORTED by Jake 2026-11-08 on the live v2026.11.2, with a screenshot of Train > Workouts in Personal view (the Up next hero, the 'Your plan · Strength Athlete' fold, Create a workout, 'Train now (a blank live session)', the search box, Your workouts with 'From a plan' badges and Start buttons): 'Overall UI/UX and flow on this page needs a re-scope'. Needs a scope with him and a prototype before any build. May be scoped together with the training plan page and the workout page (sibling rows, same day)."
+status_detail: "BUILT 2026-12-29 from the tap-through version Jake approved the same day; released in v2026.12.20. REPORTED by Jake 2026-11-08 on the live v2026.11.2, with a screenshot of Train > Workouts in Personal view (the Up next hero, the 'Your plan · Strength Athlete' fold, Create a workout, 'Train now (a blank live session)', the search box, Your workouts with 'From a plan' badges and Start buttons): 'Overall UI/UX and flow on this page needs a re-scope'. Needs a scope with him and a prototype before any build. May be scoped together with the training plan page and the workout page (sibling rows, same day)."
 closing_conditions: "Jake approves a prototype of the reworked Workouts page, it ships, and he confirms it on his phone."
 ---
 
