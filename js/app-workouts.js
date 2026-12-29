@@ -2274,6 +2274,7 @@ async function _okToLeaveWorkout() {
     window._templateDraft = { ...d, exercises: d.exercisesBaseline.map(_toDraftRow), meta: { ...d.metaBaseline } }
     return true
   }
+  if (choice === 'save') _stayInEditor()      // after the phone's Back: save from the workout's own address, then the caller steps back
   if (choice !== 'save' || await saveTemplateDraft() !== 'ok') return false
   await _waitForPropagationModalsToClear()
   return true

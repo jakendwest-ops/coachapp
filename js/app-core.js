@@ -2139,7 +2139,9 @@ function navigate(page, _historyOp = 'push') {
   // (backFn/openClientProgramsTab/navigate) and leaves the draft clean before ever reaching here.
   // The question and what each answer does are _okToLeaveWorkout (app-workouts.js), for all four ways out.
   if (_templateDraftIsDirty()) {
+    const popped = _editorEntryPopped()
     _okToLeaveWorkout().then(ok => {
+      if (ok && popped && _leftByBackAfterSave()) return
       if (ok) { navigate(page, _historyOp); return }
       // A one-shot "open on History" (openTrainHistory) must not outlive a navigation that did not happen (review 2026-12-05).
       /** @type {any} */ (window)._trainTab = null
@@ -2209,17 +2211,31 @@ function _subViewEnter(key, ctx) {
 // so only a Back/Forward during the load can make this false.
 function _subViewIsCurrent(key) { return (history.state?.sub || null) === key }
 
-// The phone's Back was pressed in the workout editor and the person is staying (kept their changes, or the save failed): put back the entry the browser
-// has already popped, or the next Back skips the plan or page the workout was opened from. Nothing popped (a nav tab) = nothing to put back.
+// The phone's Back in the workout editor: the browser has already moved to the plan or page behind it, while the editor is still on screen.
+function _editorEntryPopped() { return !!_subViewCurrent?.sub?.startsWith('workout:') && history.state?.sub !== _subViewCurrent.sub }
+// The phone's Back was answered, and it is fine to leave. True = the caller stops, there is nothing for it to draw:
+//   the editor's entry is on top again (it was put back to save from): step back for real, and popstate draws what is behind it, asking nothing.
+//   the editor is no longer the open view: they left by another way while the Save was finishing, so stepping or drawing would move them (review, 2026-12-29).
+// False = the entry is still popped (changes thrown away, or nothing to save): the browser is already where they are going, so draw it.
+function _leftByBackAfterSave() {
+  if (_editorEntryPopped()) return false
+  if (_subViewCurrent?.sub?.startsWith('workout:')) history.back()
+  return true
+}
+// Put back the entry the browser has popped. For staying (changes kept, or the save failed), or the next Back skips the plan or page the workout was opened
+// from; and before a Save (_okToLeaveWorkout), whose steps read the address to tell whether the person has moved on: with it already on the plan they opened
+// the workout again on top (2026-12-29). Whoever asked then steps back for real. Nothing popped (a nav tab, the app's own Back) = nothing to put back.
 function _stayInEditor() {
-  if (!_subViewCurrent?.sub?.startsWith('workout:') || history.state?.sub === _subViewCurrent.sub) return
+  if (!_editorEntryPopped()) return
   history.pushState(_subViewCurrent, '', '#' + _subViewCurrent.page + '/' + _subViewCurrent.sub.replace(':', '-'))
 }
 
 async function _reopenSubView(state) {
   const w = /** @type {any} */ (window)
   // Leaving the workout editor with unsaved changes asks first, as every other way out does.
+  const popped = _editorEntryPopped()
   if (!(await _okToLeaveWorkout())) { _stayInEditor(); return }
+  if (popped && _leftByBackAfterSave()) return
   const at = state.sub.indexOf(':'), open = _SUB_VIEW_OPENERS[state.sub.slice(0, at)]
   if (!open) { navigate(state.page, 'none'); return }
   w._templateDraft = null
