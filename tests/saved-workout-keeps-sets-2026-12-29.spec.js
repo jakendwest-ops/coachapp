@@ -13,8 +13,8 @@ async function soloView(page) {
 }
 
 const cleanup = (page) => page.evaluate(async (tag) => {
-  const mine = q => q.eq('coach_id', currentUser.id).like('name', `${tag}%`).select('id')
-  const l = await mine(db.from('workout_logs').delete()), t = await mine(db.from('workout_templates').delete())
+  const l = await db.from('workout_logs').delete().eq('coach_id', currentUser.id).like('name', `${tag}%`).select('id')
+  const t = await db.from('workout_templates').delete().eq('coach_id', currentUser.id).like('name', `${tag}%`).select('id')
   return { logs: l.data?.length ?? -1, templates: t.data?.length ?? -1 }
 }, TAG)
 
