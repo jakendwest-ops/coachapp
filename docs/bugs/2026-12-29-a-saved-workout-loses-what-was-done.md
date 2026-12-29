@@ -3,7 +3,7 @@ id: 2026-12-29-a-saved-workout-loses-what-was-done
 status: fixed-awaiting-jake
 priority: medium
 reported: 2026-12-29
-status_detail: "BUILT 2026-12-29 (Jake approved the plan), not released. Save as a workout, and a workout made from a past session, keep what was set up and what was done. tests/saved-workout-keeps-sets-2026-12-29.spec.js: both red before, green after."
+status_detail: "BUILT 2026-12-29 (Jake approved the plan), live in v2026.12.19 the same day. Save as a workout, and a workout made from a past session, keep what was set up and what was done. tests/saved-workout-keeps-sets-2026-12-29.spec.js: both red before, green after."
 closing_conditions: "Jake saves a Train now session with a lift, a hold and an interval, starts it later, and sees the same sets, reps, hold time, rests and interval setup."
 ---
 

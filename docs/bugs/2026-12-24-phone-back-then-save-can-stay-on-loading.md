@@ -3,7 +3,7 @@ id: 2026-12-24-phone-back-then-save-can-stay-on-loading
 status: closed
 priority: medium
 reported: 2026-12-24
-status_detail: "CLOSED 2026-12-29 under rule (b): tests/back-then-save-2026-12-29.spec.js, 5 tests, all red before the fix and green after. Not released."
+status_detail: "CLOSED 2026-12-29 under rule (b): tests/back-then-save-2026-12-29.spec.js: 5 red before the fix, 2 more red on its first draft, all green after. Live in v2026.12.19 the same day."
 closing_conditions: "A browser test of Back, then Save workout, that went red before the fix and green after."
 ---
 
